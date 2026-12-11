@@ -643,20 +643,17 @@ canvas.addEventListener('pointermove',event=>{
     zoomAt(base.zoom*p.distance/base.distance,p.x,p.y,base.x,base.y);
   }else if(pointers.size===1){
     const dx=point.x-gesture.start.x,dy=point.y-gesture.start.y;
-    // One finger never moves the picture: a touch only picks. Two fingers
-    // pan and zoom together. The mouse still drags to pan.
-    if(event.pointerType!=='mouse')return;
-    if(Math.hypot(dx,dy)>=10)gesture.moved=true;
+    // A finger may roll a little during a tap, so touch needs more travel
+    // than the mouse before a drag starts panning.
+    if(Math.hypot(dx,dy)>=(event.pointerType==='mouse'?10:14))gesture.moved=true;
     if(gesture.moved){cameraX=gesture.baseX+dx;cameraY=gesture.baseY+dy;clampCamera();invalidate();}
   }
 });
 function endPointer(event){
   if(!pointers.has(event.pointerId))return;
   const point=localPoint(event);
-  // A finger may roll a little during a tap; the mouse must stay put.
-  const slop=event.pointerType==='mouse'?10:24;
   const tap=event.type==='pointerup'&&pointers.size===1&&!gesture.moved&&
-    Math.hypot(point.x-gesture.start.x,point.y-gesture.start.y)<slop;
+    Math.hypot(point.x-gesture.start.x,point.y-gesture.start.y)<(event.pointerType==='mouse'?10:14);
   pointers.delete(event.pointerId);
   if(pointers.size===1)gesture={start:pointers.values().next().value,moved:true,baseX:cameraX,baseY:cameraY};
   if(pointers.size===2){
@@ -751,7 +748,18 @@ function modeInfo(){
 }
 $('settings').addEventListener('submit',event=>{event.preventDefault();enableAudio();start();});
 $('hint').addEventListener('click',useHint);
+// Android grows and shrinks the visible height as its address bar slides
+// when you touch the page. The canvas box changes size before any window
+// resize event, so the old bitmap was stretched (squished) until then.
+// Watch the canvas itself and redraw in the same frame.
 addEventListener('resize',resize);
+new ResizeObserver(()=>{
+  if(canvas.clientWidth===w&&canvas.clientHeight===h)return;
+  resize();
+  if(frame){cancelAnimationFrame(frame);frame=0;}
+  dirty=true;render(performance.now());
+}).observe(canvas);
+window.visualViewport?.addEventListener('resize',()=>{if(canvas.clientWidth!==w||canvas.clientHeight!==h)resize();});
 // Start from the ornament the player made in Orientation (or last hunt).
 {
   const saved=loadOrnament()||DEFAULT_ORNAMENT;
@@ -789,12 +797,12 @@ if(framed){
     howTo:{
       steps:[
         'Check your ornament, or change it. Then start the hunt.',
-        'Tap a target to find it. The picture stays put: use two fingers to move or zoom it (mouse: drag and scroll).',
+        'Drag with one or two fingers to move, pinch or scroll to zoom. Tap a target to find it.',
         'Open the Hunt drawer to see the find list. Match by the symbol tag as well as colour: ● ◆ ■ ▲ ✚.',
         'Clear the table before half time for +25%. Later, or out of time, costs 10%.',
         'Hints point the way but cost 40 naughty each. Each missed item costs 50.'
       ],
-      phone:'A tap picks and never moves the picture. Two fingers pan and zoom. The Hunt drawer has Hint, zoom and Fit.',
+      phone:'One or two fingers drag, two fingers zoom, a tap picks. The Hunt drawer has Hint, zoom and Fit.',
       desktop:'Drag with the mouse, scroll to zoom, click to pick. Esc opens the Menu, which pauses the clock.',
       example(c,w,h){
         const s=Math.min(w/220,h/120);
