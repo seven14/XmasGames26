@@ -60,4 +60,7 @@ jobs:
             if (!ADMIN_TOKEN || !IP_SALT) { console.error("ADMIN_TOKEN and IP_SALT secrets must be set"); process.exit(1); }
             require("fs").writeFileSync(process.argv[1], JSON.stringify({ ADMIN_TOKEN, IP_SALT }), { mode: 0o600 });
           ' "$secrets_file"
-          npx wrangler deploy --secrets-file "$secrets_file"
+          # Actions logs are public: hide the workers.dev address (it names the account).
+          set -o pipefail
+          npx wrangler deploy --secrets-file "$secrets_file" 2>&1 \
+            | sed -E 's#[A-Za-z0-9.-]+\.workers\.dev#<worker>.workers.dev#g'
