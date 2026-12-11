@@ -30,12 +30,35 @@ export function footfall(phase) {
   return { x: REACH * (2 * ease - 1), lift: 119 * lift, pitch: 0.34 * Math.sin(2 * Math.PI * swing) * lift };
 }
 
-export const EMOTES = ['Sleigh Shuffle', 'Chimney Punch', 'Reindeer Hop'];
+// Santa's dance moves. The Credits dance them on the beat and Santa After
+// Hours uses them as his emotes, so both come from this one list.
+// dancePose(index, age): index into DANCES, age in bars (one sway per bar).
+export const DANCES = [
+  { name: 'Sleigh Shuffle' },
+  { name: 'Chimney Punch' },
+  { name: 'Reindeer Hop' },
+  { name: 'Bass Drop Sway' }  // the original credits move: one mitten up, relaxed sway
+];
+export const EMOTES = DANCES.map(d => d.name);
+// The order the Credits run through them, one move every MOVE_BARS bars.
+export const ROUTINE = [3, 0, 1, 2];
+export const MOVE_BARS = 4;
+
+export function routineMove(age) {
+  return ROUTINE[Math.floor(Math.max(0, age) / MOVE_BARS) % ROUTINE.length];
+}
 
 export function dancePose(index, age) {
+  index = ((index % DANCES.length) + DANCES.length) % DANCES.length;
   const t = age * Math.PI * 4;
   const wave = Math.sin(t / 2);
   const beat = Math.sin(t);
+  if (index === 3) {
+    const dip = (1 - Math.cos(t)) * 0.5;
+    const feet = [-1, 1].map(side => ({ x: side * 70, lift: 0, pitch: 0 }));
+    return { feet, sway: 40 * wave, jump: -14 * dip, nod: 0.08 * wave,
+      shoulder: [2.45 + 0.14 * wave, -0.55 + 0.14 * wave], elbow: [-0.25 - 0.15 * beat, 0.45 + 0.10 * wave] };
+  }
   const feet = [-1, 1].map(side => ({
     x: side * 35 + 65 * wave,
     lift: Math.max(0, side * beat) * (index === 0 ? 75 : 52),

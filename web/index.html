@@ -146,6 +146,10 @@
       <hr class="rule">
       <p class="small">Your name comes from the End User License Agreement certificate. Names are shown as text only. No email, no account.</p>
       <div class="actions">
+        <button type="button" class="button secondary" id="redo-eula" data-action="redo-eula">Redo the End User License Agreement</button>
+      </div>
+      <p class="small">Signs a new certificate, which gives you a new name. Your chapters and the points you already have stay. The new run scores like any replay.</p>
+      <div class="actions">
         <button type="button" class="button secondary" id="reset-progress">Start the book over</button>
       </div>
     </section>
@@ -161,6 +165,7 @@
 </dialog>
 <dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button" type="button" id="toast-ok">OK</button></div></dialog>
 <script src="src/fullscreen.js"></script>
+<script src="src/wear.js"></script>
 <script type="module" src="src/core/shell.js"></script>
 </body>
 </html>

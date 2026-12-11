@@ -68,11 +68,33 @@ label{display:block;font-weight:700;font-size:.76rem}select{display:block;width:
 .mode{margin-top:12px}.mode p{margin-top:6px;font-size:.84rem;min-height:2.35em}
 .start,.finish button{width:100%;margin-top:10px}.controls{font-size:.74rem;margin-top:9px;text-align:center}
 @media(max-width:365px){.designer{grid-template-columns:1fr 2.3fr;gap:7px}form,.hero{padding-left:11px;padding-right:11px}}
+/* Phone landscape: the ornament sheet goes side by side, and Start stays in view. */
+@media (orientation:landscape) and (max-height:560px){
+.sheet{padding:6px 10px}
+.sheet>div{width:min(96vw,860px);display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);overflow:hidden;height:100%}
+.hero{border-bottom:0;border-right:1px solid #f6cc8040;overflow:auto}
+.hero h1{font-size:clamp(26px,4.5vw,40px)}
+form{overflow:auto;padding-top:10px;padding-bottom:0}
+.start{position:sticky;bottom:0;margin-bottom:0;box-shadow:0 -10px 14px #173630}
+.mode p{margin:4px 0}
+}
+/* The Hunt drawer is a cream gift tag with a dark rim, so it stands out from
+   the pine instead of blending in (light vs dark, not hue). */
+.checklist{background:#fff3dc;color:#2a1f18;border:3px solid #2a1f18;outline:2px dashed #f6cc80;outline-offset:2px;box-shadow:0 6px 22px #000a}
+.checklist #clock,.checklist #points{color:#7a3b0e}
+.checklist button{background:#2a1f18;color:#fff3dc;border-color:#2a1f18}
+.checklist #progress{color:#2a1f18}
+.checklist small,.checklist #modeName{color:#5a4232}
+#targets li{background:#f2ddb6;color:#2a1f18}
+#targets li span:last-child{color:#5a4232}
+#targets li.done span:last-child{color:#2c3d1c}
+#targets li.missed span:last-child{color:#7a3b0e}
+.checklist :focus-visible{outline-color:#1d4f8c}
 </style>
 </head>
 <body class="xg26-game">
 <div data-minigame="ornament-hunt" data-ui="playfield">
-<canvas id="scene" data-slot="scene" aria-label="Holiday search scene. Drag to pan. Pinch or scroll to zoom. Tap to pick."></canvas>
+<canvas id="scene" data-slot="scene" aria-label="Holiday search scene. Tap to pick. Two fingers, or mouse drag and scroll, to move and zoom."></canvas>
 <details class="checklist" id="checklist" data-slot="drawer" hidden>
   <summary data-action="drawer-toggle"><span>Hunt</span><span id="clock" role="timer" aria-label="Time remaining" data-slot="timer" data-ui="timer"></span><span id="points" data-slot="score" data-ui="score">0 pts</span></summary>
   <div class="drawer-body">
@@ -106,7 +128,7 @@ label{display:block;font-weight:700;font-size:.76rem}select{display:block;width:
   </div>
   <div class="mode"><p id="modeInfo" data-slot="difficulty-description"></p><p id="scoringInfo" data-slot="scoring-rules"></p></div>
   <button type="submit" id="startHunt" data-action="start" class="primary start">Start the hunt</button>
-  <p class="controls">Match ornaments by symbol as well as color. Drag to pan · Pinch or scroll to zoom.</p>
+  <p class="controls">Match ornaments by symbol as well as color. Tap to pick · Two fingers to move or zoom.</p>
 </form></div></section>
 </div>
 <script type="module" src="game.js"></script>

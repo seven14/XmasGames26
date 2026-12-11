@@ -37,6 +37,24 @@
   #status { color: #ffd98e; font-size: 13px; margin: 7px 0 1px; min-height: 18px }
   .hint { color: #b8c9c6; font-size: 11px; margin: 4px 0 }
   @media (max-height: 650px) { .buttons button { min-height: 46px } }
+  /* Phone landscape: steering under the left thumb, drive under the right,
+     the yard between them, the elf's lines above the pads. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    main[data-game="xb26-parallel"] { max-width: none; height: var(--xg-play-h); padding: 0 max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+      display: grid; grid-template-columns: minmax(120px, 1fr) min(calc((var(--xg-play-h) - 60px) * 400 / 290), 52vw) minmax(120px, 1fr);
+      grid-template-rows: max-content 1fr max-content; grid-template-areas: "status stats elf" "status yard elf" "steer yard drive"; column-gap: 12px }
+    .stats { grid-area: stats } .yard { grid-area: yard; align-self: start }
+    canvas { width: 100%; max-height: none }
+    #elf { grid-area: elf; margin: 0; align-self: start; flex-direction: column; align-items: flex-start; font-size: 13px }
+    #status { grid-area: status; margin: 0; align-self: start }
+    .hint { display: none }
+    .controls { display: contents }
+    .pad[data-role="steering"] { grid-area: steer } .pad[data-role="drive"] { grid-area: drive }
+    .pad { align-self: end; margin-top: 6px }
+    .buttons { flex-direction: column }
+    .buttons button { min-height: 58px }
+    .pad[data-role="drive"] .buttons { flex-direction: column-reverse }
+  }
   [data-decay-tier="3"] .pad, [data-decay-tier="4"] .pad { border-radius: 0; transform: rotate(-.5deg) }
 </style>
 </head>

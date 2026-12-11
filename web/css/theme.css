@@ -44,7 +44,11 @@
   --xg-title: clamp(26px, 7vw, 36px);
   --xg-tap: 44px;       /* minimum touch target */
   --xg-frame-h: 0px;    /* height of the shared top bar; bridge.js sets it */
+  /* Height left for a game under the shared bar (body pads frame-h + 10px). */
+  --xg-play-h: calc(100vh - var(--xg-frame-h));
+  --xg-play-h: calc(100dvh - var(--xg-frame-h));
 }
+html[data-xg26-framed] { --xg-play-h: calc(100dvh - var(--xg-frame-h) - 10px) }
 * { box-sizing: border-box }
 html, body { margin: 0; min-height: 100% }
 body.xg26 {
@@ -65,6 +69,12 @@ button, input, select { font: inherit; touch-action: manipulation }
 .panel {
   color: var(--ink); background: var(--paper); position: relative;
   border: 4px double var(--edge); padding: clamp(16px, 5vw, 34px); box-shadow: 0 9px 34px #0006
+}
+/* Between polished and cardboard, paper yellows a little more each chapter
+   instead of jumping (tiers 1 and 2). Ink stays well above AA on both ends. */
+[data-decay-tier="1"] .panel, [data-decay-tier="2"] .panel {
+  background-color: color-mix(in srgb, #d9b98a calc(clamp(0, (var(--decay) - .2) / .45, 1) * 100%), var(--paper));
+  border-color: color-mix(in srgb, #684a2c calc(clamp(0, (var(--decay) - .2) / .45, 1) * 100%), var(--edge))
 }
 .panel h1, .panel h2 { line-height: 1.1; margin: 0 0 12px; font-weight: normal }
 .rule { border: 0; border-top: 1px solid var(--edge); margin: 16px 0 }

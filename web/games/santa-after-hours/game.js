@@ -14,7 +14,7 @@
 // line of sight. Hide in one spot too long and he comes to check.
 
 import { Pen, PRESENT_STYLES, patternQuad } from '../../src/art/kit.js';
-import { SantaPuppet, EMOTES, dancePose } from '../../src/art/santa.js';
+import { SantaPuppet, EMOTES, ROUTINE, dancePose } from '../../src/art/santa.js';
 import { XAudio } from '../../src/core/audio.js';
 import { XInput } from '../../src/core/input.js';
 import { profileFor } from '../../src/core/decay.js';
@@ -84,7 +84,7 @@ function reset() {
     player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
     facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
     sightTime: -1.5 /* a moment for your eyes to adjust */, catchGrace: 0, scareAge: -1,  hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
-    emote: null, nextEmote: 4, emoteIndex: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
+    emote: null, nextEmote: 4, emoteIndex: 0, emoteReady: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
   });
   runTime = 0;
   finished = false;
@@ -217,15 +217,16 @@ function render() {
   ctx.beginPath();
   ctx.ellipse(x, ground, scale * 290, scale * 33, 0, 0, Math.PI * 2);
   ctx.fill();
-  const dancing = S.emote && S.scareAge < 0 && (!focusActive() || S.hidden);
-  const pose = dancing ? dancePose(S.emote.index, time - S.emote.start) : null;
+  const dancing = !!S.emote && S.scareAge < 0;
+  const pose = dancing ? dancePose(S.emote.index, reducedMotion.matches ? 0 : time - S.emote.start) : null;
   puppet.draw({
     x, y: ground - 1023 * scale, scale, phase: S.stride, effort: S.effort, facing: S.facing,
     look: clamp((S.player.x - S.santa.x) * 0.11, -0.26, 0.26) * S.facing,
     expression: expression(), dance: pose, blink: time % 4.2 < 0.12
   });
   $('#emote-name').hidden = !dancing;
-  if (dancing) $('#emote-name').textContent = EMOTES[S.emote.index];
+  if (dancing) $('#emote-name').textContent = `💃 Santa: ${EMOTES[S.emote.index]}`;
+  emoteButton();
   for (const b of boxes) if (b.near < S.santa.z) drawPresent(b);
   $('#hidden-chip').hidden = !S.hidden || S.scareAge >= 0;
   if (HARDER.blackouts && running) {
@@ -293,14 +294,18 @@ function step(dt) {
   if (!blockedAt(S.player.x, nz, boxes, 0.18)) S.player.z = nz;
   else S.retreatSpeed = 0;
 
-  if (S.emote && ((focus !== null && !S.hidden) || time - S.emote.start >= 2.5)) {
+  if (S.emote && time - S.emote.start >= EMOTE.length) {
     S.emote = null;
     S.nextEmote = time + 7 + Math.random() * 4;
   }
-  if (!S.emote && focus === null && time >= S.nextEmote && !reducedMotion.matches) startEmote();
+  // Santa breaks into a move on his own now and then while he patrols.
+  if (!S.emote && !chasing && time >= S.nextEmote && !reducedMotion.matches) startEmote();
 
   const ox = S.santa.x, oz = S.santa.z;
-  if (chasing) {
+  if (S.emote) {
+    // He can't resist the beat: he dances on the spot and stops watching.
+    S.sightTime = Math.max(0, S.sightTime - dt * 2);
+  } else if (chasing) {
     const nsz = toward(S.santa.z, S.player.z + N.catchDepth, dt * N.santaChase);
     const obstacle = blockedAt(S.santa.x, nsz, boxes, 0.26);
     const tx = obstacle ? (S.santa.x < (obstacle.left + obstacle.right) / 2 ? obstacle.left - 0.32 : obstacle.right + 0.32) : S.player.x;
@@ -321,7 +326,7 @@ function step(dt) {
   S.stride = (S.stride + travel / (chasing ? 1.6 : 0.78)) % 1;
   S.effort = toward(S.effort, travel > 1e-4 ? 1 : 0, dt * 7);
 
-  const caught = chasing && S.santa.z - S.player.z <= N.catchDepth + 0.04 && Math.abs(S.santa.x - S.player.x) < N.catchLateral;
+  const caught = chasing && !S.emote && S.santa.z - S.player.z <= N.catchDepth + 0.04 && Math.abs(S.santa.x - S.player.x) < N.catchLateral;
   if (S.catchGrace === 0 && (caught || (focus === null && !S.hidden && S.budget <= 0))) {
     S.scareAge = 0;
     S.emote = null;
@@ -333,9 +338,29 @@ function step(dt) {
   if (runTime >= GOAL.dawn && S.scareAge < 0) finish(true);
 }
 
+// Emotes are the Credits dance moves, in the same order (see ROUTINE in santa.js).
+const EMOTE = { length: 2.5, cooldown: 8 };
 function startEmote() {
-  S.emote = { index: S.emoteIndex, start: time };
-  S.emoteIndex = (S.emoteIndex + 1) % EMOTES.length;
+  S.emote = { index: ROUTINE[S.emoteIndex], start: time };
+  S.emoteIndex = (S.emoteIndex + 1) % ROUTINE.length;
+}
+function canEmote() { return running && S.scareAge < 0 && !S.emote && time >= S.emoteReady; }
+// Button or E: ask Santa to dance. He stops on the spot for a few seconds.
+function requestEmote() {
+  if (!canEmote()) return false;
+  startEmote();
+  S.emoteReady = time + EMOTE.length + EMOTE.cooldown;
+  emoteButton();
+  return true;
+}
+let emoteLabel = '';
+function emoteButton() {
+  const wait = Math.ceil(S.emoteReady - time);
+  const label = S.emote ? '💃 Dancing…' : wait > 0 ? `⏳ Emote in ${wait} s` : '💃 Santa emote (E)';
+  if (label === emoteLabel) return;
+  emoteLabel = label;
+  $('#emote').textContent = label;
+  $('#emote').setAttribute('aria-disabled', String(label !== '💃 Santa emote (E)'));
 }
 
 function updateMusic() {
@@ -463,9 +488,9 @@ $('#primary').addEventListener('click', () => {
 });
 $('#book').addEventListener('click', () => XG?.returnToBook());
 $('#pause').addEventListener('click', () => setRunning(false));
-$('#emote').addEventListener('click', () => {
-  if (running && S.scareAge < 0 && (focus === null || S.hidden)) startEmote();
-});
+// pointerdown, not click: on touch the steering drag must not swallow the tap.
+$('#emote').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); requestEmote(); });
+$('#emote').addEventListener('click', e => { if (e.detail === 0) requestEmote(); }); // keyboard activation
 $('#sound').addEventListener('click', () => {
   audio.unlock();
   effectsOn = !effectsOn;
@@ -490,6 +515,7 @@ for (const [id, key] of [['#crouch', 'crouchToggle'], ['#sprint', 'sprintToggle'
 }
 input.on('pause', () => {});
 window.addEventListener('keydown', e => {
+  if (e.code === 'KeyE' && !e.repeat) { requestEmote(); return; }
   if (framed) { if (e.code === 'KeyP' && running) XG.pause(); return; }
   if (e.code === 'KeyP' || e.code === 'Escape') { if (running) setRunning(false); }
 });
