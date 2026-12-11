@@ -96,6 +96,11 @@ the points on the results card are plain, work first time and say what they
 do. Ads (later) appear only between rounds, at most three per game session,
 never over controls, and always closable.
 
+WebGPU games (Ornament Pool, Santa's Coming) check for WebGPU first. On a
+phone without it they show a snarky "needs a newer phone" card with a free
+skip instead of a Canvas fallback. The skip completes the chapter with no
+points and never counts as quitting, so it cannot trigger the nightmare.
+
 ### Tokens
 
 Use the `--xg-*` custom properties from `css/theme.css` (fonts, ink, paper,
