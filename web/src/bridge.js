@@ -13,7 +13,9 @@
  *                  nightmare, stake, stakeFrom, level, reason, quitPenalty,
  *                  profile, displayName }
  *   end(result)  report a finished run once. result = { nice, naughty, details,
- *                title?, summary?, lines?: [[label, value], ...] }
+ *                title?, summary?, lines?: [[label, value], ...], practice? }
+ *                practice: true shows the card but saves no best, sends
+ *                nothing online and never triggers the nightmare.
  *                Points are integers, clamped to the game's caps. Returns the
  *                stored record, or null if this run already ended. When the
  *                game uses the frame, end() also shows the shared results card.
@@ -52,10 +54,11 @@
   var caps = {
     // Mirrors web/src/core/games.js; the server enforces its own copy too.
     'eula': [1000, 1000],
+    'cookie-cutter': [1000, 600],
     'santa-after-hours': [1500, 600]
   };
-  var polish = { 'eula': 0.9, 'santa-after-hours': 0.8 };
-  var titles = { 'eula': 'End User License Agreement', 'santa-after-hours': 'Santa After Hours' };
+  var polish = { 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
+  var titles = { 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
   var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true };
@@ -173,9 +176,17 @@
         nice: clamp(result && result.nice, 0, cap[0]),
         naughty: clamp(result && result.naughty, 0, cap[1]),
         details: result && typeof result.details === 'object' ? result.details : {},
+        practice: !!(result && result.practice),
         at: Date.now()
       };
       write('xg26.lastResult', record);
+      if (record.practice) {
+        // Practice runs are shown but never saved as a best, sent online or judged by the story.
+        record.personalBest = false;
+        if (frame) frame.results(record, result || {});
+        fire('end', record);
+        return record;
+      }
       // Personal best per game: the higher nice score wins, ties go to more naughty.
       var progress = read('xg26.progress') || {};
       progress.best = progress.best || {};
@@ -255,10 +266,10 @@
     '.row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--pine) }',
     '.row input[type=range] { flex: 1; accent-color: var(--pine); min-height: 32px }',
     '.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 }',
-    '.seg label { flex: 1 1 auto; min-height: 44px; display: grid; place-items: center; padding: 6px 10px; border: 1px solid var(--edge); cursor: pointer; background: #fff9ea }',
+    '.seg label { flex: 1 1 auto; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 6px 10px; border: 1px solid var(--edge); cursor: pointer; background: #fff9ea }',
     '.seg input { position: absolute; opacity: 0; pointer-events: none }',
     '.seg label:has(input:checked) { background: var(--pine); color: #fff1d6; border-color: var(--gold2) }',
-    '.seg label:has(input:checked)::before { content: "✓ " }',
+    '.seg label:has(input:checked)::before { content: "✓" }',
     '.seg label:has(input:focus-visible) { outline: 3px solid var(--focus) }',
     'ol.steps { margin: 6px 0; padding-left: 1.4em } ol.steps li { margin: 6px 0 }',
     'dl.keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 6px 0; font-size: 14px }',
@@ -526,7 +537,8 @@
       phase = 'ended';
       menuOpen = false;
       var card = el('section', { class: 'card', 'data-ui': 'results' });
-      card.append(el('p', { class: 'kicker', text: 'Results · ' + title }), el('h2', { text: result.title || 'Run complete' }));
+      card.append(el('p', { class: 'kicker', text: (record.practice ? 'Practice results · ' : 'Results · ') + title }), el('h2', { text: result.title || 'Run complete' }));
+      if (record.practice) card.append(el('p', { class: 'small', 'data-ui': 'practice-note', text: 'Practice run: not saved to your best score or the lists.' }));
       if (result.summary) card.append(el('p', { 'data-ui': 'summary', text: result.summary }));
       card.append(el('div', { class: 'stats' }, [
         el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: 'Nice' }), el('b', { text: String(record.nice) })]),

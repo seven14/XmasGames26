@@ -72,3 +72,16 @@ test('penalty nightmare triggers', () => {
   assert.equal(nightmareFor(chapter, run(200, 0, { details: { bestPossible: 640 } }), g, {}, 0).reason, 'low score', '200 of 640 is low');
   assert.equal(nightmareFor(chapter, run(300, 0, { details: { bestPossible: 5000 } }), g, {}, 0).reason, 'low score', 'never above the cap');
 });
+
+import { finishLoop, outline } from '../web/src/art/cookie.js';
+
+test('cookie cutter loops: closed and big enough, normalised to the board', () => {
+  const circle = (r, n = 80, gap = 0) => Array.from({ length: n - gap }, (_, i) => [150 + r * Math.cos(i / n * Math.PI * 2), 150 + r * Math.sin(i / n * Math.PI * 2)]);
+  const ok = finishLoop(circle(60));
+  assert.equal(ok.ok, true);
+  const xs = ok.points.map(p => p[0]);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 182) < 2, 'longest side scaled to 182');
+  assert.equal(finishLoop(circle(10)).ok, false, 'too small');
+  assert.equal(finishLoop(circle(60, 80, 25)).ok, false, 'open loop');
+  assert.ok(outline([[0, 0], [40, 0], [40, 40]]).length > 20);
+});

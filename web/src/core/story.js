@@ -42,13 +42,17 @@ export const STORY = [
     penalty: false
   },
   {
-    id: 'stave-2',
-    title: 'Stave Two: Coming Soon',
+    // From story/storyline-draft-v1.md (Stave Six). Chapters between the EULA
+    // and this one slot in as their games arrive.
+    id: 'stave-6',
+    title: "Stave Six: Old Fuzzywig's",
     pages: [
-      'Placeholder for the next game. Upload its demo and prompt and it will slot in here.'
+      'Next the Ghost showed {name} a warehouse, warm and bright, with a fiddler in the corner and a long table white with flour. "Why, it\'s old Fuzzywig\'s!" said the Ghost. "Your Grandma worked here one Christmas, when she was younger than you."',
+      'Old Fuzzywig ran the finest cookie-cutting and parcel concern north of the Arctic Circle. Every cookie was cut by hand, exactly along the line, and packed nose-up for shipping so that it arrived the way it was meant to. "Not crumbs," said Fuzzywig. "We do not ship crumbs."',
+      'And there on the table lay a stencil that {name} knew at once: the very cookie from the first page of this book. (Editor\'s note: callback!! readers will love this. delete this note before printing)'
     ],
-    segue: 'The elves promised this chapter would be finished by Tuesday.',
-    game: null
+    segue: '"No more work tonight!" cried Fuzzywig. Then: "Kidding. Trace these. Two thousand of them. Ships at dawn."',
+    game: 'cookie-cutter'
   },
   {
     id: 'epilogue',

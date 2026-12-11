@@ -41,6 +41,12 @@ function absorbResult() {
   const index = chapterIndex(result.chapterId ?? launch.chapterId);
   if (index < 0) return null;
   const chapter = STORY[index];
+  if (result.practice) {
+    // Practice never completes a chapter or wakes the nightmare.
+    state.chapter = index;
+    state.page = chapter.pages.length;
+    return { chapter, practice: true, result };
+  }
   if (p.pending && result.gameId === p.pending.game && result.chapterId === p.pending.chapterId) {
     // The nightmare was played to the end: count it, so the next one is harder.
     // Quitting a nightmare leaves it pending.
@@ -92,6 +98,9 @@ function applyDecay() {
 // ---------- story view ----------
 let lastResultInfo = null;
 
+// Story text can say {name}: the player's (mangled) name from the EULA, as text.
+function fillName(text) { return String(text || '').replaceAll('{name}', displayName()); }
+
 function renderStory() {
   const chapter = STORY[state.chapter];
   const look = applyDecay();
@@ -110,7 +119,7 @@ function renderStory() {
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
-    para.textContent = chapter.pages[state.page];
+    para.textContent = fillName(chapter.pages[state.page]);
     text.append(para);
   }
   const g = game(chapter.game);
@@ -118,12 +127,13 @@ function renderStory() {
   const nightmareOffer = !!pending && onLast;
   const segue = $('#chapter-segue');
   segue.hidden = !(unlocked && onLast);
-  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares) : chapter.segue;
+  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares) : fillName(chapter.segue);
   const res = $('#chapter-result');
   res.hidden = !(lastResultInfo && lastResultInfo.chapter === chapter && onLast);
   if (!res.hidden) {
     const r = lastResultInfo.result;
     res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
+      : lastResultInfo.practice ? 'That was practice. The book did not count it.'
       : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`;
   }
   const play = $('#play');

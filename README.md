@@ -33,12 +33,12 @@ with the deployed Worker or a tunnel, not plain `http://` on your LAN.
 | --- | --- |
 | `web/src/core/story.js` | **The storyline. The only place that sets game order**, unlocks and decay. |
 | `web/src/core/games.js` | Game registry: id, path, point caps, multiplayer, native polish. |
-| `web/src/bridge.js` | The thin per-game contract (`window.XG26`). |
+| `web/src/bridge.js` | The per-game contract (`window.XG26`) and the shared game frame: top bar, honest menu, intro, How to play and results. |
 | `web/src/core/decay.js` | The devolving-quality dial and the "lift" for low-polish demos. |
 | `web/css/theme.css` | Shared UI from the EULA game, in five decay tiers. |
 | `web/src/core/audio.js` | Procedural sound effects and music. No audio files. |
 | `web/src/core/input.js` | Touch, keys, mouse, tilt, shake, iOS permission. |
-| `web/src/art/` | Procedural art kit and the shared Santa puppet. No image files. |
+| `web/src/art/` | Procedural art kit, the shared Santa puppet and the player's cookie (`cookie.js`). No image files. |
 | `web/src/core/qr.js` | Dependency-free QR encoder for room codes. |
 | `web/index.html` | The storybook shell. |
 | `web/admin.html` | Admin console. |
@@ -56,5 +56,15 @@ with the deployed Worker or a tunnel, not plain `http://` on your LAN.
   Santa is redrawn procedurally in `web/src/art/santa.js`.
 - **Public repo.** Nothing private, no secrets, nothing unlicensed.
 - **Offline first.** A game must never need the network to play or score.
+- **Ragebait stays out of the frame.** Menu, Settings, Exit, How to play and
+  results are plain and honest. The trolling lives in gameplay and the story.
+
+## Games so far
+
+| Game | Chapter | Notes |
+| --- | --- | --- |
+| End User License Agreement | Stave One (placeholder name) | The source of the shared UI. Exempt from the nightmare. |
+| Cookie Cutter Court | Stave Six: Old Fuzzywig's | Traces the player's own cookie as the finale (saved in `xg26.cookie`, shared with Orientation). |
+| Santa After Hours | Penalty nightmare | Plays after a failed, low, naughty or abandoned run; harder each time. |
 
 Adding a game: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md).

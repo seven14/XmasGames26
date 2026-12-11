@@ -28,6 +28,16 @@ export const GAMES = {
     sensors: ['orientation', 'zoom', 'shake'],
     nativePolish: 0.9
   },
+  'cookie-cutter': {
+    id: 'cookie-cutter',
+    title: 'Cookie Cutter Court',
+    path: 'games/cookie-cutter/',
+    maxNice: 1000,      // a perfect No Crumbs for Appeals order is about 940
+    maxNaughty: 600,    // 50 per rejected cookie, 100 per unboxed cookie at timeout
+    multiplayer: 'none',
+    sensors: [],
+    nativePolish: 0.75
+  },
   'santa-after-hours': {
     id: 'santa-after-hours',
     title: 'Santa After Hours',
