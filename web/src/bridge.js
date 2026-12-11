@@ -56,6 +56,12 @@
   var script = document.currentScript;
   var slangUrl = script && script.src ? new URL('slang.js', script.src).href : null;
   var gameId = (script && script.dataset.game) || 'unknown';
+  // Full screen and Add to Home Screen help (src/fullscreen.js), shared with the storybook.
+  if (!window.XG26FS && script && script.src) {
+    var fsScript = document.createElement('script');
+    fsScript.src = new URL('fullscreen.js', script.src).href;
+    (document.head || document.documentElement).appendChild(fsScript);
+  }
   var caps = {
     // Mirrors web/src/core/games.js; the server enforces its own copy too.
     'orientation': [10, 0],
@@ -358,6 +364,7 @@
     '.small { font-size: 14px }',
     '.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px }',
     '.actions.stack { flex-direction: column }',
+    '.card ol { margin: 4px 0 12px; padding-left: 22px; line-height: 1.5 } .card li { margin: 6px 0 }',
     '.btn { min-height: 48px; padding: 10px 16px; border: 1px solid #b58c51; background: var(--pine); color: #fff1d6; cursor: pointer;',
     '  font: 700 13px/1.25 var(--mono); letter-spacing: .03em; text-align: center; border-radius: 3px; flex: 1 1 auto }',
     '.btn.secondary { background: #f8efd9; color: #263127 }',
@@ -572,6 +579,7 @@
       card.append(el('div', { class: 'actions stack' }, [resume, how, dict]));
 
       card.append(el('h3', { text: 'Settings' }));
+      card.append(fullscreenRow(menuCard));
       var music = el('input', { type: 'range', min: 0, max: 100, step: 5, 'data-action': 'setting-musicVolume', 'aria-label': 'Music volume' });
       music.value = String(Math.round((settings.musicVolume == null ? 0.3 : settings.musicVolume) * 100));
       music.addEventListener('change', function () { saveSetting('musicVolume', Number(music.value) / 100, 'music'); });
@@ -588,6 +596,42 @@
       card.append(el('h3', { text: 'Leave' }));
       var exit = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'exit', text: 'Exit to the storybook', on: { click: exitAsk } });
       card.append(el('div', { class: 'actions' }, [exit]));
+      show(card);
+    }
+
+    // Full screen: real full screen where the browser allows it (Android,
+    // desktop, iPad); on iPhone Safari, which has none for pages, the honest
+    // answer is the Add to Home Screen steps.
+    function fullscreenRow(back) {
+      var FS = window.XG26FS;
+      if (!FS) return el('p', { class: 'small', text: 'Full screen: use your browser\'s full screen or install option.' });
+      var mode = FS.mode();
+      if (mode === 'standalone') return el('p', { class: 'small', 'data-ui': 'fullscreen-note', text: 'Full screen: on. You opened XG26 from your Home Screen.' });
+      var kids = [];
+      if (mode === 'api') {
+        var btn = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'fullscreen', text: FS.label(), on: { click: function () {
+          FS.toggle().then(function () { btn.textContent = FS.label(); });
+        } } });
+        kids.push(btn);
+      }
+      if (mode === 'homescreen' || FS.ios || FS.android) {
+        kids.push(el('button', { type: 'button', class: 'btn secondary', 'data-action': 'homescreen',
+          text: mode === 'homescreen' ? 'Full screen: Add to Home Screen' : 'Add to Home Screen (stays full screen)',
+          on: { click: function () { homeScreenCard(back); } } }));
+      }
+      return el('div', { class: 'actions stack' }, kids);
+    }
+
+    function homeScreenCard(back) {
+      var FS = window.XG26FS;
+      var card = el('section', { class: 'card', 'data-ui': 'homescreen' });
+      card.append(el('p', { class: 'kicker', text: 'Full screen' }), el('h2', { text: 'Add XG26 to your Home Screen' }));
+      if (FS && FS.mode() === 'homescreen') card.append(el('p', { text: 'Safari on iPhone cannot make a web page full screen. Added to your Home Screen, XG26 opens like an app, with no browser bars.' }));
+      card.append(el('ol', { 'data-ui': 'homescreen-steps' }, (FS ? FS.steps() : []).map(function (t) { return el('li', { text: t }); })));
+      card.append(el('p', { class: 'small', text: 'Tip: add it from the storybook page, so the icon opens the book.' }));
+      card.append(el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn', 'data-action': 'homescreen-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
+      ]));
       show(card);
     }
 

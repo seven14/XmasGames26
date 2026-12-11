@@ -32,6 +32,10 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # Home-screen icons are drawn in code at deploy time (web/src/core/icon.js).
+      - name: Draw icons
+        run: npm run icons
+
       # Guard: this account hosts other Workers. Only ever deploy the one named xg26,
       # so a renamed config can never overwrite another app or its Durable Objects.
       - name: Check Worker name

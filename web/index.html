@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#102c24">
 <title>XG26 · A Christmas Storybook of Games</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="XG26">
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/book.css">
 </head>
@@ -131,6 +137,12 @@
       <label class="row"><input type="checkbox" id="set-online"> Send my scores to the online lists</label>
       <label class="row"><input type="checkbox" id="set-unc"> Unc mode: plain words instead of slang</label>
       <div class="actions"><button type="button" class="button secondary" id="open-slang" data-action="slang">Slang dictionary</button></div>
+      <div class="actions" id="fs-actions" data-ui="fullscreen"></div>
+      <div id="fs-steps" class="notice" hidden data-ui="homescreen">
+        <p id="fs-why"></p>
+        <ol id="fs-list"></ol>
+        <p class="small">Tip: add it from this storybook page, so the icon opens the book.</p>
+      </div>
       <hr class="rule">
       <p class="small">Your name comes from the End User License Agreement certificate. Names are shown as text only. No email, no account.</p>
       <div class="actions">
@@ -148,6 +160,7 @@
   <div class="actions"><button class="button" type="button" id="slang-ok">Back</button></div>
 </dialog>
 <dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button" type="button" id="toast-ok">OK</button></div></dialog>
+<script src="src/fullscreen.js"></script>
 <script type="module" src="src/core/shell.js"></script>
 </body>
 </html>
