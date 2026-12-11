@@ -7,7 +7,7 @@ export const KEYS = {
   device: 'xg26.device',         // random id used for the online leaderboard
   progress: 'xg26.progress',     // { completed: {chapterId: true}, best: {gameId: result} }
   outbox: 'xg26.outbox',         // results waiting to be sent to the leaderboard
-  settings: 'xg26.settings',     // { muted, musicVolume, reduceMotion, online, tilt }
+  settings: 'xg26.settings',     // { muted, musicVolume, reduceMotion, online, tilt, unc }
   launch: 'xg26.launch',         // context handed to a game page by the storybook
   result: 'xg26.lastResult'      // most recent finished run, read by the storybook on return
 };
@@ -77,7 +77,7 @@ export function deviceId() {
 }
 
 export function settings() {
-  return { muted: false, musicVolume: 0.3, reduceMotion: false, online: true, tilt: true, ...read(KEYS.settings, {}) };
+  return { muted: false, musicVolume: 0.3, reduceMotion: false, online: true, tilt: true, unc: false, ...read(KEYS.settings, {}) };
 }
 
 export function saveSettings(patch) {
@@ -91,6 +91,9 @@ export function progress() {
   return {
     completed: raw && typeof raw.completed === 'object' ? raw.completed : {},
     best: raw && typeof raw.best === 'object' ? raw.best : {},
+    total: { nice: Math.max(0, Number(raw?.total?.nice) || 0), naughty: Math.max(0, Number(raw?.total?.naughty) || 0) },  // every run, added up
+    endings: Array.isArray(raw?.endings) ? raw.endings : [],            // 'nice' | 'naughty', each time the book was finished
+    achievements: raw?.achievements && typeof raw.achievements === 'object' ? raw.achievements : {},  // id -> unlocked at
     runs: Number.isFinite(raw?.runs) ? raw.runs : 0,
     nightmares: Number.isFinite(raw?.nightmares) ? raw.nightmares : 0,   // times the nightmare was played
     naughtyTally: Number.isFinite(raw?.naughtyTally) ? raw.naughtyTally : 0, // running naughty total, all runs

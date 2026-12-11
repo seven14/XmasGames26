@@ -2,7 +2,7 @@
 // dial for the chapter on screen, launches games by page navigation and
 // collects their results when the player comes back.
 
-import { STORY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine } from './story.js';
+import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, progress, saveProgress, settings, saveSettings } from './store.js';
@@ -11,6 +11,8 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
+import { standing, recordEnding, ACHIEVEMENTS, achievement } from './endings.js';
+import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -47,6 +49,9 @@ function absorbResult() {
     state.page = chapter.pages.length;
     return { chapter, practice: true, result };
   }
+  // Finishing the last chapter decides the ending, every time (replays included).
+  let ending = null;
+  if (!result.quit && result.gameId === STORY.at(-1).game && chapter === STORY.at(-1)) ending = recordEnding(p, standing(p.total));
   if (p.pending && result.gameId === p.pending.game && result.chapterId === p.pending.chapterId) {
     // The nightmare was played to the end: count it, so the next one is harder.
     // Quitting a nightmare leaves it pending.
@@ -65,18 +70,13 @@ function absorbResult() {
   saveProgress(p);
   state.chapter = index;
   state.page = chapter.pages.length; // land on the segue/result page
-  return result.quit ? { chapter, quit: true } : { result, chapter };
+  return result.quit ? { chapter, quit: true, ending } : { result, chapter, ending };
 }
 
 // ---------- totals and verdict ----------
+// The standing: every run added up, final score against the nice line.
 function totals() {
-  const p = progress();
-  let nice = 0, naughty = 0;
-  for (const id of Object.keys(GAMES)) {
-    const best = p.best[id];
-    if (best) { nice += best.nice || 0; naughty += best.naughty || 0; }
-  }
-  return { nice, naughty, verdict: nice >= naughty ? 'nice' : 'naughty' };
+  return standing(progress().total);
 }
 
 function renderHeader() {
@@ -85,7 +85,7 @@ function renderHeader() {
   const v = $('#verdict');
   v.className = 'badge verdict-' + t.verdict;
   v.textContent = t.verdict === 'nice' ? 'Nice (provisionally)' : 'Naughty';
-  $('#totals').textContent = `★ ${t.nice} nice · ◆ ${t.naughty} naughty`;
+  $('#totals').textContent = `★ ${t.nice} nice · ◆ ${t.naughty} naughty · score ${t.score}`;
 }
 
 // ---------- decay ----------
@@ -99,7 +99,24 @@ function applyDecay() {
 let lastResultInfo = null;
 
 // Story text can say {name}: the player's (mangled) name from the EULA, as text.
-function fillName(text) { return String(text || '').replaceAll('{name}', displayName()); }
+// [[slang|plain]] shows the slang, or the plain words in Unc mode.
+function fillName(text) {
+  const unc = !!settings().unc;
+  return String(text || '').replaceAll('{name}', displayName())
+    .replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, (_, slang, plain) => unc ? plain : slang);
+}
+
+function openSlang() {
+  const list = $('#slang-list');
+  list.replaceChildren();
+  [...(window.XG26_SLANG || [])].sort((a, b) => a.term.localeCompare(b.term)).forEach(w => {
+    const dt = document.createElement('dt'); dt.textContent = w.term;
+    const dd = document.createElement('dd'); dd.textContent = w.unc;
+    if (w.example) { const em = document.createElement('em'); em.textContent = ` “${w.example}”`; dd.append(em); }
+    list.append(dt, dd);
+  });
+  $('#slang-dialog').showModal();
+}
 
 function renderStory() {
   const chapter = STORY[state.chapter];
@@ -119,7 +136,7 @@ function renderStory() {
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
-    para.textContent = fillName(chapter.pages[state.page]);
+    para.textContent = fillName(pageText(chapter.pages[state.page]));
     text.append(para);
   }
   const g = game(chapter.game);
@@ -127,14 +144,23 @@ function renderStory() {
   const nightmareOffer = !!pending && onLast;
   const segue = $('#chapter-segue');
   segue.hidden = !(unlocked && onLast);
-  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares) : fillName(chapter.segue);
+  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares, chapter) : fillName(chapter.segue);
   const res = $('#chapter-result');
   res.hidden = !(lastResultInfo && lastResultInfo.chapter === chapter && onLast);
   if (!res.hidden) {
     const r = lastResultInfo.result;
     res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
       : lastResultInfo.practice ? 'That was practice. The book did not count it.'
-      : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`;
+      : [game(r.gameId)?.maxNice === 0 ? '' : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`,
+        lastResultInfo.ending].filter(Boolean).join(' ');
+    for (const id of lastResultInfo.verdict?.unlocked || []) {
+      const a = achievement(id);
+      const line = document.createElement('p');
+      line.className = 'achievement';
+      line.dataset.ui = 'achievement';
+      line.textContent = `🏅 Achievement unlocked: ${a.icon} ${a.title}. ${fillName(a.line)}`;
+      res.append(line);
+    }
   }
   const play = $('#play');
   const nm = nightmareOffer ? game(pending.game) : null;
@@ -187,10 +213,29 @@ function nightmareLaunch(gameId, chapter) {
   };
 }
 
-function nightmareSegue(pending, count) {
-  const why = { quit: 'Nobody quits on Christmas Eve. ', failed: 'That did not go well. ', 'low score': 'That was not your best work. ',
-    naughty: 'The naughty points were piling up. ' }[pending.reason] || '';
-  return why + nightmareLine(count + 1);
+// The interrupt: what Santa saw (by the game that sent you), else why,
+// then the visit's line and its segue.
+function nightmareSegue(pending, count, chapter) {
+  const why = { quit: 'Nobody quits on Christmas Eve.', failed: 'That did not go well.', 'low score': 'That was not your best work.',
+    naughty: 'The naughty points were piling up.' }[pending.reason] || '';
+  const saw = PENALTY.saw[chapter?.game] || why;
+  const { line, segue } = nightmareLine(count + 1);
+  return fillName([saw, line, segue].filter(Boolean).join(' '));
+}
+
+// A page can be { nice, naughty }: pick by the player's current verdict.
+function pageText(page) {
+  return page && typeof page === 'object' ? page[totals().verdict] ?? page.nice : page;
+}
+
+// One ending line for a finished run, picked once and kept for re-renders.
+function endingFor(result, chapter) {
+  const endings = result.gameId === chapter.game ? chapter.endings : GAME_ENDINGS[result.gameId];
+  const line = endingLine(result, game(result.gameId), endings);
+  if (!line) return '';
+  const d = result.details || {};
+  return fillName(line.replaceAll('{cut}', String(d.cut ?? 0)).replaceAll('{catches}', String(d.catches ?? 0))
+    .replaceAll('{visits}', String(progress().nightmares || 1)));
 }
 
 // ---------- illustration ----------
@@ -286,12 +331,14 @@ async function renderLeaderboard() {
     }
     table.append(tr);
   }
+  renderAchievements(p);
   const status = $('#lists-status');
   status.hidden = false;
   status.textContent = 'Fetching the lists from the North Pole…';
   try {
     await net.flushOutbox().catch(() => 0);
     const data = await net.leaderboard();
+    rankNews(data.place);
     status.hidden = true;
     fillBoard($('#nice-list'), data.nice, 'nice', data.me);
     fillBoard($('#naughty-list'), data.naughty, 'naughty', data.me);
@@ -304,6 +351,48 @@ async function renderLeaderboard() {
   }
 }
 
+// ---------- rank news: tell the player when their place on the lists moves ----------
+const LIST_NAME = { nice: '★ Nice List', naughty: '◆ Naughty List' };
+function rankNews(place) {
+  if (!place) return;
+  const before = read('xg26.place');
+  write('xg26.place', { list: place.list, rank: place.rank, at: Date.now() });
+  if (!before || (before.list === place.list && before.rank === place.rank)) return;
+  const where = `#${place.rank} on the ${LIST_NAME[place.list]}`;
+  let text;
+  if (before.list !== place.list) text = place.list === 'nice' ? `You crossed over. You are now ${where}. The Department is reviewing this.` : `You slid onto the naughty side. You are now ${where}.`;
+  else if (place.rank < before.rank) text = place.rank === 1 ? `You are #1 on the ${LIST_NAME[place.list]}. Everyone else is coming for you.` : `You moved up to ${where}.`;
+  else text = `Someone passed you. You are now ${where}. Replay a chapter to take it back.`;
+  const box = $('#rank-news');
+  box.querySelector('span').textContent = (place.rank < before.rank && before.list === place.list ? '▲ ' : before.list === place.list ? '▼ ' : '⇄ ') + text;
+  box.hidden = false;
+}
+
+async function checkPlace() {
+  if (settings().online === false || document.hidden) return;
+  try { await net.flushOutbox().catch(() => 0); rankNews((await net.leaderboard()).place); } catch (_) {}
+}
+
+// Your standing and achievements. Hidden ones stay secret until earned.
+function renderAchievements(p) {
+  const t = totals();
+  $('#standing').textContent = `Right now you are on the ${t.verdict === 'nice' ? '★ Nice' : '◆ Naughty'} List: ★ ${t.nice} − ◆ ${t.naughty} = ${t.score}.`
+    + (p.endings.length ? ` You have finished the book ${p.endings.length === 1 ? 'once' : p.endings.length + ' times'}.` : ' Finish the book to make it official.');
+  const list = $('#achievements');
+  list.replaceChildren();
+  for (const a of ACHIEVEMENTS) {
+    const got = p.achievements[a.id];
+    const li = document.createElement('li');
+    li.className = got ? 'ach-got' : 'ach-locked';
+    const title = document.createElement('strong');
+    title.textContent = got ? `${a.icon} ${a.title}` : a.hidden ? '🔒 ???' : `🔒 ${a.title}`;
+    const how = document.createElement('span');
+    how.textContent = got ? ' ✓ ' + fillName(a.line) : a.hidden ? ' A hidden one.' : ' ' + a.how;
+    li.append(title, how);
+    list.append(li);
+  }
+}
+
 function fillBoard(list, rows = [], key, me) {
   list.replaceChildren();
   for (const row of rows) {
@@ -313,7 +402,10 @@ function fillBoard(list, rows = [], key, me) {
     name.textContent = row.name + (me && row.id === me ? ' (you)' : '');
     const pts = document.createElement('span');
     pts.className = 'pts';
-    pts.textContent = (key === 'nice' ? '★ ' : '◆ ') + row[key];
+    // Score = nice − naughty. The Naughty List shows how far below the line.
+    const score = Number.isFinite(row.score) ? row.score : row[key];
+    pts.textContent = key === 'nice' ? `★ ${score}` : `◆ ${Math.abs(score)}`;
+    pts.title = `★ ${row.nice} nice, ◆ ${row.naughty} naughty` + (row.runs ? `, ${row.runs} runs` : '');
     li.append(name, pts);
     list.append(li);
   }
@@ -462,6 +554,7 @@ function renderSettings() {
   $('#set-muted').checked = !!s.muted;
   $('#set-tilt').checked = s.tilt !== false;
   $('#set-motion').checked = !!s.reduceMotion;
+  $('#set-unc').checked = !!s.unc;
   $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
 }
@@ -531,6 +624,9 @@ function wire() {
   $('#set-muted').onchange = e => { saveSettings({ muted: e.target.checked }); audio.setMuted(e.target.checked); };
   $('#set-tilt').onchange = e => saveSettings({ tilt: e.target.checked });
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
+  $('#set-unc').onchange = e => saveSettings({ unc: e.target.checked });
+  $('#open-slang').onclick = openSlang;
+  $('#slang-ok').onclick = () => $('#slang-dialog').close();
   $('#set-music').onchange = e => { saveSettings({ musicVolume: Number(e.target.value) / 100 }); audio.setMusicVolume(Number(e.target.value) / 100); };
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });
   $('#reset-progress').onclick = () => {
@@ -553,7 +649,11 @@ function init() {
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   wire();
   const absorbed = absorbResult();
-  if (absorbed?.chapter) lastResultInfo = absorbed;
+  if (absorbed?.chapter) {
+    lastResultInfo = absorbed;
+    absorbed.verdict = absorbed.ending || null;
+    absorbed.ending = absorbed.result && !absorbed.quit && !absorbed.practice ? endingFor(absorbed.result, absorbed.chapter) : null;
+  }
   const fromQuery = chapterIndex(params.get('chapter'));
   if (!absorbed?.chapter && fromQuery >= 0) state.chapter = fromQuery;
   if (!absorbed?.chapter && fromQuery < 0) {
@@ -571,7 +671,11 @@ function init() {
     show('story');
   }
   if (!profile()) $('#footer').textContent = 'You have not signed the End User License Agreement yet. The Department has noticed.';
-  net.flushOutbox().catch(() => {});
+  checkPlace();
+  // While the book is open, look again every two minutes and when it comes back into view.
+  setInterval(checkPlace, 120_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPlace(); });
+  $('#rank-news button').onclick = () => { $('#rank-news').hidden = true; };
   requestAnimationFrame(loop);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url), { scope: new URL('../../', import.meta.url).pathname }).catch(() => {});

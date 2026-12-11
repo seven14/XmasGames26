@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b0d18">
+<title>Welcome Orientation · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="orientation"></script>
+<!--
+  Welcome Orientation. No demo: built from the storyline draft (chapters 1
+  and 2). The most polished screen in the book, with the first three signs
+  of decay: one crooked button, one sparkle that stutters once, and a typo
+  the narrator fixes on screen. The first visit is interrupted by the EULA
+  (XG26.handoff); the second visit builds the player's cookie and ornament.
+-->
+<style>
+  html, body { min-height: 100% }
+  body { margin: 0; color: #3a2417; font: var(--xg-text-m, 16px)/1.5 var(--xg-font-body, Georgia, serif);
+    background: #3b0d18; overflow-x: hidden }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0 }
+  main { position: relative; z-index: 1; width: min(100% - 28px, 30rem); margin: 0 auto; padding: 84px 0 60px }
+  .card { position: relative; background: linear-gradient(#fffaf0, #f8ecd4); border-radius: 14px; padding: 20px 20px 18px;
+    box-shadow: 0 0 0 2px #d7aa4f, 0 0 0 6px #fffaf0, 0 0 0 8px #b98a32, 0 14px 40px #0008; margin-bottom: 22px }
+  .card + .card { margin-top: 30px }
+  .kicker { margin: 0; font: 700 11px/1.4 var(--xg-font-mono); letter-spacing: .2em; text-transform: uppercase; color: #9b6a1f; text-align: center }
+  h1 { position: relative; margin: 6px 0 10px; text-align: center; font: 900 clamp(30px, 8.5vw, 42px)/1.05 var(--xg-font-title);
+    color: #7a1f2b; letter-spacing: -.01em; text-shadow: 0 1px 0 #fff, 0 2px 0 #d7aa4f55 }
+  h2 { margin: 0 0 8px; font: 800 21px/1.2 var(--xg-font-title); color: #5a1a22 }
+  p { margin: 0 0 10px }
+  .small { font-size: var(--xg-text-s, 14px); color: #6d4d33 }
+  .aside { font-style: italic; color: #6d4d33 }
+  /* The typo the narrator corrects on screen */
+  .typo s { text-decoration-thickness: 2px; color: #9b3b2b }
+  .typo ins { text-decoration: none; font-family: var(--xg-font-hand); color: #2c4f9e; display: inline-block; transform: rotate(-3deg) }
+  /* Sparkles on the title. One of them stutters once, on purpose. */
+  .sparkle { position: absolute; width: 14px; height: 14px; pointer-events: none; animation: twinkle 2.4s ease-in-out infinite }
+  .sparkle::before, .sparkle::after { content: ''; position: absolute; inset: 0; margin: auto; background: #ffd76a; border-radius: 2px }
+  .sparkle::before { width: 2px; height: 14px } .sparkle::after { width: 14px; height: 2px }
+  .sparkle.stutter { animation: twinkle 2.4s ease-in-out infinite, stutter 3.2s steps(1) 1 }
+  @keyframes twinkle { 0%, 100% { transform: scale(.4) rotate(0); opacity: .3 } 50% { transform: scale(1) rotate(45deg); opacity: 1 } }
+  @keyframes stutter { 0%, 61% { translate: 0 0 } 62% { translate: 3px -2px } 64% { translate: -1px 1px; opacity: 0 } 70%, 100% { translate: 0 0 } }
+  label { display: block; font: 700 13px/1.3 var(--xg-font-mono); letter-spacing: .06em; text-transform: uppercase; color: #6d4d33; margin: 12px 0 5px }
+  input[type=text], select { width: 100%; box-sizing: border-box; min-height: var(--xg-tap, 44px); border: 2px solid #c79a4a; border-radius: 9px;
+    background: #fffdf7; color: #3a2417; padding: 8px 10px; font: 18px/1.2 var(--xg-font-body) }
+  input[readonly] { background: repeating-linear-gradient(135deg, #f1e4c8 0 6px, #ecdcbb 6px 12px); color: #5a3a24; border-style: dashed }
+  input:focus-visible, select:focus-visible, button:focus-visible, canvas:focus-visible { outline: 3px solid var(--xg-focus, #2c6bd8); outline-offset: 2px }
+  .lock { display: flex; gap: 6px; align-items: baseline; margin-top: 5px }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 }
+  .tile { min-height: 96px; border: 2px dashed #c79a4a; border-radius: 12px; background: #fff7e6; color: #5a1a22; cursor: pointer;
+    font: 700 15px/1.25 var(--xg-font-body); padding: 10px; display: grid; place-items: center; gap: 4px }
+  .tile span { font-size: 30px; line-height: 1 }
+  .btn { min-height: var(--xg-tap, 44px); border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer;
+    font: 800 16px/1.2 var(--xg-font-body); background: linear-gradient(#9b2a37, #6e1724); color: #fff6e2; box-shadow: 0 3px 0 #4a0f18, inset 0 1px 0 #ffffff44 }
+  .btn.gold { background: linear-gradient(#ffe28a, #d7a440); color: #3a2417; box-shadow: 0 3px 0 #9b6a1f, inset 0 1px 0 #fff8 }
+  .btn.quiet { background: transparent; color: #6d4d33; box-shadow: none; text-decoration: underline; padding: 8px 4px; font-weight: 600 }
+  .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #4a0f18 }
+  /* Sign of things to come #1: this one button sits a pixel or two crooked. */
+  .crooked { transform: rotate(-.7deg) translate(1px, 1px) }
+  .crooked:active { transform: rotate(-.7deg) translate(1px, 3px) }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: center; margin-top: 14px }
+  .builder { display: grid; gap: 8px; justify-items: center }
+  #dough { width: min(100%, 300px); aspect-ratio: 1; border-radius: 12px; background: #ead0a5; touch-action: none; cursor: crosshair; box-shadow: inset 0 0 0 2px #c79a4a }
+  #bauble { width: 160px; height: 180px }
+  .selects { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; width: 100% }
+  .status { min-height: 1.5em; text-align: center; font-size: var(--xg-text-s, 14px); color: #5a3a24 }
+  .status[data-ok="yes"]::before { content: '✓ '; font-weight: 800 }
+  .status[data-ok="no"]::before { content: '✗ '; font-weight: 800 }
+  .done { text-align: center; font-weight: 700 }
+  /* The interruption: an octagonal STOP stamp (shape and word, not colour) */
+  .stop { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 18px; background: #1a0b06cc }
+  .stop[hidden] { display: none }
+  .stop .sheet { width: min(100%, 28rem); background: #fffaf0; border-radius: 6px; padding: 20px; box-shadow: 0 20px 60px #000c; text-align: center }
+  .stamp { width: 150px; height: 150px; margin: -6px auto 12px; display: grid; place-items: center; color: #fff;
+    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); background: #a3121f;
+    font: 900 42px/1 var(--xg-font-mono); letter-spacing: .06em; box-shadow: inset 0 0 0 6px #fff; animation: slam .38s cubic-bezier(.2, 1.6, .4, 1) both }
+  .stamp b { display: grid; place-items: center; width: 132px; height: 132px; border: 4px solid #fff;
+    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%) }
+  @keyframes slam { from { transform: scale(2.4) rotate(-14deg); opacity: 0 } to { transform: scale(1) rotate(-6deg); opacity: 1 } }
+  .shake { animation: shake .3s linear 1 }
+  @keyframes shake { 25% { translate: -4px 2px } 50% { translate: 4px -2px } 75% { translate: -2px 0 } }
+  .help { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: 18px; background: #1a0b06aa }
+  .help[hidden] { display: none }
+  .help .sheet { width: min(100%, 24rem); background: #fffaf0; border-radius: 14px; padding: 20px; text-align: center; box-shadow: 0 0 0 3px #d7aa4f, 0 20px 60px #000a }
+  .help .glow { display: inline-block; margin: 8px 0 14px; padding: 12px 26px; border-radius: 10px; background: #ffe28a; box-shadow: 0 0 0 3px #d7aa4f, 0 0 24px #ffd76a; font-weight: 800 }
+  /* Jacob stands on the top edge of the welcome card, like a shelf */
+  #jacob { position: absolute; right: 10px; top: 4px; width: 64px; height: 92px; z-index: 2; pointer-events: none }
+  [data-reduce-motion="on"] .sparkle, [data-reduce-motion="on"] .stamp, [data-reduce-motion="on"] .shake { animation: none }
+  @media (prefers-reduced-motion: reduce) { .sparkle, .stamp, .shake { animation: none } }
+</style>
+</head>
+<body class="xg26-game">
+<canvas id="stage" aria-hidden="true"></canvas>
+<main data-ui="playfield">
+  <canvas id="jacob" aria-hidden="true"></canvas>
+
+  <!-- First visit: no profile yet. Any reach for the builders is interrupted. -->
+  <section class="card" id="first" data-ui="welcome" hidden>
+    <p class="kicker">Front matter</p>
+    <h1>Welcome to the Show!<i class="sparkle" style="left:4%;top:-6px"></i><i class="sparkle stutter" style="right:6%;top:30%;animation-delay:.8s"></i></h1>
+    <p>Snow was falling, to begin with. There is no doubt whatever about that.</p>
+    <p>This is a story for bedtime, and a bedtime story must be read to <em>someone</em>. So, before we begin: who are you? The book would like to know. It has a form.</p>
+    <label for="typed-name">Your name</label>
+    <input id="typed-name" type="text" maxlength="32" autocomplete="nickname" placeholder="Type your name" data-ui="name">
+    <div class="tiles">
+      <button type="button" class="tile" data-action="cookie"><span aria-hidden="true">🍪</span>Make your cookie cutter</button>
+      <button type="button" class="tile" data-action="ornament"><span aria-hidden="true">🎄</span>Pick your ornament</button>
+    </div>
+    <div class="row"><button type="button" class="btn crooked" data-action="continue">Let's make your profile! ▶</button></div>
+  </section>
+
+  <!-- Second visit: the profile exists (the EULA wrote it). -->
+  <section class="card" id="welcome" data-ui="welcome" hidden>
+    <p class="kicker">Front matter · Who is reading?</p>
+    <h1>Welcome back!<i class="sparkle" style="left:6%;top:-4px"></i><i class="sparkle stutter" style="right:4%;top:24%;animation-delay:.8s"></i></h1>
+    <p id="department" class="small" hidden></p>
+    <p>Welcome back, <strong id="name-inline"></strong>. <span class="aside">(That is your name now. The Department was very clear.)</span></p>
+    <label for="locked-name">Your name</label>
+    <input id="locked-name" type="text" readonly aria-describedby="form-12b" data-ui="name">
+    <p class="lock small" id="form-12b"><span aria-hidden="true">🔒</span> Name changes require Form 12-B. Form 12-B is not available.</p>
+    <p>Welcome, welcome, one and all, to the finest Christmas storybook ever made! Every page painted by hand. Every word chosen with love. Every elf well rested. Settle in, get cozy, and let us begin, as all good stories begin, with you.</p>
+    <p>In the old days, every child in the far North was given two things at the start of Christmas week: a cookie cutter shaped exactly like their heart, and an ornament to hang among the family's. You shall have both. Choose carefully. They will follow you through this whole book, and they will come back, as things in stories do.</p>
+    <p class="aside">(That little paper elf in the corner? That's just decoration. Pay him no mind. He's been there for <span class="typo" id="typo">yaers</span>.)</p>
+  </section>
+
+  <section class="card builder" id="cookie-card" data-ui="cookie-builder" hidden>
+    <h2>Your cookie cutter</h2>
+    <p class="small">Draw one closed loop in the dough, shaped exactly like your heart. Finish near where you started.</p>
+    <canvas id="dough" width="600" height="600" tabindex="0" aria-label="Dough board. Draw your cookie outline here." data-ui="cookie-pad"></canvas>
+    <p class="status" id="cookie-status" role="status"></p>
+    <div class="row"><button type="button" class="btn quiet" id="cookie-clear">Start over</button></div>
+  </section>
+
+  <section class="card builder" id="ornament-card" data-ui="ornament-builder" hidden>
+    <h2>Your ornament</h2>
+    <p class="small">It will hang among the family's. You will be asked to find it again. (Remember that.)</p>
+    <canvas id="bauble" width="320" height="360" role="img" aria-label="Your ornament"></canvas>
+    <div class="selects">
+      <div><label for="o-shape">Shape</label><select id="o-shape"></select></div>
+      <div><label for="o-color">Colour</label><select id="o-color"></select></div>
+      <div><label for="o-pattern">Pattern</label><select id="o-pattern"></select></div>
+      <div><label for="o-accent">Topper</label><select id="o-accent"></select></div>
+    </div>
+  </section>
+
+  <section class="card" id="finish-card" hidden>
+    <p class="done" id="finish-note">Now hold still while the elves measure your personality. It won't hurt. You've already signed the waiver.</p>
+    <div class="row">
+      <button type="button" class="btn gold crooked" id="finish" data-action="finish">That's me. Begin the story ▶</button>
+    </div>
+    <div class="row"><button type="button" class="btn quiet" id="tut" data-action="tutorial">Need help? Open the tutorial for the tutorial</button></div>
+  </section>
+</main>
+
+<div class="stop" id="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-title" hidden>
+  <div class="sheet">
+    <div class="stamp" aria-hidden="true"><b>STOP</b></div>
+    <h2 id="stop-title">STOP.</h2>
+    <p>The North Pole Department of Yuletide Compliance &amp; Naughty-List Adjudication has heard that there is to be a story, and where there is a story, there must be paperwork. The forms are very old and very long. They were last read in full in 1843, by a clerk who was never seen again.</p>
+    <p class="small" id="stop-segue"></p>
+    <div class="row"><button type="button" class="btn" id="calibrate" data-action="calibrate">Begin the paperwork ▶</button></div>
+  </div>
+</div>
+
+<div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="sheet">
+    <h2 id="help-title">The tutorial for the tutorial</h2>
+    <p>The glowing rectangle is a button. You press it with your finger. Your finger is the long bit at the end of your hand. We believe in you.</p>
+    <div class="glow" aria-hidden="true">This is a rectangle.</div>
+    <div class="row"><button type="button" class="btn gold" id="help-ok">I pressed it ▶</button></div>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

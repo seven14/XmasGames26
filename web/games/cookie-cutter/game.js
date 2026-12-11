@@ -29,7 +29,7 @@ const LEVELS = {
   normal: { label: 'In Crumbtempt', seconds: 95, tolerance: 16, pass: 72, stretch: 25, multiplier: 1.5 },
   hard: { label: 'No Crumbs for Appeals', seconds: 70, tolerance: 13, pass: 80, stretch: 34, multiplier: 2 }
 };
-const NAUGHTY = { perReject: 50, perUnboxed: 100, cap: 600 };
+const NAUGHTY = { perReject: 50, perUnboxed: 100, cap: 500 };
 // Most nice points a timed run could earn: four perfect cookies plus the full time bonus.
 const bestPossible = level => Math.round(400 * level.multiplier + 2 * level.seconds);
 

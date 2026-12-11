@@ -21,7 +21,10 @@ test('every story chapter points at a registered game', () => {
 test('decay follows story position, so reordering reorders decay', () => {
   assert.equal(chapterDecay(0), 0);
   assert.equal(chapterDecay(STORY.length - 1), 1);
-  const swapped = [STORY[1], STORY[0], ...STORY.slice(2)];
+  // Chapters can pin a decay (to hold their place in the full arc); without
+  // a pin, decay comes from position.
+  const plain = STORY.map(({ decay, ...c }) => c);
+  const swapped = [plain[1], plain[0], ...plain.slice(2)];
   assert.equal(chapterDecay(0, swapped), 0);
   assert.ok(chapterDecay(1, swapped) > 0);
   assert.equal(profileFor(0).tier, 0);
@@ -39,6 +42,8 @@ test('bridge caps match the registry (worker uses the registry directly)', () =>
   for (const g of Object.values(GAMES)) {
     assert.ok(bridge.includes(`'${g.id}': [${g.maxNice}, ${g.maxNaughty}]`), 'bridge caps out of date for ' + g.id);
     assert.ok(bridge.includes(`'${g.id}': ${g.nativePolish}`), 'bridge polish out of date for ' + g.id);
+    assert.ok(Number.isFinite(g.scale) && bridge.includes(`'${g.id}': ${g.scale}`), 'bridge scale out of date for ' + g.id);
+    assert.ok(g.maxNaughty <= 500, g.id + ' naughty cap is 500 at most');
   }
 });
 
@@ -62,8 +67,8 @@ test('penalty nightmare triggers', () => {
   assert.equal(nightmareFor(chapter, run(300, 0), g, {}, 0).reason, 'low score');
   assert.equal(nightmareFor(chapter, run(900, 0, { details: { failed: true } }), g, {}, 0).reason, 'failed');
   assert.equal(nightmareFor(chapter, { gameId: 'eula', quit: true }, g, {}, 0).reason, 'quit');
-  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 80).reason, 'naughty');   // 80 -> 110 crosses 100
-  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 110), null);             // 110 -> 140 does not
+  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 480).reason, 'naughty');  // 480 -> 510 crosses 500
+  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 510), null);             // 510 -> 540 does not
   assert.equal(nightmareFor(chapter, run(100, 0), g, { penalized: { eula: true } }, 0), null, 'once per game');
   assert.equal(nightmareFor({ ...chapter, penalty: false }, run(100, 0), g, {}, 0), null, 'opt-out chapter');
   assert.equal(nightmareFor(chapter, { gameId: PENALTY.game, nice: 0, naughty: 0 }, g, {}, 0), null, 'never chains itself');
@@ -84,4 +89,62 @@ test('cookie cutter loops: closed and big enough, normalised to the board', () =
   assert.equal(finishLoop(circle(10)).ok, false, 'too small');
   assert.equal(finishLoop(circle(60, 80, 25)).ok, false, 'open loop');
   assert.ok(outline([[0, 0], [40, 0], [40, 40]]).length > 20);
+});
+
+test('nightmare lines: one per visit, then the later lines rotate', async () => {
+  const { nightmareLine, PENALTY } = await import('../web/src/core/story.js');
+  const first = nightmareLine(1);
+  assert.equal(typeof first.line, 'string');
+  assert.equal(typeof first.segue, 'string');
+  assert.equal(nightmareLine(5).line, PENALTY.lines[4].line);
+  const later = PENALTY.later.length;
+  assert.equal(nightmareLine(6).line, nightmareLine(6 + later).line.replace(String(6 + later), '6'));
+  assert.ok(nightmareLine(9).line.includes('9'), 'the loyalty-card line names the visit');
+  for (const id of Object.keys(PENALTY.saw)) assert.equal(typeof PENALTY.saw[id], 'string');
+});
+
+test('ending lines: a game can pick its key, else good/poor by score, else any', async () => {
+  const { endingKey, endingLine, GAME_ENDINGS } = await import('../web/src/core/story.js');
+  const cookie = STORY.find(c => c.game === 'cookie-cutter');
+  const g = GAMES['cookie-cutter'];
+  assert.equal(endingKey({ nice: 900, details: {} }, g, cookie.endings), 'good');
+  assert.equal(endingKey({ nice: 100, details: {} }, g, cookie.endings), 'poor');
+  assert.equal(endingKey({ nice: 100, details: { bestPossible: 200 } }, g, cookie.endings), 'good');
+  assert.equal(endingKey({ nice: 900, details: { failed: true } }, g, cookie.endings), 'poor');
+  const credits = STORY.find(c => c.game === 'credits');
+  assert.equal(endingKey({ nice: 0, details: { ending: 'stayed' } }, GAMES.credits, credits.endings), 'stayed');
+  assert.equal(endingKey({ nice: 0, details: {} }, GAMES.credits, credits.endings), 'any');
+  assert.equal(endingKey({ details: { ending: 'provisional' } }, null, GAME_ENDINGS.eula), 'provisional');
+  assert.equal(endingLine({ details: { ending: 'clean' } }, null, GAME_ENDINGS['santa-after-hours'], () => 0), GAME_ENDINGS['santa-after-hours'].clean[0]);
+});
+
+test('story pages are text, or { nice, naughty } picked by verdict', () => {
+  for (const c of STORY) for (const p of c.pages) {
+    if (typeof p === 'string') continue;
+    assert.equal(typeof p.nice, 'string', c.id);
+    assert.equal(typeof p.naughty, 'string', c.id);
+  }
+});
+
+test('slang list is generated and complete', () => {
+  const src = readFileSync(new URL('../web/src/slang.js', import.meta.url), 'utf8');
+  const box = {};
+  new Function('window', src)(box);
+  assert.ok(Array.isArray(box.XG26_SLANG) && box.XG26_SLANG.length >= 10);
+  for (const w of box.XG26_SLANG) { assert.ok(w.term); assert.ok(w.unc); }
+});
+
+test('endings: final score against the nice line, and the switch achievements', async () => {
+  const { standing, recordEnding, ACHIEVEMENTS, NICE_LINE } = await import('../web/src/core/endings.js');
+  assert.equal(NICE_LINE, 0);
+  assert.deepEqual(standing({ nice: 900, naughty: 300 }), { nice: 900, naughty: 300, score: 600, onLine: false, verdict: 'nice' });
+  assert.equal(standing({ nice: 100, naughty: 300 }).verdict, 'naughty');
+  const p = {};
+  assert.deepEqual(recordEnding(p, standing({ nice: 0, naughty: 50 }), 1).unlocked, ['coal-connoisseur']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 900, naughty: 50 }), 2).unlocked, ['nice-certified', 'turnaround']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 900, naughty: 950 }), 3).unlocked, ['relapse']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 950, naughty: 950 }), 4).unlocked, ['both-lists', 'ping-pong']);
+  assert.deepEqual(p.endings, ['naughty', 'nice', 'naughty', 'nice']);
+  assert.equal(Object.keys(p.achievements).length, ACHIEVEMENTS.length);
+  assert.deepEqual(recordEnding(p, standing({ nice: 2000, naughty: 0 }), 5).unlocked, [], 'achievements unlock once');
 });

@@ -1011,7 +1011,7 @@ class ComplianceAudit {
     const bypassedSteps = Array.from(this.bypassed).sort((a, b) => a - b);
     const base = clearance === 'certified' ? 1000 : 600;
     const nice = Math.max(100, base - 60 * this.totalFailures - 100 * bypassedSteps.length);
-    const naughty = Math.min(1000, 50 * this.totalFailures + 150 * bypassedSteps.length);
+    const naughty = Math.min(500, 50 * this.totalFailures + 150 * bypassedSteps.length);
     const failed = this.totalFailures;
     return window.XG26.end({
       nice, naughty,
@@ -1023,7 +1023,7 @@ class ComplianceAudit {
         ['Steps bypassed', bypassedSteps.length ? bypassedSteps.join(', ') : 'None']
       ],
       details: {
-        gameId: 'xg26-eula', clearance, totalFailures: this.totalFailures, bypassedSteps,
+        gameId: 'xg26-eula', clearance, ending: clearance, totalFailures: this.totalFailures, bypassedSteps,
         username: profile.username, initials: profile.initials, futureDisplayName: profile.futureDisplayName
       }
     });

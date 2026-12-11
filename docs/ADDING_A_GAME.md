@@ -26,6 +26,7 @@ Always call it guarded, so the page still runs without it:
 | `XG26.end({ nice, naughty, details, title, summary, lines })` | Report a finished run, once. Points are clamped to the caps. Saved locally and queued for the leaderboard. With the frame, it also shows the results card; `lines` is `[[label, value], ...]` for the breakdown. |
 | `details.failed: true` | Set it when the run counts as a failure (lost, crashed, broke the ornament). It can trigger the penalty nightmare (see `PENALTY` in `story.js`). Leaving the page without `end()` counts as quitting, which can too. |
 | `details.bestPossible` | The most nice points this run could have earned at the chosen difficulty. The low-score penalty line is 35% of this (or of `maxNice` when missing), so easy modes are not punished twice. |
+| `details.ending` | Optional. Picks which ending line the book shows after the run, when the chapter's `endings` (or `GAME_ENDINGS` in `story.js`) has that key, e.g. `'certified'`, `'stayed'`, `'caught'`. Without it the book picks `good` or `poor` by score, else `any`. Santa After Hours also reports `cut` and `catches` for its lines. |
 | `XG26.emit(name, value)` | Live updates. `emit('score', { nice, naughty })` fills the bar's score chip. Every emit is also a `xg26:<name>` window event. |
 | `XG26.newRun()` | Allow another `end()` after a replay (the frame's Play again does this). |
 | `XG26.pause()`, `XG26.resume()` | Open or close the menu from game code. |
@@ -76,6 +77,10 @@ panel and results screen. Keep their behaviour in the callbacks. A game must
 still run without the bridge, so keep a minimal fallback start if the demo has
 one (Santa After Hours keeps its own overlay for that case).
 
+### Handing off to another game
+
+`XG26.handoff('eula', '../eula/')` sends the player to another game and brings them back to this page when it ends (the other game's Continue returns here, not to the book). On return, `XG26.context.handedBack` holds the other game's result record, or `{ quit: true }` if they left without finishing, and this page's own launch is restored, so its `end()` still counts for the chapter. Orientation uses it for the EULA interruption.
+
 ### Hooks
 
 One convention across the catalog, replacing each prompt's own names:
@@ -93,8 +98,15 @@ attributes inside an open shadow root (`data-ui="menu"`, `data-action="exit"`).
 Ragebait lives in gameplay, story text, ads and the room QR. It never touches
 the frame: Menu, Settings, Exit, How to play, sensor permission prompts and
 the points on the results card are plain, work first time and say what they
-do. Ads (later) appear only between rounds or on intro cards, at most one per
-game session, never over controls, and always closable.
+do. Ads (later) appear only between rounds, at most three per game session,
+never over controls, and always closable.
+
+WebGPU games (Ornament Pool, Santa's Coming) check for WebGPU first. On a
+phone without it they show a snarky "needs a newer phone" card with a free
+skip instead of a Canvas fallback. The skip completes the chapter with no
+points and never counts as quitting, so it cannot trigger the nightmare.
+The skip is also logged to the admin view (game, browser, and phone model
+where the browser reports one) so the family can see whose phone was too old.
 
 ### Tokens
 
@@ -117,7 +129,7 @@ Add or edit a chapter in `web/src/core/story.js`. Position in the array sets
 order, unlocks and decay.
 
 Santa After Hours is a **penalty nightmare**: after a chapter's game, the
-`PENALTY` rules in `story.js` (failed run, low score, every 100 naughty
+`PENALTY` rules in `story.js` (failed run, low score, every 500 naughty
 points, quitting; once per game) can send the player into it, and it gets
 harder each repeat. Set `penalty: false` on a chapter to exempt it, or
 `nightmare: '<id>'` to force one every time.

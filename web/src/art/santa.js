@@ -13,7 +13,7 @@
 //   scare   bulging eyes, teeth and tongue
 //
 //   const santa = new SantaPuppet(pen);
-//   santa.draw({ x, y, scale, phase, effort, facing, look, expression, dance, scaring });
+//   santa.draw({ x, y, scale, phase, effort, facing, look, expression, dance, scaring, shades });
 //   santa.head(x, y, scale, 'scare');     // cameo use in other games
 
 export const EXPRESSIONS = ['patrol', 'alert', 'chase', 'scare'];
@@ -136,7 +136,7 @@ export class SantaPuppet {
 
   // ---- head ------------------------------------------------------------
   // Pivot (0,0) is the brass rivet. Units are pre-headScale.
-  drawHead(expression = 'patrol', { blink = false } = {}) {
+  drawHead(expression = 'patrol', { blink = false, shades = false } = {}) {
     const p = this.pen, pal = this.pal, s = this.scale * RIG.headScale;
     const ctx = this.ctx;
     // hat: crown above the band, tail drooping down the viewer's left
@@ -184,6 +184,7 @@ export class SantaPuppet {
     }
     this.eyes(expression, blink, s);
     this.brows(expression, s);
+    if (shades) this.shades(s);
     // nose
     p.ellipse(0, -262, 36, 30, 46, s);
     p.paint(pal.nose, { shade: '#a83a34', scale: s, width: 4, extent: 30 });
@@ -221,6 +222,21 @@ export class SantaPuppet {
       ctx.beginPath(); ctx.arc(x, y + 1, iris * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
       if (p.look.shading) { ctx.beginPath(); ctx.arc(x - 4, y - 4, 3, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); }
     }
+  }
+
+  // Party sunglasses (the Credits afterparty). Dark lenses, light rim, so they
+  // read on any background and in grayscale.
+  shades(s) {
+    const p = this.pen, ctx = this.ctx;
+    for (const side of [-1, 1]) {
+      p.blob([[side * 18, -340], [side * 100, -344], [side * 96, -300], [side * 66, -284], [side * 24, -296]], 70 + side, s);
+      p.paint('#0d0f14', { outline: false, scale: s });
+      ctx.lineWidth = 7; ctx.strokeStyle = '#f6efdc'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(side * 76, -330); ctx.lineTo(side * 52, -306);
+      ctx.lineWidth = 6; ctx.strokeStyle = '#ffffff55'; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(-20, -330); ctx.quadraticCurveTo(0, -342, 20, -330);
+    ctx.lineWidth = 10; ctx.strokeStyle = '#0d0f14'; ctx.stroke();
   }
 
   brows(expression, s) {
@@ -283,7 +299,7 @@ export class SantaPuppet {
   }
 
   draw({ x = 0, y = 0, scale = 1, phase = 0, effort = 0, facing = 1, look = 0,
-         expression = 'patrol', dance = null, scaring = false, blink = false } = {}) {
+         expression = 'patrol', dance = null, scaring = false, blink = false, shades = false } = {}) {
     const ctx = this.ctx;
     this.scale = scale;
     ctx.save();
@@ -311,7 +327,7 @@ export class SantaPuppet {
     }
     this.joint(0, -11, dance?.nod ?? look, () => {
       ctx.scale(RIG.headScale, RIG.headScale);
-      this.drawHead(expression, { blink });
+      this.drawHead(expression, { blink, shades });
     });
     ctx.restore();
   }

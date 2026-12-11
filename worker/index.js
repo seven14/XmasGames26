@@ -124,13 +124,18 @@ export class Registry {
         ip TEXT, created INTEGER, seen INTEGER, note TEXT DEFAULT '');
       CREATE TABLE IF NOT EXISTS bests (player TEXT, game TEXT, nice INTEGER, naughty INTEGER, at INTEGER, PRIMARY KEY (player, game));
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, player TEXT, game TEXT, nice INTEGER, naughty INTEGER, at INTEGER,
-        received INTEGER, ip TEXT, status TEXT);
+        received INTEGER, ip TEXT, status TEXT, toll INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, kind TEXT, detail TEXT);
       CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, host TEXT, ip TEXT, created INTEGER, players INTEGER DEFAULT 0,
         seen INTEGER, closed INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS hits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
     `);
+    // Migration: runs.toll arrived with running totals (December 2026).
+    if (!this.sql.exec('PRAGMA table_info(runs)').toArray().some(c => c.name === 'toll')) {
+      this.sql.exec('ALTER TABLE runs ADD COLUMN toll INTEGER DEFAULT 0');
+    }
+    this.sql.exec('CREATE INDEX IF NOT EXISTS runs_player ON runs (player, status)');
   }
 
   setting(key, fallback) {
@@ -190,14 +195,16 @@ export class Registry {
       if (!/^[a-f0-9]{16}$/.test(id)) continue;
       const game = GAMES[r.gameId];
       const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
+      // A nightmare run's toll (points Santa took) comes off the running total.
+      const toll = game?.nightmare ? Math.max(0, Math.min(game.maxNice, Math.round(Number(r.toll)) || 0)) : 0;
       let status = 'ok';
       if (!game) status = 'unknown game';
       else if (!(nice >= 0 && nice <= game.maxNice && naughty >= 0 && naughty <= game.maxNaughty)) status = 'over cap';
       else if (p.banned) status = 'banned';
       const exists = this.sql.exec('SELECT 1 FROM runs WHERE id = ?', id).toArray().length;
       if (exists) { accepted.push(id); continue; }
-      this.sql.exec('INSERT INTO runs (id, player, game, nice, naughty, at, received, ip, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        id, device, String(r.gameId).slice(0, 40), nice || 0, naughty || 0, Number(r.at) || Date.now(), Date.now(), ip, status);
+      this.sql.exec('INSERT INTO runs (id, player, game, nice, naughty, at, received, ip, status, toll) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, device, String(r.gameId).slice(0, 40), nice || 0, naughty || 0, Number(r.at) || Date.now(), Date.now(), ip, status, toll);
       if (status !== 'ok') {
         if (status === 'over cap') this.log('flag', { why: 'score over cap', device, game: r.gameId, nice, naughty });
         rejected.push(id);
@@ -212,15 +219,42 @@ export class Registry {
     return json({ accepted, rejected });
   }
 
+  // Running totals: every good run adds up (replays included); a nightmare
+  // run takes its toll off nice. Score = nice − naughty. Each player is on
+  // one list: Nice at or above the line (highest score first), Naughty below
+  // it (lowest score first). Mirrors web/src/core/endings.js (NICE_LINE 0).
+  static NICE = 'MAX(0, SUM(CASE WHEN r.toll > 0 THEN -r.toll ELSE r.nice END))';
+
   board(column, device) {
-    const rows = this.sql.exec(`SELECT p.id, p.name, SUM(b.nice) AS nice, SUM(b.naughty) AS naughty FROM bests b JOIN players p ON p.id = b.player
-      WHERE p.hidden = 0 AND p.banned = 0 GROUP BY p.id HAVING SUM(b.${column}) > 0 ORDER BY SUM(b.${column}) DESC, MIN(b.at) ASC LIMIT 25`).toArray();
-    return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty }));
+    const nice = Registry.NICE;
+    const order = column === 'nice' ? 'score DESC' : 'score ASC';
+    const keep = column === 'nice' ? 'score >= 0 AND (nice > 0 OR naughty > 0)' : 'score < 0';
+    const rows = this.sql.exec(`SELECT * FROM (SELECT p.id, p.name, ${nice} AS nice, SUM(r.naughty) AS naughty, ${nice} - SUM(r.naughty) AS score,
+      COUNT(*) AS runs, MIN(r.received) AS first FROM runs r JOIN players p ON p.id = r.player
+      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep} ORDER BY ${order}, first ASC LIMIT 25`).toArray();
+    return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty, score: r.score, runs: r.runs }));
+  }
+
+  // This player's list and rank among everyone (not just the top 25), so
+  // the book can say "you moved up" or "someone passed you".
+  place(device) {
+    if (!device) return null;
+    const nice = Registry.NICE;
+    const mine = this.sql.exec(`SELECT ${nice} AS nice, SUM(r.naughty) AS naughty FROM runs r WHERE r.player = ? AND r.status = 'ok'`, device).toArray()[0];
+    if (!mine || mine.nice == null) return null;
+    const score = mine.nice - mine.naughty;
+    const list = score >= 0 ? 'nice' : 'naughty';
+    const better = list === 'nice' ? 'score > ? AND score >= 0' : 'score < ?';
+    const ahead = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - SUM(r.naughty) AS score FROM runs r JOIN players p ON p.id = r.player
+      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 AND p.id != ? GROUP BY p.id) WHERE ${better}`, device, score).one().n;
+    const on = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - SUM(r.naughty) AS score FROM runs r JOIN players p ON p.id = r.player
+      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${list === 'nice' ? 'score >= 0' : 'score < 0'}`).one().n;
+    return { list, rank: ahead + 1, of: Math.max(on, ahead + 1), score, nice: mine.nice, naughty: mine.naughty };
   }
 
   leaderboard({ device }) {
     const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
-    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me });
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me) });
   }
 
   // ---------- rooms ----------
@@ -292,7 +326,10 @@ export class Registry {
       if ('banned' in body) this.sql.exec('UPDATE players SET banned = ? WHERE id = ?', body.banned ? 1 : 0, id);
       if ('hidden' in body) this.sql.exec('UPDATE players SET hidden = ? WHERE id = ?', body.hidden ? 1 : 0, id);
       if (typeof body.name === 'string') this.sql.exec("UPDATE players SET name = ?, note = 'renamed by admin' WHERE id = ?", cleanName(body.name), id);
-      if (body.resetScores) this.sql.exec('DELETE FROM bests WHERE player = ?', id);
+      if (body.resetScores) {
+        this.sql.exec('DELETE FROM bests WHERE player = ?', id);
+        this.sql.exec("UPDATE runs SET status = 'reset' WHERE player = ? AND status = 'ok'", id);
+      }
       if (body.banned) { // banning a player also closes rooms they host
         for (const r of this.sql.exec('SELECT code FROM rooms WHERE host = ? AND closed = 0', id).toArray()) this.closeRoom(r.code);
       }
