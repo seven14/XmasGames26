@@ -9,6 +9,17 @@ the static site and the API. Two Durable Objects hold state:
 
 ## Deploy
 
+Every merge to `main` deploys automatically through
+`.github/workflows/deploy.yml` to its own Worker, `xg26`, at
+`https://xg26.<account>.workers.dev` (admin view: `/admin.html`). It needs four
+repository secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+`ADMIN_TOKEN` and `IP_SALT`; the last two are uploaded as Worker secrets on
+each deploy. The workflow refuses to deploy if `wrangler.toml` is renamed
+away from `xg26` or gains routes, so it can't touch other Workers on the account.
+You can also run it by hand from the Actions tab.
+
+Manual deploy:
+
 ```sh
 npx wrangler login
 npx wrangler deploy
