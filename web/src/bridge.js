@@ -76,6 +76,8 @@
     mode: fresh && launch.room ? 'multi' : 'solo',
     room: fresh ? launch.room || null : null,
     nightmare: fresh ? launch.nightmare || null : null,
+    stake: fresh && isFinite(launch.stake) ? Number(launch.stake) : null,   // nightmare toll
+    stakeFrom: fresh ? launch.stakeFrom || null : null,
     muted: !!settings.muted,
     profile: profile,
     displayName: profile ? profile.futureDisplayName : 'Unregistered Elf'

@@ -136,12 +136,21 @@ function launch(gameId, { room = null } = {}) {
     chapterId: chapter.id,
     decay: chapterDecay(state.chapter),
     nightmare: gameId === chapter.nightmare,
+    // Nightmare toll: the points just earned in the chapter's game are the stake.
+    ...(gameId === chapter.nightmare ? tollStake(chapter) : {}),
     room,
     returnUrl: location.href.split('?')[0] + '?chapter=' + encodeURIComponent(chapter.id),
     at: Date.now()
   });
   audio.cue('page');
   location.href = new URL(g.path, location.href).href;
+}
+
+function tollStake(chapter) {
+  const g = game(chapter.game);
+  const recent = lastResultInfo?.chapter === chapter && lastResultInfo.result.gameId === chapter.game ? lastResultInfo.result : null;
+  const nice = recent ? recent.nice : progress().best[chapter.game]?.nice ?? 0;
+  return { stake: nice, stakeFrom: g?.title || chapter.game };
 }
 
 // ---------- illustration ----------

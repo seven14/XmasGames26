@@ -21,7 +21,7 @@ Always call it guarded, so the page still runs without it:
 
 | Call | Use |
 | --- | --- |
-| `XG26.context` | `decay` (0..1), `tier` (0..4), `displayName` (the mangled EULA name, show as text), `profile`, `muted`, `mode` (`solo`/`multi`), `room`, `nightmare`, `standalone` |
+| `XG26.context` | `decay` (0..1), `tier` (0..4), `displayName` (the mangled EULA name, show as text), `profile`, `muted`, `mode` (`solo`/`multi`), `room`, `nightmare`, `stake`/`stakeFrom` (nightmare toll), `standalone` |
 | `XG26.end({ nice, naughty, details })` | Report a finished run, once. Points are clamped to the caps. Saved locally and queued for the leaderboard. |
 | `XG26.newRun()` | Allow another `end()` after a replay. |
 | `XG26.returnToBook()` | Go back to the storybook. |

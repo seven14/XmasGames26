@@ -2,10 +2,16 @@
 // Ported from the hallway demo. Gameplay numbers follow the integration
 // prompt. Art and audio are procedural (src/art/santa.js, src/core/audio.js).
 //
-// PROVISIONAL GOAL ("Back to bed"), pending Mr Steve's choice: the bedroom
-// door is DOOR_DISTANCE behind you. You only back away while Santa chases you,
-// so you have to provoke him, then break his line of sight behind presents.
-// Three catches end the night. See GOAL below to tune or swap it.
+// GOAL: the Nightmare toll (chosen by Mr Steve). This plays straight after the
+// game it is paired with in the story. The points you just earned there are
+// the stake. Survive until dawn (45 s) to keep them; every catch, Santa takes
+// a quarter of the stake and you earn naughty points. Lose all four quarters
+// and you wake up early with nothing. The kept stake pays out as Santa After
+// Hours points, so the paired game's own score is never rewritten.
+//
+// You are stuck in the hallway: stand in Santa's sight too long and he
+// chases; while he chases you back away; crouch behind presents to break his
+// line of sight. Hide in one spot too long and he comes to check.
 
 import { Pen, PRESENT_STYLES, patternQuad } from '../../src/art/kit.js';
 import { SantaPuppet, EMOTES, dancePose } from '../../src/art/santa.js';
@@ -18,14 +24,15 @@ const ctxInfo = XG?.context || { decay: Number(new URLSearchParams(location.sear
 const look = profileFor(ctxInfo.decay);
 
 const GOAL = {
-  doorDistance: 60,   // world units behind the start
-  maxCatches: 3,
-  niceForBed: 1000,
-  timeBonusMax: 500,  // full bonus under 45 s, none after 150 s
-  catchPenalty: 250,
-  naughtyPerCatch: 200,
-  partialPerUnit: 8   // nice points per unit of distance if you wake up
+  dawn: 45,             // seconds to survive
+  cut: 0.25,            // share of the stake Santa takes per catch
+  naughtyPerCatch: 150,
+  defaultStake: 1000,   // stake when played on its own
+  maxStake: 1500,       // this game's nice cap (games.js)
+  suspicious: 6         // seconds hidden in one spot before Santa checks
 };
+const stake = Math.max(0, Math.min(GOAL.maxStake, Math.round(Number(ctxInfo.stake ?? GOAL.defaultStake)) || 0));
+const stakeFrom = ctxInfo.stakeFrom || null;
 
 // Numbers from the integration prompt.
 const N = {
@@ -54,7 +61,7 @@ function reset() {
   Object.assign(S, {
     player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
     facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
-    sightTime: 0, catchGrace: 0, scareAge: -1, hidden: false, catches: 0, budget: delay(),
+    sightTime: 0, catchGrace: 0, scareAge: -1, hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
     emote: null, nextEmote: 4, emoteIndex: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
   });
   runTime = 0;
@@ -132,7 +139,6 @@ function cover() {
   for (let i = first; i <= last; i++) {
     const x = i % 2 === 0 ? -1.45 : 1.45;
     const z = -2.7 - i * N.coverSpacing;
-    if (-z > GOAL.doorDistance - 2) break;
     boxes.push({ left: x - 0.92, right: x + 0.92, near: z - 0.56, far: z + 0.56, style: PRESENT_STYLES[i % PRESENT_STYLES.length] });
   }
   return boxes;
@@ -211,10 +217,10 @@ function render() {
     puppet.draw({ x: width / 2, y: height * 0.41 + 242 * close, scale: close, scaring: true, expression: 'scare' });
     ctx.restore();
   }
-  const travelled = clamp(-S.player.z, 0, GOAL.doorDistance);
-  $('#door-fill').style.width = (travelled / GOAL.doorDistance * 100).toFixed(1) + '%';
-  $('#door-text').textContent = `Bedroom door: ${Math.ceil(GOAL.doorDistance - travelled)} m behind you`;
-  $('#strikes').textContent = `Caught ${S.catches} of ${GOAL.maxCatches}`;
+  const left = Math.max(0, GOAL.dawn - runTime);
+  $('#door-fill').style.width = (Math.min(1, runTime / GOAL.dawn) * 100).toFixed(1) + '%';
+  $('#door-text').textContent = `☀ Dawn in ${Math.ceil(left)} s`;
+  $('#strikes').textContent = `Toll: ★ ${kept()} of ${stake} kept`;
 }
 
 // ---------- simulation ----------
@@ -222,6 +228,7 @@ let focus = null; // lateral target 0..1 or null when the player is "not in the 
 function focusActive() { return focus !== null; }
 
 function updateFocus() {
+  if (!input.pointer && !input.tilt && !input.held('left') && !input.held('right')) { focus = focus ?? 0.5; return; }
   const tilt = settings.tilt !== false && input.tilt;
   if (input.pointer && (input.pointer.type !== 'touch' || input.pointer.down)) focus = input.pointer.x;
   else if (tilt) focus = clamp(0.5 + input.tilt.roll / 50, 0, 1);
@@ -242,9 +249,10 @@ function step(dt) {
   if (!blockedAt(nx, S.player.z, boxes, 0.18)) S.player.x = nx;
   const wasChasing = S.sightTime >= N.notice;
   S.hidden = boxes.some(blocksSight);
-  if (S.hidden) S.sightTime = 0;
-  else if (focus === null) { if ($('#random').checked) S.budget -= dt; }
-  else S.sightTime += dt;
+  if (S.hidden) { S.sightTime = 0; S.hiddenTime += dt; }
+  else if (focus === null) { S.hiddenTime = 0; if ($('#random').checked) S.budget -= dt; }
+  else { S.hiddenTime = 0; S.sightTime += dt; }
+  const checking = S.hiddenTime > GOAL.suspicious;
   const chasing = focus !== null && S.sightTime >= N.notice;
   if (chasing && !wasChasing && effectsOn) audio.cue('laugh', 0.6 + look.decay * 0.4);
   if (!wasChasing && S.sightTime > 0 && S.sightTime - dt <= 0 && effectsOn) audio.tone('sawtooth', 65.4, 0, 0.55, 0.12, { cutoff: 490, bus: audio.musicBus, glideTo: 62 });
@@ -270,8 +278,9 @@ function step(dt) {
     if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
   } else if (!S.emote && (focus === null || S.hidden)) {
     if (Math.abs(S.patrolTarget - S.santa.x) < 0.04) S.patrolTarget = -S.patrolTarget;
-    const nsx = toward(S.santa.x, S.patrolTarget, dt * 1.22);
-    const nsz = toward(S.santa.z, S.player.z + N.patrolDepth, dt * 1.5);
+    // Hiding too long: Santa walks over to check behind the presents.
+    const nsx = toward(S.santa.x, checking ? S.player.x + (S.player.x < 0 ? 1.6 : -1.6) : S.patrolTarget, dt * (checking ? 2 : 1.22));
+    const nsz = toward(S.santa.z, S.player.z + (checking ? 2.2 : N.patrolDepth), dt * (checking ? 2.4 : 1.5));
     if (!blockedAt(nsx, S.santa.z, boxes, 0.26)) S.santa.x = nsx; else S.patrolTarget = -S.patrolTarget;
     if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
   }
@@ -290,7 +299,7 @@ function step(dt) {
     if (effectsOn) audio.cue('sting');
     navigator.vibrate?.(caught ? [80, 40, 160] : 60);
   }
-  if (-S.player.z >= GOAL.doorDistance) finish(true);
+  if (runTime >= GOAL.dawn && S.scareAge < 0) finish(true);
 }
 
 function startEmote() {
@@ -330,7 +339,7 @@ function tick(now) {
         S.retreatSpeed = 0;
         S.santa.z = S.player.z + N.patrolDepth;
         if (input.pointer?.type === 'touch') { input.pointer = null; focus = null; }
-        if (S.catches >= GOAL.maxCatches) finish(false);
+        if (kept() <= 0) finish(false);
       }
     } else {
       step(dt);
@@ -342,19 +351,15 @@ function tick(now) {
 }
 
 // ---------- results ----------
-function score(reachedBed) {
-  const travelled = clamp(-S.player.z, 0, GOAL.doorDistance);
-  let nice;
-  if (reachedBed) {
-    const bonus = GOAL.timeBonusMax * clamp((150 - runTime) / (150 - 45), 0, 1);
-    nice = GOAL.niceForBed + bonus - GOAL.catchPenalty * S.catches;
-  } else {
-    nice = travelled * GOAL.partialPerUnit;
-  }
+function kept() {
+  return Math.max(0, Math.round(stake * (1 - GOAL.cut * S.catches)));
+}
+
+function score(survived) {
   return {
-    nice: Math.max(0, Math.round(nice)),
-    naughty: S.catches * GOAL.naughtyPerCatch,
-    details: { reachedBed, catches: S.catches, seconds: Math.round(runTime), distance: Math.round(travelled), goal: 'back-to-bed' }
+    nice: kept(),
+    naughty: Math.min(600, S.catches * GOAL.naughtyPerCatch),
+    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, catches: S.catches, seconds: Math.round(runTime) }
   };
 }
 
@@ -366,14 +371,14 @@ function finish(reachedBed) {
   setRunning(false);
   audio.music.stop();
   if (reachedBed && effectsOn) audio.cue('success');
-  $('#title').textContent = reachedBed ? 'Back in bed' : 'You woke up screaming';
+  $('#title').textContent = reachedBed ? 'Morning' : 'You woke up screaming';
   $('#pitch').textContent = reachedBed
-    ? 'You made it under the covers. Santa does one more emote in the hallway, for nobody.'
-    : 'It was only a dream. Probably. The presents were real, though.';
+    ? (S.catches ? `The sun came up. Santa kept ${stake - result.nice} of your points as a souvenir.` : 'The sun came up and Santa never laid a mitten on you. You keep everything.')
+    : 'Santa took the lot. It was only a dream. Probably.';
   const r = $('#result');
   r.hidden = false;
   r.innerHTML = '';
-  for (const [label, value] of [['★ Nice points', result.nice], ['◆ Naughty points', result.naughty], ['Caught', `${S.catches} times`], ['Time', `${result.details.seconds} s`]]) {
+  for (const [label, value] of [['★ Points kept', `${result.nice} of ${stake}`], ['◆ Naughty points', result.naughty], ['Caught', `${S.catches} times`]]) {
     const line = document.createElement('div');
     line.className = 'result-line';
     line.textContent = `${label}: ${value}`;
@@ -455,6 +460,9 @@ function resize() {
 
 // Context from the storybook
 $('#name-chip').textContent = '👤 ' + (ctxInfo.displayName || 'Unregistered Elf');
+$('#toll-line').textContent = stakeFrom
+  ? `At stake: ★ ${stake} nice points from ${stakeFrom}.`
+  : `At stake: ★ ${stake} nice points (practice toll).`;
 if (ctxInfo.nightmare) {
   $('#kicker').textContent = 'That night…';
 }
@@ -470,4 +478,4 @@ audio.unlock = () => {
   if (ok && audio.fx && !effectsOn) audio.fx.gain.value = 0;
   return ok;
 };
-window.__sah = { S, GOAL, finish, setFocus: v => { focus = v; } }; // QA hooks
+window.__sah = { S, GOAL, kept, finish, setFocus: v => { focus = v; } }; // QA hooks
