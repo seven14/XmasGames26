@@ -105,6 +105,8 @@ WebGPU games (Ornament Pool, Santa's Coming) check for WebGPU first. On a
 phone without it they show a snarky "needs a newer phone" card with a free
 skip instead of a Canvas fallback. The skip completes the chapter with no
 points and never counts as quitting, so it cannot trigger the nightmare.
+The skip is also logged to the admin view (game, browser, and phone model
+where the browser reports one) so the family can see whose phone was too old.
 
 ### Tokens
 
