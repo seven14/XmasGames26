@@ -556,7 +556,7 @@ function finish(win,reason){
       ['Traps sprung',String(game.traps)],
       ['Time in the manor',Math.round(game.time)+' s']
     ],
-    details:{gameId:'santas-coming',difficulty:'manor',outcome:win?'escaped':'caught',reason:win?'escaped':reason,failed:!win,
+    details:{gameId:'santas-coming',difficulty:'manor',outcome:win?'escaped':(game.composure<=0?'composure':'caught'),reason:win?'escaped':reason,failed:!win,
       bells:game.bells,traps:game.traps,elapsedMs:Math.round(game.time*1000),bestPossible:15000}
   });
 }
