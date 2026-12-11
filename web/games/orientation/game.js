@@ -15,6 +15,8 @@ const XG = window.XG26;
 const info = XG?.context || { settings: {}, displayName: 'Unregistered Elf' };
 const $ = id => document.getElementById(id);
 const words = t => (XG?.words ? XG.words(t) : String(t).replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, '$1'));
+// Slang lines in the page ([[slang|plain]] in data-slang): Unc mode shows the plain side.
+document.querySelectorAll('[data-slang]').forEach(el => { el.textContent = words(el.dataset.slang); });
 const TYPED_KEY = 'xg26.typedName';
 const SEGUE = 'Please calibrate your eyeballs. And your ears. And your phone\'s opinion of which way is up. Your profile will be right here when you get back. [[Probably, no cap.|Probably. Honestly.]]';
 
