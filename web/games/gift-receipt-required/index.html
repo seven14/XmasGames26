@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13201d">
+<title>Gift Receipt Required · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="gift-receipt-required"></script>
+<!--
+  Gift Receipt Required. Rules, deck, scoring and the scripted clerk swap
+  are from the uploaded demo and its build prompt (rules.js is the demo's
+  ReceiptRules, unchanged). For the XG26 beta it is single player only: the
+  live room and board codes are left out, and the shared frame owns
+  difficulty, How to play, pause, replay and results. Each excess miss
+  costs 25 points and 50 naughty.
+-->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#13201d;color:#fff2d8}
+[data-game="gift-receipt-required"]{--paper:#fff1d4;--gold:#edbc78;--ink:#172520;position:relative;isolation:isolate;min-height:100svh;overflow:hidden;font:var(--xg-font, 15px/1.4 system-ui,sans-serif);display:flex;flex-direction:column;align-items:center}
+[data-game] [hidden]{display:none!important}
+.grr-shop{position:absolute;z-index:-2;top:0;width:100%;height:clamp(230px,34vh,350px);background:#302019;overflow:hidden}
+.grr-shop canvas{width:100%;height:100%;display:block}
+.grr-shop:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#19140fb0,transparent 28% 72%,#19140fb0);pointer-events:none}
+.grr-glint{position:absolute;width:5px;height:5px;top:var(--y);left:var(--x);background:#fff1be;border-radius:50%;box-shadow:0 0 12px 4px #f9cc77;animation:grr-twinkle 3s var(--delay) infinite alternate}
+@keyframes grr-twinkle{from{opacity:.25}to{opacity:.95}}
+.grr-head{display:flex;justify-content:space-between;align-items:center;width:min(100%,1024px);padding:14px 18px;gap:8px;text-shadow:0 1px 4px #000;font-size:11px;letter-spacing:.13em;font-weight:800}
+.grr-head button{background:#162520dd;color:inherit;border:1px solid #d3bd97;padding:6px 10px}
+.grr-content{width:min(100%,650px);padding:0 12px 28px;margin:auto 0}
+.grr-panel{max-width:480px;margin:clamp(105px,20vh,180px) auto 0;padding:clamp(16px,5vw,32px);background:#f9ebcd;color:var(--ink);border:1px solid #fff6db;border-radius:12px;box-shadow:0 16px 48px #0009;position:relative}
+.grr-panel:before{content:"";position:absolute;inset:7px;border:1px dashed #8b694577;border-radius:8px;pointer-events:none}
+.grr-eyebrow{font:bold 11px/1.2 ui-monospace,monospace;letter-spacing:.16em;color:#793747;margin:0 0 10px}
+.grr-panel h1,.grr-panel h2{font-family:Georgia,serif;line-height:1.02;margin:0 0 12px;font-size:clamp(32px,7vw,59px);letter-spacing:-.05em}
+.grr-panel h2{font-size:36px}
+.grr-panel p{margin:0 0 12px}
+.grr-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0 12px}
+.grr-grid button:first-child{grid-column:1/-1}
+.grr-form{display:grid;gap:7px}
+.grr-panel label{font-weight:750;font-size:12px}
+[data-game] button,[data-game] input,[data-game] select{font:inherit;border-radius:6px}
+[data-game] button{cursor:pointer;touch-action:manipulation}
+.grr-panel button,.grr-bar button{border:1px solid #97836a;background:var(--xg-button-bg,#fff7e3);color:var(--xg-button-text,#20332a);min-height:42px;padding:6px 9px;font-weight:740}
+.grr-panel [data-action="start"],.grr-panel [data-action="launch"]{background:var(--xg-primary-bg,#214c3b);color:var(--xg-primary-text,#fff8e6);border-color:#214c3b}
+.grr-panel input,.grr-panel select{background:#fff9e9;color:#182d25;width:100%;min-height:42px;border:1px solid #a78e70;padding:7px}
+[data-game] :focus-visible{outline:3px solid var(--xg-focus,#308dd3);outline-offset:2px}
+[data-game] button:disabled{opacity:.55;cursor:default}
+.grr-status{min-height:1.4em;font-size:13px;margin-top:8px!important}
+.grr-game{margin-top:clamp(120px,22vh,200px)}
+.grr-bar{display:flex;gap:7px;align-items:stretch;margin:0 auto 7px;max-width:565px}
+.grr-stat{flex:1;min-width:0;background:#132821f5;border:1px solid #c0a478;border-radius:7px;padding:4px 7px;font:700 10px/1.2 ui-monospace,monospace;text-transform:uppercase;color:#f4d7ac}
+.grr-stat b{display:block;font:800 clamp(13px,4vw,20px)/1.3 system-ui,sans-serif;color:#fff5e0}
+.grr-field{position:relative;isolation:isolate;padding:13px 12px 16px}
+.grr-felt{position:absolute;z-index:-1;inset:0;transform:perspective(720px) rotateX(19deg);transform-origin:bottom;border:7px solid #7c3842;border-radius:16px;background:
+repeating-linear-gradient(34deg,#ffffff06 0 1px,transparent 1px 3px),
+repeating-linear-gradient(122deg,#0000000a 0 1px,transparent 1px 4px),
+radial-gradient(ellipse at 52% 33%,#396a51,#163b2d 85%);outline:2px solid #ba9564;box-shadow:0 11px 0 #552c1b,0 16px 0 #351e14,0 27px 29px #0009,inset 0 0 30px #132b22}
+.grr-felt:after{content:"";position:absolute;inset:4px;border:1px dashed #ebbf92b3;border-radius:8px}
+.grr-board{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:clamp(4px,1.25vw,10px);margin:auto;width:min(100%,515px);perspective:880px}
+.grr-card{position:relative;min-width:0;aspect-ratio:1.27;min-height:60px;display:grid;place-items:center;text-align:center;padding:4px;transform:rotateX(11deg);border:2px solid #edce9e;border-radius:8px;box-shadow:0 3px 0 #68452e,0 6px 9px #0a1c15a8;background:#f5dfb3;color:#2e231e;overflow:hidden}
+.grr-card[data-state="down"]{background:repeating-linear-gradient(135deg,#ffffff08 0 1px,transparent 1px 8px),radial-gradient(ellipse,#8f4149,#56262f);color:#f9d9a3}
+.grr-back{font:bold clamp(25px,6vw,45px)/1 Georgia;border:1px solid #f2cb88aa;width:66%;height:76%;border-radius:50%;display:grid;place-items:center}
+.grr-card:not([data-state="down"]){transform:rotateX(-4deg);animation:grr-flip .25s ease-out}
+@keyframes grr-flip{from{transform:rotateX(-60deg) translateY(-5px)}}
+.grr-card[data-state="matched"]{border:2px dashed #393526;box-shadow:0 2px 0 #68452e}
+.grr-card[data-state="matched"]:after{content:"✓ OK";font-size:10px;position:absolute;right:2px;top:0;background:#fff7df;border-radius:50%;padding:0 4px;font-weight:900}
+.grr-card[data-swap]{outline:3px double #fff7da;outline-offset:-4px}
+.grr-receipt{width:100%;color:#2d211c;background:#fff5de;padding:5px 1px;font:bold clamp(11px,2.55vw,16px)/1.13 system-ui;overflow-wrap:anywhere;border-top:1px dashed #9b7954;border-bottom:1px dashed #9b7954}
+.grr-receipt small{display:block;font:700 8px/1.35 ui-monospace,monospace;letter-spacing:.08em;margin-bottom:2px;color:#624138}
+.grr-gift{width:100%;max-height:100%;height:100%;object-fit:contain}
+.grr-foot{margin:18px auto 0;width:min(100%,565px);background:#12251ff2;border:1px solid #a38763;border-radius:8px;padding:7px 10px;min-height:50px}
+.grr-foot strong{color:#f0c382;font:800 10px ui-monospace,monospace;letter-spacing:.08em;display:block}
+.grr-foot p{margin:2px 0;font-size:13px}
+.grr-standings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 auto 7px;max-width:565px}
+.grr-seat{background:#f5dfb3;color:#22241e;padding:4px 6px;border-radius:5px;font-size:11px;overflow-wrap:anywhere}
+.grr-result{margin-top:12px}
+.grr-result output{font-weight:850;font-size:24px}
+.grr-code{display:block;width:100%;word-break:break-all;font:11px ui-monospace,monospace;user-select:all;margin:8px 0}
+@media(max-width:370px){.grr-content{padding-inline:7px}.grr-field{padding-inline:7px}.grr-card{padding:2px}.grr-bar{gap:4px}.grr-stat{padding-inline:4px}}
+@media(prefers-reduced-motion:reduce){[data-game] *{animation:none!important}}
+.grr-tutorial{width:min(92vw,460px);padding:clamp(16px,5vw,28px);border:1px solid #927855;border-radius:10px;background:#fff1d4;color:#172520;box-shadow:0 14px 40px #0009}
+.grr-tutorial::backdrop{background:#0c1613cb}
+.grr-tutorial h2{font:800 36px/1 Georgia;margin:0 0 12px}
+.grr-tutorial ol{padding-left:22px}.grr-tutorial li{margin:5px 0}
+.grr-tutorial button{padding:9px 14px;background:#214c3b;color:white;border:0}
+.grr-example{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:800}
+.grr-example span:first-child{padding:8px;border:1px dashed #806d52;background:#fff9e9}
+.grr-example img{width:76px;border-radius:5px}
+@media(prefers-reduced-motion:reduce){.grr-card[data-swap-label]:after{content:attr(data-swap-label);position:absolute;inset:auto 0 0;background:#fff1d4;color:#172520;font:800 12px system-ui}}
+.grr-feedback-line{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.grr-feedback-line span{font:700 10px/1.2 ui-monospace,monospace;color:#fff1d4}
+
+
+.grr-card[data-state="up"]{outline:2px solid #fff7da;outline-offset:-5px}
+.grr-content{margin:0}
+.grr-board{width:min(100%,515px,calc((100svh - var(--xg-frame-h,0px) - 390px) / var(--rows,4) * 1.27 * var(--cols,3) + 40px))}
+.grr-game{margin-top:clamp(90px,15vh,180px)}
+</style>
+</head>
+<body class="xg26-game">
+<main id="receipt-game" data-game="gift-receipt-required" data-ui="playfield">
+  <div class="grr-shop" data-ui="scene" data-scene="camera" aria-hidden="true"><canvas></canvas><div data-scene="twinkle-lights"></div></div>
+  <div class="grr-content">
+    <section class="grr-game" data-ui="game">
+      <div class="grr-bar">
+        <div class="grr-stat">Score<b data-ui="score">0</b></div><div class="grr-stat" id="clock-box">Time<b data-ui="timer">—</b></div>
+        <div class="grr-stat">Streak<b data-ui="streak">0</b></div><div class="grr-stat">Pairs<b data-ui="pair-count">0</b></div>
+      </div>
+      <div class="grr-field" data-scene="counter"><div class="grr-felt"></div><div class="grr-board" data-ui="board" data-scene="card-slots" aria-label="Card board"></div></div>
+      <div class="grr-foot" role="status" aria-atomic="true"><div class="grr-feedback-line"><strong data-ui="feedback">RETURNS DESK</strong><span data-ui="miss-count"></span></div><p data-ui="clerk-line">Pick a difficulty and step up to the desk.</p></div>
+    </section>
+  </div>
+</main>
+<script src="rules.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
