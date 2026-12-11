@@ -93,8 +93,8 @@ attributes inside an open shadow root (`data-ui="menu"`, `data-action="exit"`).
 Ragebait lives in gameplay, story text, ads and the room QR. It never touches
 the frame: Menu, Settings, Exit, How to play, sensor permission prompts and
 the points on the results card are plain, work first time and say what they
-do. Ads (later) appear only between rounds or on intro cards, at most one per
-game session, never over controls, and always closable.
+do. Ads (later) appear only between rounds, at most three per game session,
+never over controls, and always closable.
 
 ### Tokens
 
