@@ -581,12 +581,17 @@ addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'){
     controls.mouseDrag=true;pointerLock();return;
   }
-  canvas.setPointerCapture(e.pointerId);
-  if(e.clientX<innerWidth/2&&!controls.move){
-    controls.move={id:e.pointerId,x:e.clientX,y:e.clientY};
+  try{canvas.setPointerCapture(e.pointerId);}catch{}
+  // A new touch on a side always takes that side over. If the browser
+  // never sent the old finger's pointerup or pointercancel (Android can
+  // drop it when touches are interrupted, e.g. going full screen), the
+  // stick used to stay bound to a finger that no longer exists and every
+  // later touch on the left was ignored.
+  if(e.clientX<innerWidth/2){
+    controls.move={id:e.pointerId,x:e.clientX,y:e.clientY};controls.x=0;controls.y=0;
     const j=$('joy');j.hidden=false;j.style.left=e.clientX+'px';j.style.top=e.clientY+'px';
     $('nub').style.transform='none';
-  }else if(e.clientX>=innerWidth/2&&!controls.look){
+  }else{
     controls.look={id:e.pointerId,x:e.clientX,y:e.clientY,samples:[[performance.now(),e.clientX,e.clientY]],flicked:false};
   }
 });
@@ -630,6 +635,8 @@ addEventListener('keyup',e=>controls.keys.delete(e.code));
 addEventListener('blur',clearControls);
 portrait.addEventListener('change',clearControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearControls();});
+// Going full screen interrupts every touch; don't keep walking on a lost finger.
+for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,clearControls);
 for(const e of ['gesturestart','gesturechange','contextmenu','dblclick'])
   addEventListener(e,event=>event.preventDefault(),{passive:false});
 $('start').addEventListener('click',()=>{});
@@ -1193,3 +1200,4 @@ try{
     if(pendingStart||!framed){pendingStart=false;if(!framed){$('panel').hidden=false;$('start').onclick=enter;}else enter();}
   }
 }catch(error){fail(error);}
+window.__sc={player,game,rooms,santa,controls,simulation,reset}; // QA hooks

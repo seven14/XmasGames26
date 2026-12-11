@@ -94,7 +94,7 @@ form{overflow:auto;padding-top:10px;padding-bottom:0}
 </head>
 <body class="xg26-game">
 <div data-minigame="ornament-hunt" data-ui="playfield">
-<canvas id="scene" data-slot="scene" aria-label="Holiday search scene. Tap to pick. Two fingers, or mouse drag and scroll, to move and zoom."></canvas>
+<canvas id="scene" data-slot="scene" aria-label="Holiday search scene. Drag to pan. Pinch or scroll to zoom. Tap to pick."></canvas>
 <details class="checklist" id="checklist" data-slot="drawer" hidden>
   <summary data-action="drawer-toggle"><span>Hunt</span><span id="clock" role="timer" aria-label="Time remaining" data-slot="timer" data-ui="timer"></span><span id="points" data-slot="score" data-ui="score">0 pts</span></summary>
   <div class="drawer-body">
@@ -128,7 +128,7 @@ form{overflow:auto;padding-top:10px;padding-bottom:0}
   </div>
   <div class="mode"><p id="modeInfo" data-slot="difficulty-description"></p><p id="scoringInfo" data-slot="scoring-rules"></p></div>
   <button type="submit" id="startHunt" data-action="start" class="primary start">Start the hunt</button>
-  <p class="controls">Match ornaments by symbol as well as color. Tap to pick · Two fingers to move or zoom.</p>
+  <p class="controls">Match ornaments by symbol as well as color. Drag to pan · Pinch or scroll to zoom.</p>
 </form></div></section>
 </div>
 <script type="module" src="game.js"></script>
