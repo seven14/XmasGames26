@@ -24,7 +24,7 @@ const state = {
   isHost: false
 };
 
-const audio = new XAudio({ muted: settings().muted });
+const audio = new XAudio({ muted: settings().muted, musicVolume: settings().musicVolume ?? 0.3 });
 
 // ---------- results coming back from a game ----------
 function absorbResult() {
@@ -153,6 +153,8 @@ function launch(gameId, { room = null } = {}) {
     chapterId: chapter.id,
     decay: chapterDecay(state.chapter),
     ...nightmareLaunch(gameId, chapter),
+    // Leaving this run early would start the nightmare: the game's Exit says so.
+    quitPenalty: !!nightmareFor(chapter, { gameId: g.id, quit: true }, g, progress(), progress().naughtyTally),
     room,
     returnUrl: location.href.split('?')[0] + '?chapter=' + encodeURIComponent(chapter.id),
     at: Date.now()
@@ -449,6 +451,8 @@ function renderSettings() {
   const s = settings();
   $('#set-muted').checked = !!s.muted;
   $('#set-tilt').checked = s.tilt !== false;
+  $('#set-motion').checked = !!s.reduceMotion;
+  $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
 }
 
@@ -516,6 +520,8 @@ function wire() {
   $('#leave').onclick = () => { state.room?.close(); state.room = null; cancelAnimationFrame(rudolph?.frame); renderRoom(); };
   $('#set-muted').onchange = e => { saveSettings({ muted: e.target.checked }); audio.setMuted(e.target.checked); };
   $('#set-tilt').onchange = e => saveSettings({ tilt: e.target.checked });
+  $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
+  $('#set-music').onchange = e => { saveSettings({ musicVolume: Number(e.target.value) / 100 }); audio.setMusicVolume(Number(e.target.value) / 100); };
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });
   $('#reset-progress').onclick = () => {
     if (!confirm('Start the book over? Your personal bests and chapter progress on this phone will be cleared.')) return;
@@ -526,7 +532,13 @@ function wire() {
   window.addEventListener('online', () => net.flushOutbox().catch(() => {}));
 }
 
+function applyMotion() {
+  if (settings().reduceMotion) document.documentElement.dataset.reduceMotion = 'on';
+  else delete document.documentElement.dataset.reduceMotion;
+}
+
 function init() {
+  applyMotion();
   // Coming back with the browser's Back button can restore a frozen page: reload to pick up the result.
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   wire();

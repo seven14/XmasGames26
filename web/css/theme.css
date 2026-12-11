@@ -17,6 +17,33 @@
   --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive;
   --decay: 0;
+
+  /* --xg-* design tokens: games use these instead of literal colours and
+     sizes, so every game shares one type scale and the decay dial can
+     restyle all of them at once. Gameplay category colours stay the game's. */
+  --xg-font-title: var(--serif);
+  --xg-font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --xg-font-mono: var(--mono);
+  --xg-font-hand: var(--hand);
+  --xg-ink: var(--ink);
+  --xg-paper: var(--paper);
+  --xg-scene: var(--evergreen);
+  --xg-scene-2: var(--evergreen-2);
+  --xg-accent: var(--gold);
+  --xg-accent-2: var(--gold-2);
+  --xg-edge: var(--edge);
+  --xg-nice: var(--nice);
+  --xg-naughty: var(--naughty);
+  --xg-focus: var(--focus);
+  --xg-radius: 4px;
+  --xg-gap: 8px;
+  --xg-pad: clamp(14px, 4vw, 24px);
+  --xg-text-s: 14px;    /* captions, hints */
+  --xg-text-m: 16px;    /* body */
+  --xg-text-l: 20px;    /* HUD numbers */
+  --xg-title: clamp(26px, 7vw, 36px);
+  --xg-tap: 44px;       /* minimum touch target */
+  --xg-frame-h: 0px;    /* height of the shared top bar; bridge.js sets it */
 }
 * { box-sizing: border-box }
 html, body { margin: 0; min-height: 100% }
@@ -108,8 +135,11 @@ dialog.ruling::backdrop { background: #1c1513c9 }
   clip-path: polygon(0 2%,12% 0,22% 2%,35% 0,52% 2%,66% 0,79% 2%,90% 0,100% 2%,100% 98%,83% 100%,72% 98%,61% 100%,42% 98%,25% 100%,16% 98%,0 100%) }
 [data-decay-tier="4"] .button { all: revert; min-height: 44px; cursor: pointer; font-family: var(--hand); transform: rotate(-1.5deg) }
 [data-decay-tier="4"] h1, [data-decay-tier="4"] h2 { font-family: var(--hand) }
+[data-decay-tier="3"], [data-decay-tier="4"] { --xg-paper: #d9b98a; --xg-ink: #261910; --xg-edge: #684a2c; --xg-radius: 0 }
+[data-decay-tier="4"] { --xg-font-title: var(--hand); --xg-font-body: var(--hand) }
 
 /* Lift: low-polish demos get the shared baseline chrome */
 [data-lift="on"] body { font-family: var(--serif) }
 
+html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce-motion] *::after { animation: none !important; transition: none !important }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }

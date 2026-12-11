@@ -69,7 +69,8 @@ export const STORY = [
 //
 // Triggers (any one):
 //   failed       the game reported details.failed === true
-//   belowShare   nice points under this share of the game's maxNice
+//   belowShare   nice points under this share of the run's best possible score
+//                (details.bestPossible for the chosen difficulty, else maxNice)
 //   naughtyEvery the player's running naughty total crosses a multiple of this
 //   quit         the player left a game without finishing it
 // Limits:
@@ -108,9 +109,18 @@ export function nightmareFor(chapter, result, game, p = {}, naughtyBefore = 0) {
   let reason = null;
   if (PENALTY.quit && result.quit) reason = 'quit';
   else if (PENALTY.failed && result.details?.failed === true) reason = 'failed';
-  else if (game?.maxNice && result.nice < PENALTY.belowShare * game.maxNice) reason = 'low score';
+  else if (bestPossible(result, game) && result.nice < PENALTY.belowShare * bestPossible(result, game)) reason = 'low score';
   else if (PENALTY.naughtyEvery && Math.floor((naughtyBefore + (result.naughty || 0)) / PENALTY.naughtyEvery) > Math.floor(naughtyBefore / PENALTY.naughtyEvery)) reason = 'naughty';
   return reason ? { game: PENALTY.game, reason } : null;
+}
+
+// The low-score line scales with what this run could have earned. A game
+// with difficulties reports details.bestPossible (the chosen difficulty's
+// top score), so an easy mode is not punished twice. Otherwise the cap.
+export function bestPossible(result, game) {
+  const own = Number(result?.details?.bestPossible);
+  if (Number.isFinite(own) && own > 0) return Math.min(own, game?.maxNice || own);
+  return game?.maxNice || 0;
 }
 
 export function nightmareLine(visit) {

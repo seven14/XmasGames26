@@ -21,12 +21,88 @@ Always call it guarded, so the page still runs without it:
 
 | Call | Use |
 | --- | --- |
-| `XG26.context` | `decay` (0..1), `tier` (0..4), `displayName` (the mangled EULA name, show as text), `profile`, `muted`, `mode` (`solo`/`multi`), `room`, `nightmare`, `stake`/`stakeFrom` (nightmare toll), `standalone` |
-| `XG26.end({ nice, naughty, details })` | Report a finished run, once. Points are clamped to the caps. Saved locally and queued for the leaderboard. |
+| `XG26.context` | `decay` (0..1), `tier` (0..4), `displayName` (the mangled EULA name, show as text), `profile`, `settings` (`muted`, `musicVolume`, `reduceMotion`, `tilt`), `mode` (`solo`/`multi`), `room`, `nightmare`, `stake`/`stakeFrom`/`level` (nightmare toll), `quitPenalty`, `standalone` |
+| `XG26.frame({...})` | Wear the shared frame (below). |
+| `XG26.end({ nice, naughty, details, title, summary, lines })` | Report a finished run, once. Points are clamped to the caps. Saved locally and queued for the leaderboard. With the frame, it also shows the results card; `lines` is `[[label, value], ...]` for the breakdown. |
 | `details.failed: true` | Set it when the run counts as a failure (lost, crashed, broke the ornament). It can trigger the penalty nightmare (see `PENALTY` in `story.js`). Leaving the page without `end()` counts as quitting, which can too. |
-| `XG26.newRun()` | Allow another `end()` after a replay. |
+| `details.bestPossible` | The most nice points this run could have earned at the chosen difficulty. The low-score penalty line is 35% of this (or of `maxNice` when missing), so easy modes are not punished twice. |
+| `XG26.emit(name, value)` | Live updates. `emit('score', { nice, naughty })` fills the bar's score chip. Every emit is also a `xg26:<name>` window event. |
+| `XG26.newRun()` | Allow another `end()` after a replay (the frame's Play again does this). |
+| `XG26.pause()`, `XG26.resume()` | Open or close the menu from game code. |
 | `XG26.returnToBook()` | Go back to the storybook. |
-| `XG26.setMuted(b)`, `XG26.on('mute', fn)` | Share the mute setting. |
+| `XG26.on(name, fn)` | `settings`, `mute`, `music`, `motion`, `tilt`, `pause`, `resume`, `end`. |
+
+### The shared frame
+
+Every game wears the same frame so the catalog feels like one app. The
+framework owns everything a player touches between rounds; the game owns its
+playfield, its in-play HUD and its jokes.
+
+```js
+XG26?.frame({
+  title: 'Cookie Cutter Court',
+  pitch: 'One line that sells the joke.',
+  notes: ['Optional extra lines on the intro card.'],
+  difficulties: [{ id: 'gentle', label: 'Dough Not Panic' }, { id: 'normal', label: 'In Crumbtempt' }],
+  difficulty: 'normal',
+  options: [{ id: 'practice', label: 'Practice (untimed)', checked: false }],
+  howTo: { steps: ['...'], phone: '...', desktop: '...', example(ctx, w, h) { /* draw with the art kit */ } },
+  intro: true,      // false when the game is its own opening (EULA)
+  replay: true,     // false hides Play again on the results card
+  offset: true,     // false when a full-screen game positions itself below var(--xg-frame-h)
+  onStart({ difficulty, options }) {},   // runs inside the Start tap: unlock audio and sensors here
+  onPause() {}, onResume() {}, onRestart() {}
+});
+```
+
+What it draws:
+
+1. **Top bar.** Menu button, chapter line and title, and the ★ nice / ◆
+   naughty score chip once the game emits a score. Full-screen games keep
+   their HUD below `var(--xg-frame-h)`.
+2. **Intro card.** Title, pitch, difficulty, options, Start and How to play.
+3. **How to play.** Shown automatically before the first Start, with a
+   "Don't show this again" box. Always reopenable from Menu.
+4. **Menu.** Opening it pauses the game (`onPause`). Resume, How to play,
+   Settings (sound, music volume, reduce motion, tilt) and Exit to the
+   storybook. Escape opens it; leaving the tab pauses.
+5. **Honest exit.** Mid-run, Exit says exactly what leaving costs: nothing,
+   a lost run, or (when `context.quitPenalty`) a trip to Santa After Hours.
+6. **Results card.** ★ nice and ◆ naughty, a personal-best tag, the breakdown,
+   Continue the story and Play again.
+
+Remove the demo's own pause button, sound toggle, difficulty select, start
+panel and results screen. Keep their behaviour in the callbacks. A game must
+still run without the bridge, so keep a minimal fallback start if the demo has
+one (Santa After Hours keeps its own overlay for that case).
+
+### Hooks
+
+One convention across the catalog, replacing each prompt's own names:
+
+- the root: `data-xg26-game="<id>"` (the bridge sets it on `<html>`)
+- surfaces and values: `data-ui="<role>"` (`board`, `timer`, `score`, `feedback`)
+- controls: `data-action="<verb>"` (`start`, `submit`, `rotate-left`)
+
+A prompt's `data-role`/`data-game` table maps straight across: keep its role
+and action names, change only the attribute. The frame's own parts use the same
+attributes inside an open shadow root (`data-ui="menu"`, `data-action="exit"`).
+
+### Ragebait budget
+
+Ragebait lives in gameplay, story text, ads and the room QR. It never touches
+the frame: Menu, Settings, Exit, How to play, sensor permission prompts and
+the points on the results card are plain, work first time and say what they
+do. Ads (later) appear only between rounds or on intro cards, at most one per
+game session, never over controls, and always closable.
+
+### Tokens
+
+Use the `--xg-*` custom properties from `css/theme.css` (fonts, ink, paper,
+accent, nice/naughty, radius, spacing, the type scale and `--xg-tap`) in place
+of literal colours and sizes. The decay tiers restyle them for every game at
+once. Gameplay category colours stay under the game's control, paired with
+shape or text.
 
 ## 3. Register it
 

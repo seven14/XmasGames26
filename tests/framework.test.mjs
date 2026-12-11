@@ -67,4 +67,8 @@ test('penalty nightmare triggers', () => {
   assert.equal(nightmareFor(chapter, run(100, 0), g, { penalized: { eula: true } }, 0), null, 'once per game');
   assert.equal(nightmareFor({ ...chapter, penalty: false }, run(100, 0), g, {}, 0), null, 'opt-out chapter');
   assert.equal(nightmareFor(chapter, { gameId: PENALTY.game, nice: 0, naughty: 0 }, g, {}, 0), null, 'never chains itself');
+  // The low-score line scales with the chosen difficulty's best possible score.
+  assert.equal(nightmareFor(chapter, run(300, 0, { details: { bestPossible: 640 } }), g, {}, 0), null, '300 of 640 is fine');
+  assert.equal(nightmareFor(chapter, run(200, 0, { details: { bestPossible: 640 } }), g, {}, 0).reason, 'low score', '200 of 640 is low');
+  assert.equal(nightmareFor(chapter, run(300, 0, { details: { bestPossible: 5000 } }), g, {}, 0).reason, 'low score', 'never above the cap');
 });

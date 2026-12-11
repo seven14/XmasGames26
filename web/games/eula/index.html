@@ -1012,8 +1012,16 @@ class ComplianceAudit {
     const base = clearance === 'certified' ? 1000 : 600;
     const nice = Math.max(100, base - 60 * this.totalFailures - 100 * bypassedSteps.length);
     const naughty = Math.min(1000, 50 * this.totalFailures + 150 * bypassedSteps.length);
+    const failed = this.totalFailures;
     return window.XG26.end({
       nice, naughty,
+      title: clearance === 'certified' ? 'Compliance certified' : 'Provisional clearance',
+      summary: 'Your certificate is on file. The Department thanks you for your patience, which was noted.',
+      lines: [
+        ['Clearance', clearance === 'certified' ? 'Certified' : 'Provisional'],
+        ['Adverse rulings', String(failed)],
+        ['Steps bypassed', bypassedSteps.length ? bypassedSteps.join(', ') : 'None']
+      ],
       details: {
         gameId: 'xg26-eula', clearance, totalFailures: this.totalFailures, bypassedSteps,
         username: profile.username, initials: profile.initials, futureDisplayName: profile.futureDisplayName
@@ -1060,7 +1068,7 @@ class ComplianceAudit {
       if (record) {
         signed.append(element('p', 'small',
           'Filed with the storybook: ' + record.nice + ' nice points, ' + record.naughty + ' naughty points.'));
-        storybook.hidden = false;
+        storybook.hidden = !!window.XG26.frame;   // the shared results card has Continue
       }
       name.focus();
     });
@@ -1068,25 +1076,51 @@ class ComplianceAudit {
     this.actions(certificate,
       storybook,
       print,
-      HostileUIComponents.button('REOPEN AUDIT', () => {
-        this.failures.fill(0);
-        this.bypassed.clear();
-        window.XG26?.newRun();
-        this.totalFailures = 0;
-        this.acoustic = undefined;
-        this.luminance = undefined;
-        this.status.dataset.level = 0;
-        this.statusText.textContent = 'Under Review';
-        this.show(1);
-      }, 'secondary')
+      HostileUIComponents.button('REOPEN AUDIT', () => this.reopen(), 'secondary')
     );
     this.content.replaceChildren(certificate);
     window.scrollTo(0, 0);
     heading.focus({ preventScroll: true });
   }
+
+  reopen() {
+    this.failures.fill(0);
+    this.bypassed.clear();
+    window.XG26?.newRun();
+    this.totalFailures = 0;
+    this.acoustic = undefined;
+    this.luminance = undefined;
+    this.status.dataset.level = 0;
+    this.statusText.textContent = 'Under Review';
+    this.show(1);
+  }
 }
 
 const audit = new ComplianceAudit();
+
+// Shared XG26 frame: top bar, honest menu and the results card. The audit is
+// its own opening, so there is no intro card.
+window.XG26?.frame?.({
+  title: 'End User License Agreement',
+  intro: false,
+  howTo: {
+    steps: [
+      'Read each calibration notice and do what it asks.',
+      'Five steps: sound and light, orientation and legibility, a steady hand, verification, and your signature.',
+      'A failed step is recorded as an adverse ruling and sends you back a step. After three failures you may bypass it for provisional clearance.',
+      'Sign the certificate to file your name with the storybook.'
+    ],
+    phone: 'Tap, tilt and zoom when a step asks.',
+    desktop: 'Mouse and keyboard. Steps that need a phone sensor have a manual way through.'
+  },
+  onRestart: () => audit.reopen()
+});
+// Sound lives in the shared Menu, Settings: hide the demo's own toggle and follow the shared setting.
+if (window.XG26?.frame) {
+  document.querySelector('#sound').hidden = true;
+  audit.audio.setMuted(!!window.XG26.context.settings.muted);
+  window.XG26.on('mute', muted => { audit.audio.setMuted(muted); if (!muted && audit.stage) audit.audio.unlock(); });
+}
 </script>
 </body>
 </html>

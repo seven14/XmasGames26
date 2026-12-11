@@ -1,4 +1,5 @@
-/* XG26 game bridge: the thin contract between a game page and the storybook.
+/* XG26 game bridge: the contract between a game page and the storybook,
+ * plus the shared game frame every game wears.
  *
  * Include it as a classic script BEFORE the game's own code:
  *   <script src="../../src/bridge.js" data-game="my-game"></script>
@@ -6,17 +7,40 @@
  * A game must still run if this file is missing, so call it guarded:
  *   window.XG26?.end({ nice: 700, naughty: 120, details: {...} })
  *
- * API (window.XG26)
+ * CONTRACT (window.XG26)
  *   context      { gameId, chapterId, decay, tier, nativePolish, lift,
- *                  standalone, mode: 'solo'|'multi', room, muted,
+ *                  standalone, mode: 'solo'|'multi', room, muted, settings,
+ *                  nightmare, stake, stakeFrom, level, reason, quitPenalty,
  *                  profile, displayName }
- *   end(result)  report a finished run once. result = { nice, naughty, details }
+ *   end(result)  report a finished run once. result = { nice, naughty, details,
+ *                title?, summary?, lines?: [[label, value], ...] }
  *                Points are integers, clamped to the game's caps. Returns the
- *                stored record, or null if this run already ended.
+ *                stored record, or null if this run already ended. When the
+ *                game uses the frame, end() also shows the shared results card.
+ *   emit(name, value)  live updates. 'score' {nice, naughty} fills the score
+ *                chip. Every emit is also a window event 'xg26:<name>'.
  *   newRun()     start a fresh run (replay) so end() can fire again
- *   returnToBook(extra)  go back to the storybook
- *   on(name, fn) events: 'mute' (boolean)
+ *   returnToBook()  go back to the storybook
+ *   on(name, fn) events: 'mute' (boolean), 'music' (0..1), 'motion'
+ *                (reduce: boolean), 'tilt' (boolean), 'settings' (object),
+ *                'pause', 'resume', 'end' (record)
  *   setMuted(b)  share the mute setting with the rest of the collection
+ *
+ * FRAME (XG26.frame(options)), see docs/ADDING_A_GAME.md
+ *   Draws the same top bar, menu sheet, intro card, How to play card and
+ *   results card on every game. The game keeps only its playfield and HUD.
+ *   Menus, settings, pause and exit are plain and honest: no ragebait here.
+ *   options = {
+ *     title, pitch, notes: [string],          intro card text
+ *     difficulties: [{ id, label }], difficulty,   optional picker
+ *     options: [{ id, label, checked }],      optional checkboxes on the intro
+ *     howTo: { steps: [string], desktop, phone, example(ctx, w, h) },
+ *     intro: true,          false = the game has its own opening (EULA)
+ *     replay: true,         false hides Play again on the results card
+ *     offset: true,         false = the game handles var(--xg-frame-h) itself
+ *     onStart({ difficulty, options }), onPause(), onResume(), onRestart()
+ *   }
+ *   XG26.pause() / XG26.resume() open and close the menu from game code.
  *
  * Nothing in here needs the network. Results queue in localStorage and the
  * storybook sends them to the leaderboard when it is online.
@@ -31,8 +55,10 @@
     'santa-after-hours': [1500, 600]
   };
   var polish = { 'eula': 0.9, 'santa-after-hours': 0.8 };
+  var titles = { 'eula': 'End User License Agreement', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
+  var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true };
 
   function read(key) {
     try { var raw = localStorage.getItem(key); return raw == null ? null : JSON.parse(raw); }
@@ -43,6 +69,14 @@
   }
   function clamp(v, lo, hi) { v = Math.round(Number(v) || 0); return Math.max(lo, Math.min(hi, v)); }
   function text(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
+  function assign(target) {
+    for (var i = 1; i < arguments.length; i++) {
+      var src = arguments[i];
+      if (src && typeof src === 'object') for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) target[k] = src[k];
+    }
+    return target;
+  }
+  function readSettings() { return assign({}, SETTINGS_DEFAULT, read('xg26.settings')); }
 
   var params = new URLSearchParams(location.search);
   var launch = read('xg26.launch');
@@ -61,7 +95,7 @@
       futureDisplayName: text(rawProfile.futureDisplayName, 40) || text(rawProfile.username, 32)
     };
   }
-  var settings = read('xg26.settings') || {};
+  var settings = readSettings();
   var listeners = {};
   var ended = false;
 
@@ -80,17 +114,21 @@
     level: Math.max(1, Math.floor(Number(fresh ? launch.level : params.get('level')) || 1)),   // nightmare repeat, 1 = first
     reason: fresh ? launch.reason || null : null,                          // 'penalty' | 'pairing' | 'practice'
     stakeFrom: fresh ? launch.stakeFrom || null : null,
+    quitPenalty: !!(fresh && launch.quitPenalty),   // leaving mid-run would start the nightmare
     muted: !!settings.muted,
+    settings: settings,
     profile: profile,
     displayName: profile ? profile.futureDisplayName : 'Unregistered Elf'
   };
 
   var root = document.documentElement;
+  root.dataset.xg26Game = gameId;
   root.dataset.decayTier = String(context.tier);
   root.dataset.decayName = TIERS[context.tier];
   root.style.setProperty('--decay', decay.toFixed(3));
+  if (settings.reduceMotion) root.dataset.reduceMotion = 'on';
 
-  function emit(name, value) {
+  function fire(name, value) {
     (listeners[name] || []).forEach(function (fn) { try { fn(value); } catch (e) { console.error(e); } });
   }
 
@@ -100,17 +138,28 @@
     return Array.prototype.map.call(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
   }
 
+  function saveSetting(key, value, event) {
+    settings[key] = value;
+    var s = readSettings();
+    s[key] = value;
+    write('xg26.settings', s);
+    if (key === 'muted') context.muted = !!value;
+    if (key === 'reduceMotion') { if (value) root.dataset.reduceMotion = 'on'; else delete root.dataset.reduceMotion; }
+    if (event) fire(event, value);
+    fire('settings', assign({}, settings));
+  }
+
+  var frame = null;   // set by XG26.frame()
+
   var XG26 = {
-    version: 1,
+    version: 2,
     context: context,
     on: function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
-    setMuted: function (muted) {
-      context.muted = !!muted;
-      var s = read('xg26.settings') || {};
-      s.muted = context.muted;
-      write('xg26.settings', s);
-      emit('mute', context.muted);
+    emit: function (name, value) {
+      if (name === 'score' && frame) frame.score(value);
+      try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
+    setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
     newRun: function () { ended = false; },
     end: function (result) {
       if (ended) return null;
@@ -132,21 +181,425 @@
       progress.best = progress.best || {};
       progress.runs = (progress.runs || 0) + 1;
       var best = progress.best[gameId];
-      if (!best || record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty)) {
-        progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
-      }
+      record.personalBest = !best || record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
+      if (record.personalBest) progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
       write('xg26.progress', progress);
       var outbox = read('xg26.outbox');
       if (!Array.isArray(outbox)) outbox = [];
       outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, at: record.at });
       write('xg26.outbox', outbox.slice(-50));
-      emit('end', record);
+      if (frame) frame.results(record, result || {});
+      fire('end', record);
       return record;
     },
     returnToBook: function () {
       var url = fresh && launch.returnUrl ? launch.returnUrl : new URL('../../', location.href).href;
       location.href = url;
-    }
+    },
+    frame: function (options) {
+      if (frame) return frame.api;
+      frame = makeFrame(options || {});
+      return frame.api;
+    },
+    pause: function () { if (frame) frame.openMenu(); },
+    resume: function () { if (frame) frame.closeMenu(); }
   };
   window.XG26 = XG26;
+
+  // ------------------------------------------------------------------
+  // The shared frame. Everything lives in a shadow root so a demo's own
+  // CSS cannot restyle it, and it cannot restyle the demo.
+  // ------------------------------------------------------------------
+  var FRAME_CSS = [
+    ':host { all: initial; position: fixed; inset: 0; z-index: 2147483000; pointer-events: none;',
+    '  --ev: #102c24; --ev2: #265443; --pine: #173c31; --gold: #e3bf77; --gold2: #c08f56; --paper: #fbf3df;',
+    '  --ink: #242e25; --edge: #ab8349; --cream: #f8edd6; --nice: #1f4e8c; --naughty: #2b2320; --focus: #f0a030;',
+    '  --serif: Georgia, "Times New Roman", serif; --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;',
+    '  --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive; --bar: 46px;',
+    '  font: 16px/1.45 var(--serif); color: var(--ink); -webkit-text-size-adjust: 100% }',
+    '* { box-sizing: border-box }',
+    '[hidden] { display: none !important }',
+    'button, input { font: inherit; color: inherit; touch-action: manipulation }',
+    ':focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }',
+    '.bar { pointer-events: auto; position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;',
+    '  height: calc(var(--bar) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));',
+    '  background: linear-gradient(#173c31f2, #102c24f2); border-bottom: 2px solid var(--gold2); color: var(--cream) }',
+    '.bar .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font: 15px/1.2 var(--serif) }',
+    '.bar .title small { display: block; font: 700 9.5px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #efcc88 }',
+    '.menu-btn { min-height: 38px; min-width: 44px; padding: 6px 12px; border: 1px solid var(--gold2); background: #0b201a; color: var(--cream);',
+    '  font: 700 12px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; cursor: pointer; border-radius: 4px }',
+    '.score { display: flex; gap: 6px; font: 700 12px/1 var(--mono); white-space: nowrap }',
+    '.score span { padding: 6px 7px; border-radius: 4px; border: 1px solid #ffffff33 }',
+    '.score .n { background: var(--nice); color: #fff } .score .n::before { content: "★ "; color: #ffd76a }',
+    '.score .x { background: var(--naughty); color: #ffe3b0 } .score .x::before { content: "◆ "; color: #9a948f }',
+    '.spacer { width: 70px; flex: none }',
+    '.scrim { pointer-events: auto; position: absolute; inset: 0; display: grid; place-items: center; overflow: auto;',
+    '  padding: calc(var(--bar) + env(safe-area-inset-top) + 12px) 14px max(14px, env(safe-area-inset-bottom)); background: #0a1a15d9 }',
+    '.scrim.clear { background: #0a1a15a6 }',
+    '.card { width: min(460px, 100%); background: var(--paper); color: var(--ink); border: 4px double var(--edge);',
+    '  padding: clamp(16px, 5vw, 28px); box-shadow: 0 10px 34px #0008; position: relative }',
+    '.kicker { margin: 0 0 6px; font: 700 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #6b3726 }',
+    'h2 { margin: 0 0 10px; font: normal clamp(26px, 7vw, 34px)/1.08 var(--serif) }',
+    'h3 { margin: 16px 0 6px; font: 700 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #6b3726 }',
+    'p { margin: 8px 0 }',
+    '.small { font-size: 14px }',
+    '.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px }',
+    '.actions.stack { flex-direction: column }',
+    '.btn { min-height: 48px; padding: 10px 16px; border: 1px solid #b58c51; background: var(--pine); color: #fff1d6; cursor: pointer;',
+    '  font: 700 13px/1.25 var(--mono); letter-spacing: .03em; text-align: center; border-radius: 3px; flex: 1 1 auto }',
+    '.btn.secondary { background: #f8efd9; color: #263127 }',
+    '.btn.quiet { background: transparent; color: #4a3a2a; border-color: transparent; text-decoration: underline; flex: 0 1 auto }',
+    '.row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 0; border-top: 1px solid #ab834955 }',
+    '.row:first-of-type { border-top: 0 }',
+    '.row label { flex: 1 }',
+    '.row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--pine) }',
+    '.row input[type=range] { flex: 1; accent-color: var(--pine); min-height: 32px }',
+    '.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 }',
+    '.seg label { flex: 1 1 auto; min-height: 44px; display: grid; place-items: center; padding: 6px 10px; border: 1px solid var(--edge); cursor: pointer; background: #fff9ea }',
+    '.seg input { position: absolute; opacity: 0; pointer-events: none }',
+    '.seg label:has(input:checked) { background: var(--pine); color: #fff1d6; border-color: var(--gold2) }',
+    '.seg label:has(input:checked)::before { content: "✓ " }',
+    '.seg label:has(input:focus-visible) { outline: 3px solid var(--focus) }',
+    'ol.steps { margin: 6px 0; padding-left: 1.4em } ol.steps li { margin: 6px 0 }',
+    'dl.keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 6px 0; font-size: 14px }',
+    'dl.keys dt { font: 700 11px/1.8 var(--mono); text-transform: uppercase; color: #6b3726 } dl.keys dd { margin: 0 }',
+    'canvas.example { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; background: #fff9ea; border: 1px solid var(--edge); margin: 8px 0 }',
+    '.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 }',
+    '.stat { padding: 10px 12px; border-radius: 3px }',
+    '.stat b { display: block; font: 700 clamp(26px, 8vw, 36px)/1.1 var(--mono) }',
+    '.stat span { font: 700 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase }',
+    '.stat.nice { background: var(--nice); color: #fff } .stat.nice span::before { content: "★ "; color: #ffd76a }',
+    '.stat.naughty { background: var(--naughty); color: #ffe3b0 } .stat.naughty span::before { content: "◆ "; color: #9a948f }',
+    'table.lines { width: 100%; border-collapse: collapse; font-size: 14px } table.lines td { padding: 5px 0; border-top: 1px solid #ab834955 }',
+    'table.lines td:last-child { text-align: right; font-family: var(--mono) }',
+    '.pb { display: inline-block; padding: 3px 8px; background: #ffeb79; color: #3a2d10; font: 700 11px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em }',
+    '.pb::before { content: "▲ " }',
+    '.note { background: #fae1a2; color: #42291f; padding: 9px 12px; margin: 10px 0; font-size: 14px }',
+    '.note::before { content: "⚠ " }',
+    // Decay tiers: the frame devolves with the book, but stays usable.
+    ':host([data-tier="1"]) .bar .title { font-family: Arial, sans-serif }',
+    ':host([data-tier="2"]) .card { box-shadow: none; transform: rotate(-.3deg) }',
+    ':host([data-tier="2"]) .btn { border-radius: 0; font-family: Arial, sans-serif }',
+    ':host([data-tier="3"]) .card, :host([data-tier="4"]) .card { background: #d9b98a; border: 2px solid #684a2c; box-shadow: none }',
+    ':host([data-tier="3"]) .bar, :host([data-tier="4"]) .bar { background: #8a6a45; border-bottom-color: #4b331c; color: #fff4dd }',
+    ':host([data-tier="3"]) .card { transform: rotate(-.6deg) }',
+    ':host([data-tier="4"]) { font-family: var(--hand) }',
+    ':host([data-tier="4"]) h2, :host([data-tier="4"]) .bar .title, :host([data-tier="4"]) .btn { font-family: var(--hand) }',
+    ':host([data-tier="4"]) .card { transform: rotate(-1.2deg); clip-path: polygon(0 1%,12% 0,35% 1%,66% 0,100% 1%,100% 99%,72% 100%,42% 99%,0 100%) }',
+    '@media (prefers-reduced-motion: no-preference) { :host(:not([data-motion="reduce"])) .card { animation: drop .18s ease-out } }',
+    '@keyframes drop { from { transform: translateY(-10px); opacity: 0 } }'
+  ].join('\n');
+
+  function el(tag, attrs, kids) {
+    var node = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === 'text') node.textContent = attrs[k];
+      else if (k === 'on') for (var ev in attrs.on) node.addEventListener(ev, attrs.on[ev]);
+      else if (attrs[k] === true) node.setAttribute(k, '');
+      else if (attrs[k] != null && attrs[k] !== false) node.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (kid) { if (kid != null) node.append(kid); });
+    return node;
+  }
+
+  function makeFrame(opts) {
+    var title = opts.title || titles[gameId] || document.title.replace(/\s*·.*$/, '');
+    var phase = 'intro';      // intro | playing | paused | ended
+    var menuOpen = false;
+    var lastFocus = null;
+    var scoreShown = false;
+    var tutorials = read('xg26.tutorials') || {};
+    var started = false;
+
+    var host = el('div', { 'data-ui': 'frame', 'data-tier': String(context.tier) });
+    if (settings.reduceMotion) host.dataset.motion = 'reduce';
+    var shadow = host.attachShadow({ mode: 'open' });
+    shadow.append(el('style', { text: FRAME_CSS }));
+
+    // Light-DOM style: games read --xg-frame-h to stay clear of the bar.
+    var lightCss = el('style', { 'data-xg26': 'frame', text:
+      (opts.offset === false ? '' : 'html[data-xg26-framed] body { padding-top: calc(var(--xg-frame-h) + 10px) !important }\n') +
+      'html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce-motion] *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition: none !important }'
+    });
+
+    // ---- top bar ----
+    var menuBtn = el('button', { type: 'button', class: 'menu-btn', 'data-action': 'menu', 'aria-haspopup': 'dialog', text: '☰ Menu' });
+    var chapterLine = context.nightmare ? (context.level > 1 ? 'Nightmare #' + context.level : 'Nightmare') : context.standalone ? 'Practice' : 'XG26';
+    var titleEl = el('div', { class: 'title', 'data-ui': 'title' }, [el('small', { text: chapterLine }), document.createTextNode(title)]);
+    var niceChip = el('span', { class: 'n', 'data-ui': 'score-nice', text: '0' });
+    var naughtyChip = el('span', { class: 'x', 'data-ui': 'score-naughty', text: '0' });
+    var scoreEl = el('div', { class: 'score', 'data-ui': 'score', role: 'status', 'aria-label': 'Score', hidden: true }, [niceChip, naughtyChip]);
+    var spacer = el('div', { class: 'spacer', 'aria-hidden': 'true' });
+    var bar = el('header', { class: 'bar', 'data-ui': 'bar' }, [menuBtn, titleEl, scoreEl, spacer]);
+    shadow.append(bar);
+    menuBtn.addEventListener('click', function () { menuOpen ? closeMenu() : openMenu(); });
+
+    var layer = el('div', { 'data-ui': 'layer' });
+    shadow.append(layer);
+
+    function show(card, clear) {
+      var scrim = el('div', { class: 'scrim' + (clear ? ' clear' : ''), 'data-ui': 'scrim' }, [card]);
+      layer.replaceChildren(scrim);
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      var heading = card.querySelector('h2');
+      if (heading) { heading.id = heading.id || 'xg26-h-' + Math.random().toString(36).slice(2, 7); card.setAttribute('aria-labelledby', heading.id); }
+      var first = card.querySelector('[data-autofocus]') || card.querySelector('button, input');
+      if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 0);
+    }
+    function hide() { layer.replaceChildren(); }
+
+    // ---- intro card ----
+    var choice = { difficulty: opts.difficulty || (opts.difficulties && opts.difficulties[0] && opts.difficulties[0].id) || null, options: {} };
+    (opts.options || []).forEach(function (o) { choice.options[o.id] = !!o.checked; });
+
+    function introCard() {
+      var card = el('section', { class: 'card', 'data-ui': 'intro' });
+      var kicker = context.nightmare ? (context.reason === 'practice' ? 'Practice nightmare' : 'That night…') : context.standalone ? 'XG26 · Practice' : 'XG26 · Storybook';
+      card.append(el('p', { class: 'kicker', text: kicker }), el('h2', { text: title }));
+      if (opts.pitch) card.append(el('p', { 'data-ui': 'pitch', text: opts.pitch }));
+      (opts.notes || []).forEach(function (n) { card.append(el('p', { class: 'small', text: n })); });
+      if (opts.difficulties && opts.difficulties.length) {
+        card.append(el('h3', { text: 'Difficulty' }));
+        var seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Difficulty' });
+        opts.difficulties.forEach(function (d) {
+          var input = el('input', { type: 'radio', name: 'xg26-difficulty', value: d.id, 'data-action': 'difficulty' });
+          input.checked = d.id === choice.difficulty;
+          input.addEventListener('change', function () { choice.difficulty = d.id; });
+          seg.append(el('label', {}, [input, document.createTextNode(d.label)]));
+        });
+        card.append(seg);
+      }
+      (opts.options || []).forEach(function (o) {
+        var box = el('input', { type: 'checkbox', id: 'xg26-opt-' + o.id, 'data-action': 'option-' + o.id });
+        box.checked = !!choice.options[o.id];
+        box.addEventListener('change', function () { choice.options[o.id] = box.checked; });
+        card.append(el('div', { class: 'row' }, [box, el('label', { for: 'xg26-opt-' + o.id, text: o.label })]));
+      });
+      var actions = el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn', 'data-action': 'start', 'data-autofocus': true, text: started ? 'Start again' : 'Start', on: { click: start } }),
+        opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, introCard); } } }) : null
+      ]);
+      card.append(actions, el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn quiet', 'data-action': 'exit', text: context.standalone ? 'Open the storybook' : 'Back to the storybook', on: { click: function () { XG26.returnToBook(); } } })
+      ]));
+      phase = 'intro';
+      show(card);
+    }
+
+    // ---- How to play ----
+    function howToCard(firstTime, back) {
+      var h = opts.howTo || {};
+      var card = el('section', { class: 'card', 'data-ui': 'how-to' });
+      card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: 'How to play' }));
+      if (typeof h.example === 'function') {
+        var canvas = el('canvas', { class: 'example', width: 560, height: 280, 'aria-hidden': 'true' });
+        card.append(canvas);
+        try { var c2 = canvas.getContext('2d'); h.example(c2, 560, 280); } catch (e) { console.error(e); }
+      }
+      if (h.steps && h.steps.length) card.append(el('ol', { class: 'steps' }, h.steps.map(function (s) { return el('li', { text: s }); })));
+      if (h.desktop || h.phone) {
+        var dl = el('dl', { class: 'keys' });
+        if (h.phone) dl.append(el('dt', { text: 'Phone' }), el('dd', { text: h.phone }));
+        if (h.desktop) dl.append(el('dt', { text: 'Desktop' }), el('dd', { text: h.desktop }));
+        card.append(dl);
+      }
+      var skip = null;
+      if (firstTime) {
+        skip = el('input', { type: 'checkbox', id: 'xg26-skip-tut', 'data-action': 'tutorial-off' });
+        card.append(el('div', { class: 'row' }, [skip, el('label', { for: 'xg26-skip-tut', text: "Don't show this again" })]));
+        card.append(el('p', { class: 'small', text: 'You can always open it again from Menu.' }));
+      }
+      card.append(el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn', 'data-action': 'tutorial-done', 'data-autofocus': true, text: firstTime ? 'Got it, start' : 'Back',
+          on: { click: function () {
+            if (firstTime) {
+              tutorials[gameId] = skip.checked ? 'off' : 'seen';
+              write('xg26.tutorials', tutorials);
+            }
+            back();
+          } } })
+      ]));
+      show(card);
+    }
+
+    // ---- start / pause ----
+    function start() {
+      if (opts.howTo && !tutorials[gameId]) { howToCard(true, begin); return; }
+      begin();
+    }
+    function begin() {
+      hide();
+      started = true;
+      phase = 'playing';
+      XG26.newRun();
+      if (typeof opts.onStart === 'function') opts.onStart({ difficulty: choice.difficulty, options: assign({}, choice.options) });
+    }
+
+    function settingRow(id, label, input) {
+      input.id = 'xg26-set-' + id;
+      return el('div', { class: 'row' }, [input, el('label', { for: input.id, text: label })]);
+    }
+    function checkbox(key, event, invert) {
+      var box = el('input', { type: 'checkbox', 'data-action': 'setting-' + key });
+      box.checked = invert ? !settings[key] : !!settings[key];
+      box.addEventListener('change', function () { saveSetting(key, invert ? !box.checked : box.checked, event); });
+      return box;
+    }
+
+    function menuCard() {
+      var card = el('section', { class: 'card', 'data-ui': 'menu' });
+      card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: phase === 'paused' ? 'Paused' : 'Menu' }));
+      var resume = el('button', { type: 'button', class: 'btn', 'data-action': 'resume', 'data-autofocus': true, text: phase === 'paused' ? 'Resume' : 'Close menu', on: { click: closeMenu } });
+      var how = opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, menuCard); } } }) : null;
+      card.append(el('div', { class: 'actions stack' }, [resume, how]));
+
+      card.append(el('h3', { text: 'Settings' }));
+      var music = el('input', { type: 'range', min: 0, max: 100, step: 5, 'data-action': 'setting-musicVolume', 'aria-label': 'Music volume' });
+      music.value = String(Math.round((settings.musicVolume == null ? 0.3 : settings.musicVolume) * 100));
+      music.addEventListener('change', function () { saveSetting('musicVolume', Number(music.value) / 100, 'music'); });
+      card.append(
+        settingRow('sound', 'Sound on', checkbox('muted', 'mute', true)),
+        el('div', { class: 'row' }, [el('label', { for: 'xg26-set-music', text: 'Music volume' }), (music.id = 'xg26-set-music', music)]),
+        settingRow('motion', 'Reduce motion and flashing', checkbox('reduceMotion', 'motion')),
+        settingRow('tilt', 'Use phone tilt where this game supports it', checkbox('tilt', 'tilt'))
+      );
+      // Settings also change the frame's own motion.
+      card.addEventListener('change', function () { if (settings.reduceMotion) host.dataset.motion = 'reduce'; else delete host.dataset.motion; });
+
+      card.append(el('h3', { text: 'Leave' }));
+      var exit = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'exit', text: 'Exit to the storybook', on: { click: exitAsk } });
+      card.append(el('div', { class: 'actions' }, [exit]));
+      show(card);
+    }
+
+    // Honest exit: say plainly what leaving costs before it happens.
+    function exitAsk() {
+      var midRun = phase === 'paused' && !ended;
+      if (!midRun) { XG26.returnToBook(); return; }
+      var card = el('section', { class: 'card', 'data-ui': 'exit-confirm' });
+      card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: 'Leave this run?' }));
+      var cost = context.nightmare
+        ? 'This run will not count, and the nightmare will still be waiting when you come back.'
+        : context.quitPenalty
+          ? 'Leaving before the end counts as quitting. Quitting sends you to Santa After Hours.'
+          : 'This run will not count. Your best score so far is kept.';
+      card.append(el('p', { class: context.quitPenalty || context.nightmare ? 'note' : '', 'data-ui': 'exit-cost', text: cost }));
+      card.append(el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn', 'data-action': 'stay', 'data-autofocus': true, text: 'Stay and keep playing', on: { click: menuCard } }),
+        el('button', { type: 'button', class: 'btn secondary', 'data-action': 'leave', text: 'Leave anyway', on: { click: function () { XG26.returnToBook(); } } })
+      ]));
+      show(card);
+    }
+
+    function openMenu() {
+      if (menuOpen) return;
+      menuOpen = true;
+      lastFocus = document.activeElement;
+      menuBtn.setAttribute('aria-expanded', 'true');
+      if (phase === 'playing') {
+        phase = 'paused';
+        if (typeof opts.onPause === 'function') opts.onPause();
+        fire('pause');
+      }
+      menuCard();
+    }
+    function closeMenu() {
+      if (!menuOpen) return;
+      menuOpen = false;
+      menuBtn.setAttribute('aria-expanded', 'false');
+      if (phase === 'paused') {
+        hide();
+        phase = 'playing';
+        if (typeof opts.onResume === 'function') opts.onResume();
+        fire('resume');
+      } else if (phase === 'intro') introCard();
+      else if (phase === 'ended' && lastResults) results(lastResults[0], lastResults[1]);
+      else hide();
+      if (lastFocus && lastFocus.focus) try { lastFocus.focus({ preventScroll: true }); } catch (_) {}
+    }
+
+    // ---- results ----
+    var lastResults = null;
+    function results(record, result) {
+      lastResults = [record, result];
+      phase = 'ended';
+      menuOpen = false;
+      var card = el('section', { class: 'card', 'data-ui': 'results' });
+      card.append(el('p', { class: 'kicker', text: 'Results · ' + title }), el('h2', { text: result.title || 'Run complete' }));
+      if (result.summary) card.append(el('p', { 'data-ui': 'summary', text: result.summary }));
+      card.append(el('div', { class: 'stats' }, [
+        el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: 'Nice' }), el('b', { text: String(record.nice) })]),
+        el('div', { class: 'stat naughty', 'data-ui': 'result-naughty' }, [el('span', { text: 'Naughty' }), el('b', { text: String(record.naughty) })])
+      ]));
+      if (record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
+      if (Array.isArray(result.lines) && result.lines.length) {
+        card.append(el('table', { class: 'lines', 'data-ui': 'breakdown' }, [el('tbody', {}, result.lines.map(function (line) {
+          return el('tr', {}, [el('td', { text: String(line[0]) }), el('td', { text: String(line[1]) })]);
+        }))]));
+      }
+      var cont = el('button', { type: 'button', class: 'btn', 'data-action': 'continue', 'data-autofocus': true,
+        text: context.standalone ? 'Open the storybook' : 'Continue the story', on: { click: function () { XG26.returnToBook(); } } });
+      var again = opts.replay === false ? null : el('button', { type: 'button', class: 'btn secondary', 'data-action': 'play-again', text: 'Play again',
+        on: { click: function () {
+          XG26.newRun();
+          if (typeof opts.onRestart === 'function') {
+            opts.onRestart();
+            if (opts.intro === false) { hide(); phase = 'playing'; } else introCard();
+          }
+          else location.reload();
+        } } });
+      card.append(el('div', { class: 'actions' }, [cont, again]));
+      show(card);
+    }
+
+    // ---- score chip ----
+    function score(v) {
+      if (!v) return;
+      if (!scoreShown) { scoreShown = true; scoreEl.hidden = false; spacer.hidden = true; }
+      if (v.nice != null) niceChip.textContent = String(Math.round(v.nice));
+      if (v.naughty != null) naughtyChip.textContent = String(Math.round(v.naughty));
+      niceChip.setAttribute('aria-label', niceChip.textContent + ' nice');
+      naughtyChip.setAttribute('aria-label', naughtyChip.textContent + ' naughty');
+    }
+
+    // ---- keys and focus ----
+    shadow.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && menuOpen) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+      if (e.key === 'Tab') {
+        var card = layer.querySelector('.card');
+        if (!card) return;
+        var items = Array.prototype.filter.call(card.querySelectorAll('button, input'), function (n) { return !n.disabled && n.offsetParent !== null; });
+        if (!items.length) return;
+        var first = items[0], last = items[items.length - 1];
+        var active = shadow.activeElement;
+        if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !menuOpen && (phase === 'playing' || phase === 'ended' || opts.intro === false)) { e.preventDefault(); openMenu(); }
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && phase === 'playing') openMenu(); });
+
+    function mount() {
+      document.head.append(lightCss);
+      root.dataset.xg26Framed = '';
+      root.style.setProperty('--xg-frame-h', 'calc(46px + env(safe-area-inset-top))');
+      document.body.append(host);
+      if (opts.intro === false) { phase = 'playing'; started = true; }
+      else introCard();
+    }
+    if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+
+    var api = {
+      openMenu: openMenu,
+      closeMenu: closeMenu,
+      showIntro: function () { menuOpen = false; introCard(); },
+      showHowTo: function () { howToCard(false, phase === 'intro' ? introCard : hide); },
+      set: function (patch) { assign(opts, patch); if (phase === 'intro' && !menuOpen && host.isConnected) introCard(); },
+      get phase() { return phase; }
+    };
+    return { api: api, openMenu: openMenu, closeMenu: closeMenu, results: results, score: score };
+  }
 })();

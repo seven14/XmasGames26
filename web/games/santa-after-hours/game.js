@@ -67,7 +67,11 @@ const puppet = new SantaPuppet(pen);
 const settings = (() => { try { return JSON.parse(localStorage.getItem('xg26.settings')) || {}; } catch (_) { return {}; } })();
 const audio = new XAudio({ decay: look.decay, muted: true, musicVolume: 0.3 });
 const input = new XInput({ target: canvas });
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+// The shared Settings can also ask for reduced motion (bridge sets html[data-reduce-motion]).
+const reducedMotion = { get matches() { return motionQuery.matches || 'reduceMotion' in document.documentElement.dataset; } };
+// With the bridge, the shared frame draws the intro, menu and results cards.
+const framed = typeof XG?.frame === 'function';
 const coarse = matchMedia('(any-pointer: coarse)');
 
 let width = 0, height = 0;
@@ -394,8 +398,20 @@ function finish(reachedBed) {
   if (finished) return;
   finished = true;
   const result = score(reachedBed);
-  XG?.end(result);
   setRunning(false);
+  if (framed) {
+    XG.end({
+      ...result,
+      title: reachedBed ? 'Morning' : 'You woke up screaming',
+      summary: reachedBed
+        ? (S.catches ? `The sun came up. Santa kept ${stake - result.nice} of your points as a souvenir.` : 'The sun came up and Santa never laid a mitten on you. You keep everything.')
+        : 'Santa took the lot. It was only a dream. Probably.',
+      lines: [['Points kept', `${result.nice} of ${stake}`], ['Caught', `${S.catches} times`], ['Nightmare', `#${level}`]]
+    });
+    if (reachedBed && effectsOn) audio.cue('success');
+    return;
+  }
+  XG?.end(result);
   audio.music.stop();
   if (reachedBed && effectsOn) audio.cue('success');
   $('#title').textContent = reachedBed ? 'Morning' : 'You woke up screaming';
@@ -423,8 +439,9 @@ function setRunning(value) {
   S.sprintToggle = false;
   $('#crouch').setAttribute('aria-pressed', 'false');
   $('#sprint').setAttribute('aria-pressed', 'false');
-  $('#overlay').hidden = value;
+  if (!framed) $('#overlay').hidden = value;
   $('#controls').hidden = !value;
+  $('#pause').hidden = framed;
   $('#sprint').hidden = !coarse.matches;
   $('#crouch').hidden = !coarse.matches;
   if (!value) audio.music.stop();
@@ -472,9 +489,10 @@ for (const [id, key] of [['#crouch', 'crouchToggle'], ['#sprint', 'sprintToggle'
 }
 input.on('pause', () => {});
 window.addEventListener('keydown', e => {
+  if (framed) { if (e.code === 'KeyP' && running) XG.pause(); return; }
   if (e.code === 'KeyP' || e.code === 'Escape') { if (running) setRunning(false); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && running) setRunning(false); });
+document.addEventListener('visibilitychange', () => { if (!framed && document.hidden && running) setRunning(false); });
 
 function resize() {
   const r = canvas.getBoundingClientRect();
@@ -505,6 +523,55 @@ const origUnlock = audio.unlock.bind(audio);
 audio.unlock = () => {
   const ok = origUnlock();
   if (ok && audio.fx && !effectsOn) audio.fx.gain.value = 0;
+  if (ok && framed) audio.setMusicVolume(XG.context.settings.muted ? 0 : XG.context.settings.musicVolume ?? 0.3);
   return ok;
 };
+// ---------- shared frame ----------
+if (framed) {
+  $('#overlay').hidden = true;
+  const st = ctxInfo.settings || {};
+  effectsOn = !st.muted;
+  const musicLevel = () => (XG.context.settings.muted ? 0 : XG.context.settings.musicVolume ?? 0.3);
+  const applySound = () => {
+    const s = XG.context.settings;
+    effectsOn = !s.muted;
+    audio.setMuted(!!s.muted);
+    audio.setMusicVolume(musicLevel());
+    audio.fx && audio.fx.gain.setTargetAtTime(effectsOn ? 0.45 : 0, audio.now, 0.02);
+  };
+  XG.on('settings', applySound);
+  const cutWords = GOAL.cut >= 0.5 ? 'half' : GOAL.cut > 0.3 ? 'a third' : 'a quarter';
+  XG.frame({
+    title: 'Santa After Hours',
+    offset: false,                  // #stage sits below the bar via --xg-frame-h
+    pitch: level > 1 ? `Nightmare #${level}. It gets worse every time.` : 'You fell asleep with your points under the pillow. Santa wants a toll.',
+    notes: [$('#toll-line').textContent, 'Contains sudden close-ups and sound. Sound and motion are in Menu, Settings.'],
+    options: [{ id: 'random', label: 'Random scares', checked: false }],
+    replay: !ctxInfo.nightmare || ctxInfo.reason === 'practice',
+    howTo: {
+      steps: [
+        `Survive until dawn: ${GOAL.dawn} seconds.`,
+        'If Santa sees you for too long he gives chase and you back away.',
+        'Step sideways and crouch behind presents to break his line of sight.',
+        "Don't hide in one spot too long. He comes to check.",
+        `Every catch, Santa takes ${cutWords} of your points.`
+      ],
+      phone: 'Drag to move, or tilt if allowed. Sprint and Crouch buttons on the right.',
+      desktop: 'Mouse to steer, Shift to sprint, C to crouch, Esc for Menu.'
+    },
+    onStart: ({ options }) => {
+      audio.unlock();               // inside the gesture, for iOS
+      input.requestSensors();       // inside the gesture, for iOS
+      applySound();
+      $('#random').checked = !!options.random;
+      if (finished) reset();
+      finished = false;
+      started = true;
+      setRunning(true);
+    },
+    onPause: () => setRunning(false),
+    onResume: () => { audio.unlock(); setRunning(true); },
+    onRestart: () => { reset(); finished = false; }
+  });
+}
 window.__sah = { S, GOAL, HARDER, level, kept, finish, setFocus: v => { focus = v; } }; // QA hooks

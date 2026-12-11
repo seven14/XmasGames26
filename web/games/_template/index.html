@@ -11,39 +11,67 @@
 <script src="../../src/bridge.js" data-game="my-new-game"></script>
 </head>
 <body class="xg26">
-<section class="panel">
+<!-- The shared frame (top bar, Menu, intro, How to play, results) is drawn by
+     bridge.js. The game only draws its playfield and in-play HUD.
+     Hooks: data-ui="<role>" on surfaces, data-action="<verb>" on controls. -->
+<section class="panel" data-ui="playfield">
   <p class="phase">Template</p>
   <h1>My New Game</h1>
-  <p>Hello, <span id="who"></span>. Decay tier: <span id="tier"></span>.</p>
+  <p>Hello, <span id="who" data-ui="player"></span>. Decay tier: <span id="tier" data-ui="tier"></span>.</p>
   <div class="actions">
-    <button class="button" id="win" type="button">Finish nicely</button>
-    <button class="button secondary" id="lose" type="button">Finish naughtily</button>
-    <button class="button secondary" id="back" type="button" hidden>Back to the storybook</button>
+    <button class="button" id="win" type="button" data-action="finish-nice">Finish nicely</button>
+    <button class="button secondary" id="lose" type="button" data-action="finish-naughty">Finish naughtily</button>
   </div>
 </section>
 <script type="module">
-  // 3. Shared modules are plain ES modules. Use what you need:
+  // Shared modules are plain ES modules. Use what you need:
   import { XAudio } from '../../src/core/audio.js';
   import { XInput } from '../../src/core/input.js';
   // import { Pen } from '../../src/art/kit.js';
   // import { SantaPuppet } from '../../src/art/santa.js';
 
   const XG = window.XG26;                     // may be undefined if run raw
-  const ctx = XG?.context ?? { decay: 0, tier: 0, displayName: 'Unregistered Elf' };
-  const audio = new XAudio({ decay: ctx.decay, muted: ctx.muted });
+  const ctx = XG?.context ?? { decay: 0, tier: 0, displayName: 'Unregistered Elf', settings: {} };
+  const audio = new XAudio({ decay: ctx.decay, muted: ctx.muted, musicVolume: ctx.settings?.musicVolume ?? 0.3 });
   const input = new XInput();
   document.getElementById('who').textContent = ctx.displayName;   // text, never HTML
   document.getElementById('tier').textContent = ctx.tier;
+  let playing = false;
 
-  function finish(nice, naughty) {
-    audio.unlock();                           // inside the tap, for iOS
+  // 1. Wear the shared frame. Words come from the game; the cards come from the framework.
+  XG?.frame({
+    title: 'My New Game',
+    pitch: 'One line that sells the joke.',
+    difficulties: [{ id: 'easy', label: 'Easy' }, { id: 'normal', label: 'Normal' }],
+    difficulty: 'normal',
+    howTo: {
+      steps: ['Do the thing.', 'Avoid the other thing.'],
+      phone: 'Tap the buttons.',
+      desktop: 'Click the buttons.',
+      example(c, w, h) { c.fillStyle = '#173c31'; c.fillRect(w * .4, h * .3, w * .2, h * .4); }
+    },
+    onStart: ({ difficulty }) => { audio.unlock(); input.requestSensors(); playing = true; },   // inside the tap, for iOS
+    onPause: () => { playing = false; },
+    onResume: () => { playing = true; },
+    onRestart: () => { /* reset game state */ }
+  });
+  XG?.on('settings', s => { audio.setMuted(!!s.muted); audio.setMusicVolume(s.musicVolume ?? 0.3); });
+
+  // 2. Live score for the bar's chip.
+  let nice = 0, naughty = 0;
+
+  function finish(n, x) {
+    if (!playing) return;
+    playing = false;
+    nice = n; naughty = x;
+    XG?.emit('score', { nice, naughty });
     audio.cue(nice > naughty ? 'success' : 'buzzer');
-    XG?.end({ nice, naughty, details: { example: true } });   // 4. report once per run
-    document.getElementById('back').hidden = !XG;
+    // 3. Report once per run. The frame shows the results card.
+    XG?.end({ nice, naughty, title: 'Done', lines: [['Example', 'yes']],
+      details: { example: true, bestPossible: 1000 } });
   }
   document.getElementById('win').onclick = () => finish(800, 50);
   document.getElementById('lose').onclick = () => finish(100, 600);
-  document.getElementById('back').onclick = () => XG?.returnToBook();
 </script>
 </body>
 </html>
