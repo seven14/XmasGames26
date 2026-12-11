@@ -151,6 +151,7 @@ function renderStory() {
     const r = lastResultInfo.result;
     res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
       : lastResultInfo.practice ? 'That was practice. The book did not count it.'
+      : r?.skipped ? `${game(r.gameId)?.title || r.gameId}: skipped. Your phone sat this one out, and the book let it slide.`
       : [game(r.gameId)?.maxNice === 0 ? '' : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`,
         lastResultInfo.ending].filter(Boolean).join(' ');
     for (const id of lastResultInfo.verdict?.unlocked || []) {

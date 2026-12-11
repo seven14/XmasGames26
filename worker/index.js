@@ -194,6 +194,16 @@ export class Registry {
       const id = String(r?.runId || '').slice(0, 32);
       if (!/^[a-f0-9]{16}$/.test(id)) continue;
       const game = GAMES[r.gameId];
+      // A free skip (phone too old for the game) is logged for the admin view, not scored.
+      if (r.skip && game) {
+        if (!this.sql.exec("SELECT 1 FROM events WHERE kind = 'skip' AND detail LIKE ?", '%"run":"' + id + '"%').toArray().length) {
+          const s = r.skip;
+          this.log('skip', { run: id, device, name: p.name, game: r.gameId, reason: String(s.reason || '').slice(0, 80),
+            model: String(s.model || '').slice(0, 60), platform: String(s.platform || '').slice(0, 40), ua: String(s.ua || '').slice(0, 200) });
+        }
+        accepted.push(id);
+        continue;
+      }
       const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
       // A nightmare run's toll (points Santa took) comes off the running total.
       const toll = game?.nightmare ? Math.max(0, Math.min(game.maxNice, Math.round(Number(r.toll)) || 0)) : 0;
@@ -311,6 +321,7 @@ export class Registry {
         rooms: this.sql.exec('SELECT code, host, created, seen, players FROM rooms WHERE closed = 0 AND seen > ? ORDER BY seen DESC LIMIT 50', now - 3 * 3600_000).toArray(),
         runs: this.sql.exec('SELECT r.id, r.player, p.name, r.game, r.nice, r.naughty, r.received, r.status FROM runs r LEFT JOIN players p ON p.id = r.player ORDER BY r.received DESC LIMIT 60').toArray(),
         events: this.sql.exec('SELECT at, kind, detail FROM events ORDER BY id DESC LIMIT 60').toArray(),
+        skips: this.sql.exec("SELECT at, detail FROM events WHERE kind = 'skip' ORDER BY id DESC LIMIT 100").toArray(),
         games: Object.values(GAMES).map(g => ({ id: g.id, title: g.title, maxNice: g.maxNice, maxNaughty: g.maxNaughty }))
       });
     }

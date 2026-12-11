@@ -270,6 +270,36 @@
       });
       location.href = new URL(path, location.href).href;
     },
+    // Free skip for a phone that cannot run this game (no WebGPU, say).
+    // Completes the chapter with no points, never counts as quitting, and
+    // never wakes the nightmare. The skip is logged to the admin view with
+    // the browser and, where the browser reports one, the phone model.
+    skip: function (reason, device) {
+      if (ended) return null;
+      ended = true;
+      var record = {
+        runId: runId(), gameId: gameId, chapterId: context.chapterId,
+        launchId: fresh ? launch.id || null : null,
+        nice: 0, naughty: 0, skipped: true,
+        details: { skipped: true, reason: String(reason || 'unsupported').slice(0, 80) },
+        native: null, practice: false, at: Date.now()
+      };
+      write('xg26.lastResult', record);
+      var outbox = read('xg26.outbox');
+      if (!Array.isArray(outbox)) outbox = [];
+      outbox.push({ runId: record.runId, gameId: gameId, nice: 0, naughty: 0, toll: 0, at: record.at,
+        skip: { reason: record.details.reason, ua: String(navigator.userAgent || '').slice(0, 200), model: String((device && device.model) || '').slice(0, 60),
+          platform: String((device && device.platform) || '').slice(0, 40) } });
+      write('xg26.outbox', outbox.slice(-50));
+      fire('end', record);
+      return record;
+    },
+    // Ask the browser for the phone model (Chromium on Android reports it).
+    deviceInfo: function () {
+      var data = navigator.userAgentData;
+      if (!data || typeof data.getHighEntropyValues !== 'function') return Promise.resolve({});
+      return data.getHighEntropyValues(['model', 'platform']).then(function (v) { return { model: v.model || '', platform: v.platform || '' }; }, function () { return {}; });
+    },
     returnToBook: function () {
       var url = fresh && launch.returnUrl ? launch.returnUrl : new URL('../../', location.href).href;
       location.href = url;
@@ -664,6 +694,24 @@
       show(card);
     }
 
+    // ---- free skip for an unsupported phone ----
+    function skipCard(info) {
+      info = info || {};
+      phase = 'ended';
+      menuOpen = false;
+      var device = {};
+      XG26.deviceInfo().then(function (d) { device = d || {}; });
+      var card = el('section', { class: 'card', 'data-ui': 'skip-card' });
+      card.append(el('p', { class: 'kicker', text: 'Hardware check · ' + title }),
+        el('h2', { text: info.title || 'Your phone is on the naughty list' }),
+        el('p', { 'data-ui': 'skip-reason', text: info.text || ('This game needs ' + (info.need || 'a newer browser') + ', and this phone politely declined. It is not you. It is mostly your phone.') }),
+        el('p', { class: 'small', text: 'Take the free skip: the chapter counts as done, with no points, no penalty, and no visit from Santa. The family will hear about the phone, though.' }));
+      var go = el('button', { type: 'button', class: 'btn', 'data-action': 'free-skip', 'data-autofocus': true, text: 'Take the free skip',
+        on: { click: function () { XG26.skip(info.reason || 'unsupported', device); XG26.returnToBook(); } } });
+      card.append(el('div', { class: 'actions' }, [go]));
+      show(card);
+    }
+
     // ---- score chip ----
     function score(v) {
       if (!v) return;
@@ -708,6 +756,7 @@
       closeMenu: closeMenu,
       showIntro: function () { menuOpen = false; introCard(); },
       showHowTo: function () { howToCard(false, phase === 'intro' ? introCard : hide); },
+      unsupported: function (info) { skipCard(info); },
       set: function (patch) { assign(opts, patch); if (phase === 'intro' && !menuOpen && host.isConnected) introCard(); },
       get phase() { return phase; }
     };

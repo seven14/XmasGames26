@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121411">
+<title>Ornament Sorting Arena · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="ornament-pool"></script>
+<!--
+  Ornament Sorting Arena (WebGPU). Ported from the uploaded demo and its
+  integration prompt; arena, physics, floors, powers, runners and scoring
+  follow the demo. For XG26: the shared frame owns difficulty, pause and
+  results; phones without WebGPU get the free-skip card (logged to the admin
+  view); the demo's embedded Santa picture is replaced by the shared
+  procedural Santa (src/art/santa.js); each category carries a motif,
+  symbol and name as well as its colour. Wrong pipes cost 15 naughty.
+-->
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;color:#f9eed9;background:#121411}
+*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{width:100vw;height:100dvh;display:block;touch-action:none;background:#292321}
+.hud{position:absolute;inset:0;pointer-events:none;padding:clamp(12px,3vw,32px);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.hud h1{font:clamp(21px,3vw,35px)/1 Georgia,serif;margin:0 0 8px}.hud p{margin:0;font-size:.83rem}.hud section,.meter{padding:12px 15px;border-radius:10px;background:#181611dc;border:1px solid #ead6ad38}.meter{white-space:nowrap;font-variant-numeric:tabular-nums}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#15110b40;padding:16px}.overlay[hidden],.reticle[hidden]{display:none}.panel{width:min(100%,390px);border:1px solid #ffdf9e55;border-radius:18px;padding:26px;background:#221b16f2;box-shadow:0 20px 85px #0009}.panel h2{font:36px/1 Georgia,serif;margin:0 0 14px}.panel p{line-height:1.5;color:#dfd1bc;margin:0 0 18px}.panel p:empty{display:none}button{font:inherit;padding:9px 15px;border-radius:8px;border:1px solid #d7a45f;color:#21180d;background:#edcb8e;cursor:pointer}button:disabled{opacity:.6;cursor:default}button.secondary{margin-left:7px;background:transparent;color:#f9eed9}
+.touch-controls{position:absolute;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.touch-controls[hidden]{display:none}
+.touch-controls button,.joystick,.look-pad{pointer-events:auto;touch-action:none;-webkit-touch-callout:none}
+.joystick{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(17px,env(safe-area-inset-bottom));width:clamp(100px,29vw,136px);aspect-ratio:1;border:1px solid #ffe2a66b;border-radius:50%;background:#1b1715aa;display:grid;place-items:center}
+.joystick span{width:44%;aspect-ratio:1;border:1px solid #ffe7bc84;border-radius:50%;background:#c4a36ca6;transform:translate(var(--stick-x,0px),var(--stick-y,0px));pointer-events:none}
+.joystick small,.look-pad span{position:absolute;color:#fff1d7;font-size:.72rem;pointer-events:none}
+.joystick small{bottom:8px}.look-pad{position:absolute;inset:0 0 0 48%;display:flex;align-items:flex-end;justify-content:flex-end;padding:0 max(18px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) 0}
+.look-pad span{position:static;border:1px solid #eed4a83d;border-radius:8px;background:#181611d8;padding:7px 10px}
+.touch-menu{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 52px);right:max(14px,env(safe-area-inset-right));min-height:44px}
+.hud{padding-top:max(12px,env(safe-area-inset-top),3vw);padding-left:max(12px,env(safe-area-inset-left),3vw);padding-right:max(12px,env(safe-area-inset-right),3vw)}
+.overlay{overflow:auto;overscroll-behavior:contain}.panel{margin:auto}
+@media(max-width:520px){.hud section,.meter{padding:8px 10px}.hud p{font-size:.71rem}.panel{padding:22px}}
+.reticle{position:absolute;left:50%;top:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 0 2px #000;pointer-events:none}
+.readouts{display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap}.readouts .meter{font-size:.8rem;padding:8px 10px}.hud section{flex-shrink:0}
+#pipe-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.pipe-label{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--pipe);background:#161515ea;color:#fff;padding:3px 6px;border-radius:5px;font-size:clamp(10px,2.4vw,14px);white-space:nowrap}.notice{position:absolute;top:24%;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;padding:6px 11px;border-radius:7px;background:#17120de8}.notice:empty{display:none}
+@media(max-width:750px){.hud{display:grid;justify-content:start;gap:5px}.hud h1{font-size:21px}.hud section{width:max-content}.readouts{justify-content:flex-start}.readouts .meter{padding:4px 6px;font-size:.71rem}.touch-menu{top:auto;bottom:calc(max(20px,env(safe-area-inset-bottom)) + 38px)}.notice{top:29%}}
+.look-setting{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:0 0 18px;color:#dfd1bc;font-size:.9rem}
+.look-setting input{grid-column:1/-1;width:100%;margin:0;min-height:28px;accent-color:#edcb8e;touch-action:pan-y}
+.look-setting output{font-variant-numeric:tabular-nums}
+.quick-turn{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:calc(max(17px,env(safe-area-inset-bottom)) + clamp(100px,29vw,136px) + 12px);min-height:44px;background:#231e17ed;color:#ffedcf}
+.floor-banner{position:absolute;z-index:1;top:34%;left:50%;transform:translate(-50%,-50%);display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 12px;width:max-content;max-width:calc(100% - 26px);padding:10px 20px;text-align:left;pointer-events:none;color:var(--floor-color,#fbe1ad);background:#151819ee;border:1px solid currentColor;border-radius:12px;box-shadow:0 7px 35px #000b;animation:floor-in .24s ease-out}
+.floor-banner[hidden]{display:none}.floor-symbol{grid-row:span 2;font-size:clamp(28px,7vw,48px);line-height:1}.floor-word{font:bold clamp(26px,7vw,46px)/1 Georgia,serif;letter-spacing:.10em;text-transform:uppercase;text-shadow:0 0 16px currentColor}.floor-detail{color:#f8f3eb;font-size:.85rem}
+.floor-banner[data-floor="1"]{--floor-color:#7ee6ff}.floor-banner[data-floor="2"]{--floor-color:#eab77e}.floor-banner[data-floor="3"]{--floor-color:#d6e4ff}
+@keyframes floor-in{from{opacity:0;transform:translate(-50%,-40%)}to{opacity:1;transform:translate(-50%,-50%)}}
+@media(prefers-reduced-motion:reduce){.floor-banner{animation:none}}
+.difficulty{display:grid;gap:5px;margin-bottom:15px;color:#dfd1bc;font-size:.9rem}.difficulty select{width:100%;font:inherit;color:#fff2dc;background:#2d241b;border:1px solid #d7a45f;border-radius:6px;padding:9px}.difficulty small{color:#c6b9a2}
+.sleigh{position:absolute;width:clamp(72px,19vw,210px);transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 2px 4px #0008)}.sleigh[hidden]{display:none}
+
+/* XG26 frame: the shared bar sits on top; keep the HUD clear of it. */
+.hud{padding-top:calc(var(--xg-frame-h,0px) + 8px)!important}
+.hud h1{display:none}
+#fps{display:none}
+.difficulty{display:none}
+#reset{display:none}
+.overlay{padding-top:calc(var(--xg-frame-h,0px) + 12px)}
+.pipe-label b{display:inline-block;min-width:1.1em;margin-right:4px;padding:0 3px;border-radius:3px;background:#fff;color:#111;font-weight:900}
+#held{white-space:nowrap}
+</style>
+</head>
+<body class="xg26-game">
+
+<canvas id="pit" tabindex="0" aria-label="First-person ornament ball pit"></canvas>
+<div class="hud" data-game="ornament-sorting-arena"><section><h1>Ornament Sorting Arena</h1><p id="score" data-ui="score"></p></section><div class="readouts"><span class="meter" id="timer" data-ui="timer">3:00</span><span class="meter" id="daylight"></span><span class="meter" id="floor" data-ui="floor-status"></span><span class="meter" id="power" data-ui="power-status"></span><span class="meter" id="held" data-ui="held-ornament">Empty hands</span><span class="meter" id="fps">WebGPU</span></div></div>
+<svg id="sleigh" class="sleigh" viewBox="0 0 180 55" aria-hidden="true" hidden style="display:none">
+<defs><g id="reindeer"><path d="M3 25q10-9 23-3l8-9 10 1 2 4-8 2-6 12H12z" fill="#643823"/><path d="m13 29-8 12m13-12 5 10m4-10 9 7m-1-19V8m3 6 5-7m-8 5-4-5" fill="none" stroke="#643823" stroke-width="2.6" stroke-linecap="round"/><circle cx="44" cy="16" r="2.6" fill="#f1434f"/></g></defs>
+<path d="M47 28Q90 15 157 21" fill="none" stroke="#ffd788" stroke-width="1.2"/>
+<use href="#reindeer" x="57" y="4"/><use href="#reindeer" x="96" y="0"/><use href="#reindeer" x="132" y="-4"/>
+<path d="M6 39h32q14-1 16-9M10 37l3-8m22 8 3-8" fill="none" stroke="#fee196" stroke-width="3" stroke-linecap="round"/>
+<path d="M2 22q10 6 17 3h31l-9 10H12Q5 34 2 22z" fill="#b72537" stroke="#8a1a2b" stroke-width="1.2"/>
+<path d="M9 22q0-11 10-8l5 12H11z" fill="#3d713c"/><path d="M25 25q0-12 9-12l7 13z" fill="#c62c3c"/>
+<circle cx="35" cy="11" r="4" fill="#f2cfad"/><path d="M32 12q3 4 7-1l-1 6-5 1z" fill="#fff5e8"/><path d="M29 10q0-8 10-7l3 7z" fill="#bd283d"/><path d="M30 9h11" stroke="#fff5e8" stroke-width="2"/><circle cx="41" cy="4" r="2" fill="#fff5e8"/>
+</svg>
+<div id="pipe-labels" aria-hidden="true"></div>
+<div class="notice" id="notice" role="status" data-ui="notice"></div>
+<div id="floor-banner" class="floor-banner" role="status" aria-atomic="true" hidden>
+  <span class="floor-symbol" id="floor-symbol" aria-hidden="true"></span>
+  <strong class="floor-word" id="floor-word"></strong><span class="floor-detail" id="floor-detail"></span>
+</div>
+<div class="reticle" id="reticle" data-ui="reticle" hidden></div>
+<div class="touch-controls" id="touch-controls" hidden>
+  <div class="look-pad" id="look-pad" aria-label="Drag to look"><span>Touch to grab · Lift to throw</span></div>
+  <div class="joystick" id="joystick" aria-label="Movement joystick"><span></span><small>Move</small></div>
+  <button type="button" class="quick-turn" id="quick-turn" aria-label="Turn 180 degrees">↶ 180°</button>
+  <button type="button" class="touch-menu" id="touch-menu">Menu</button>
+</div>
+<div class="overlay" id="overlay">
+<section class="panel">
+<h2 id="overlay-title">Sort the ornaments</h2>
+<p id="objective">Throw each ornament into its matching center pipe. Earn 25 points per ornament and a bonus for clearing the arena before time runs out.</p>
+<p id="control-help">WASD to move. Mouse to aim. Hold left click to grab and release to throw. Shift to run. Q to turn around. Esc to pause.</p>
+<p id="status" role="status">Starting WebGPU…</p>
+<div class="difficulty">
+<label for="difficulty">Difficulty</label>
+<select id="difficulty">
+<option>Tree’s Company</option><option>Double the Baubles</option><option>Catch Me If Yule Can</option><option>Have Yourself a Merry Little Meltdown</option>
+</select>
+<small id="difficulty-details"></small>
+</div>
+<div class="look-setting">
+<label for="horizontal-look">Horizontal look speed</label><output id="horizontal-look-value" for="horizontal-look">1.00×</output>
+<input id="horizontal-look" type="range" min="0.25" max="3" step="0.05" value="1">
+</div>
+<button id="enter" data-ui="start" disabled>Start round</button><button id="reset" class="secondary" disabled>Restart round</button>
+</section>
+</div>
+<script id="shader" type="text/plain">
+struct Camera {
+  eye: vec4f,
+  right: vec4f,
+  up: vec4f,
+  forward: vec4f,
+  sun: vec4f,
+  moon: vec4f,
+}
+@group(0) @binding(0) var<uniform> camera: Camera;
+
+struct Vertex {
+  @location(0) p: vec3f,
+  @location(1) n: vec3f,
+  @location(2) surface: f32,
+  @location(3) center: vec4f,
+  @location(4) q: vec4f,
+  @location(5) paint: vec4f,
+}
+struct Raster {
+  @builtin(position) position: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) surface: f32,
+  @location(3) @interpolate(flat) paint: vec4f,
+  @location(4) local: vec2f,
+  @location(5) @interpolate(flat) height: f32,
+  @location(6) body: vec3f,
+}
+fn turn(q: vec4f, v: vec3f) -> vec3f {
+  return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+@vertex fn vertexMain(input: Vertex) -> Raster {
+  var world = input.center.xyz + turn(input.q, input.p * input.center.w);
+  if (input.surface == 4.) {
+    world = vec3f(input.center.x, .008, input.center.z) + input.p * input.center.w * 1.6;
+  }
+  let delta = world - camera.eye.xyz;
+  let viewZ = dot(delta, camera.forward.xyz);
+  let clip = vec4f(dot(delta, camera.right.xyz) * camera.right.w,
+    dot(delta, camera.up.xyz) * camera.up.w, viewZ * 1.0008 - .045, viewZ);
+  return Raster(clip, world, turn(input.q, input.n), input.surface, input.paint, input.p.xz,
+    input.center.y / max(.001, input.center.w), input.p);
+}
+
+fn studio(r: vec3f) -> vec3f {
+  let key = normalize(vec3f(-.52, .77, -.42));
+  let right = normalize(cross(vec3f(0., 1., 0.), key));
+  let up = cross(key, right);
+  let front = dot(r, key);
+  let uv = vec2f(dot(r, right), dot(r, up)) / max(.001, front);
+  let box = (1. - smoothstep(.22, .32, abs(uv.x))) * (1. - smoothstep(.37, .49, abs(uv.y))) * smoothstep(.1, .3, front);
+  let rim = pow(max(0., dot(r, normalize(vec3f(.75, .55, .34)))), 24.);
+  let ceiling = pow(max(0., r.y), 4.);
+  return vec3f(.065, .079, .088) + box * vec3f(5.4, 4.7, 3.6) +
+    rim * vec3f(2.1, 2.65, 3.2) + ceiling * vec3f(.65, .59, .45);
+}
+fn displayColor(x: vec3f) -> vec3f {
+  let mapped = x * (2.51 * x + vec3f(.03)) / (x * (2.43 * x + vec3f(.59)) + vec3f(.14));
+  return pow(clamp(mapped, vec3f(0.), vec3f(1.)), vec3f(1. / 2.2));
+}
+@fragment fn fragmentMain(input: Raster) -> @location(0) vec4f {
+  if (input.surface == 4.) {
+    let shadow = 1. - smoothstep(.08, .99, length(input.local));
+    return vec4f(.045, .023, .028, shadow * .59 * exp(-max(0., input.height - 1.) * .9));
+  }
+  let n = normalize(input.normal);
+  let v = normalize(camera.eye.xyz - input.world);
+  let r = reflect(-v, n);
+  let key = normalize(vec3f(-.52, .77, -.42));
+  let diffuse = max(0., dot(n, key));
+  let grazing = pow(1. - clamp(dot(n, v), 0., 1.), 5.);
+  // paint.w = finish + 10 * category. The category motif (XG26 colour-blind
+  // marker) rides on the ornament body so it turns with the ornament.
+  let category = floor(input.paint.w / 10.);
+  let finish = input.paint.w - category * 10.;
+  var color = input.paint.rgb * (.17 + .71 * diffuse + .17 * max(0., n.y));
+  if (input.surface == 0.) {
+    let height = clamp(input.world.y, .0, 1.8);
+    color *= .67 + .23 * height;
+    let b = input.body;
+    let theta = atan2(b.z, b.x);
+    var mark = 0.;
+    switch u32(category) {
+      case 0u: { mark = step(fract((b.x + b.y) * 2.2), .32); }
+      case 1u: { mark = step(fract(b.y * 2.6 + abs(sin(theta * 3.)) * .55), .3); }
+      case 2u: { let cell = vec2f(theta * 1.75, b.y * 2.4); mark = 1. - step(.27, length(fract(cell) - vec2f(.5))); }
+      case 3u: { mark = step(fract(b.y * 2.4 + .22 * sin(theta * 5.)), .3); }
+      case 4u: { mark = (floor(theta * 1.9) + floor(b.y * 2.6)) % 2.; mark = abs(mark); }
+      default: { mark = step(fract(theta * 1.273 + .25), .16) * step(-.85, b.y); }
+    }
+    let ink = select(vec3f(.92, .9, .86), vec3f(.04, .035, .03), category >= 4.);
+    color = mix(color, ink * (.25 + .7 * diffuse + .2 * max(0., n.y)), mark * .72);
+    if (finish < .5) {
+      color += studio(r) * (.12 + .31 * grazing);
+    } else if (finish < 1.5) {
+      let sheen = pow(max(0., dot(r, key)), 5.);
+      color += vec3f(1., .88, .73) * (.115 * sheen + .02 * grazing);
+    } else {
+      color = input.paint.rgb * (.25 + .52 * diffuse + .12 * max(0., n.y)) * (.7 + .2 * height);
+    }
+  } else if (input.surface == 1.) {
+    color = vec3f(.71, .39, .12) * (vec3f(.16 + .18 * diffuse) + studio(r) * (.52 + .35 * grazing));
+  } else if (input.surface == 2.) {
+    let cell = input.world.xz * .72;
+    let grid = abs(fract(cell + vec2f(.5)) - vec2f(.5));
+    let seam = 1. - smoothstep(.006, .016, min(grid.x, grid.y));
+    color *= 1. - .28 * seam;
+    let grain = fract(sin(dot(floor(input.world.xz * 34.), vec2f(37.23, 19.19))) * 4317.37);
+    let frost = sin(input.world.x * 1.8 + input.world.z * .8) * sin(input.world.z * 1.6);
+    let material = u32(camera.eye.w);
+    switch material {
+      case 1u: {
+        let cracks = 1. - smoothstep(.015, .06, abs(sin(input.world.x * 2.3 + input.world.z * 1.7 + .65 * sin(input.world.z * 2.3))));
+        color = vec3f(.15, .35, .48) * (.67 + .2 * frost + .18 * grain) + vec3f(.26, .46, .52) * (.38 * cracks + .48 * pow(max(0., dot(r, key)), 8.));
+      }
+      case 2u: {
+        color = vec3f(.15, .057, .023) * (.70 + .24 * frost + .34 * grain) + vec3f(.08, .048, .026) * pow(max(0., dot(r, key)), 5.);
+      }
+      case 3u: {
+        color = vec3f(.57, .69, .83) * (.67 + .10 * frost + .23 * grain);
+      }
+      default: {}
+    }
+  } else if (input.surface >= 5.) {
+    let stripes = .75 + .25 * smoothstep(.1, .4, fract(3. * input.world.y));
+    color = input.paint.rgb * (.48 + diffuse * .48) * stripes + vec3f(.045);
+    if (input.surface == 6.) { color *= .25; }
+  } else {
+    let lane = (input.world.x + input.world.z) * .73;
+    let quilting = .84 + .16 * smoothstep(.02, .11, abs(fract(lane + .5) - .5));
+    color *= quilting * (.72 + .28 * smoothstep(.05, .82, input.world.y));
+  }
+  let distance = length(camera.eye.xyz - input.world);
+  let fog = 1. - exp(-.0017 * distance * distance);
+  let daylight = camera.sun.w;
+  let moonlight = camera.moon.w;
+  let skyLight = max(daylight, moonlight * .64);
+  let gray = dot(color, vec3f(.25, .60, .15));
+  let shaded = mix(vec3f(gray), color, .30 + .70 * skyLight);
+  let activeLight = select(camera.moon.xyz, camera.sun.xyz, daylight > .18);
+  let direct = max(0., dot(n, activeLight)) * skyLight;
+  let tint = mix(vec3f(.69, .79, 1.2), vec3f(1.05, 1., .91), daylight);
+  let haze = mix(vec3f(.013, .022, .049), vec3f(.14, .20, .28), daylight);
+  return vec4f(displayColor(mix(shaded * tint * (.15 + .69 * skyLight + .29 * direct), haze, fog)), 1.);
+}
+
+struct SkyRaster {
+  @builtin(position) position: vec4f,
+  @location(0) viewport: vec2f,
+}
+@vertex fn skyVertex(@builtin(vertex_index) index: u32) -> SkyRaster {
+  let points = array(vec2f(-1., -1.), vec2f(3., -1.), vec2f(-1., 3.));
+  return SkyRaster(vec4f(points[index], .99999, 1.), points[index]);
+}
+@fragment fn skyFragment(input: SkyRaster) -> @location(0) vec4f {
+  let ray = normalize(camera.forward.xyz + camera.right.xyz * input.viewport.x / camera.right.w +
+    camera.up.xyz * input.viewport.y / camera.up.w);
+  let height = clamp(ray.y, 0., 1.);
+  let daylight = camera.sun.w;
+  let horizon = mix(vec3f(.030, .043, .084), vec3f(.83, .70, .53), daylight);
+  let zenith = mix(vec3f(.010, .016, .040), vec3f(.19, .48, .78), daylight);
+  var sky = mix(horizon, zenith, pow(height, .48));
+  let sunAngle = dot(ray, camera.sun.xyz);
+  let sunVisible = smoothstep(-.02, .05, camera.sun.y);
+  sky += vec3f(.82, .40, .10) * pow(max(0., sunAngle), 22.) * .38 * daylight;
+  sky += vec3f(1., .88, .53) * smoothstep(.9972, .9982, sunAngle) * sunVisible;
+  let moonAngle = dot(ray, camera.moon.xyz);
+  let disk = smoothstep(.9980, .9988, moonAngle);
+  let crater = .86 + .14 * sin(ray.x * 310. + cos(ray.y * 460.) * 2.);
+  sky += vec3f(.62, .74, 1.) * camera.moon.w * (.19 * pow(max(0., moonAngle), 40.) + disk * crater);
+  let starGrid = vec2f(atan2(ray.z, ray.x) * 74., asin(clamp(ray.y, -1., 1.)) * 76.);
+  let starCell = floor(starGrid);
+  let seed = fract(sin(dot(starCell, vec2f(83.31, 17.19))) * 37264.6);
+  let starOffset = vec2f(.25 + seed * .5, .30 + fract(seed * 17.) * .4);
+  let star = (1. - smoothstep(.035, .16, distance(fract(starGrid), starOffset))) * step(.86, seed);
+  sky += vec3f(.70, .79, .94) * star * smoothstep(.02, .16, height) * pow(1. - daylight, 2.);
+  return vec4f(clamp(sky, vec3f(0.), vec3f(1.)), 1.);
+}
+
+struct SantaBillboard {
+  center: vec4f,
+  axis: vec4f,
+}
+@group(1) @binding(0) var<uniform> santa: SantaBillboard;
+@group(1) @binding(1) var santaAtlas: texture_2d<f32>;
+@group(1) @binding(2) var santaSampler: sampler;
+
+struct SantaRaster {
+  @builtin(position) position: vec4f,
+  @location(0) uv: vec2f,
+}
+@vertex fn santaVertex(@builtin(vertex_index) index: u32) -> SantaRaster {
+  let corners = array(vec2f(0., 1.), vec2f(1., 1.), vec2f(0., 0.), vec2f(1., 0.));
+  let uv = corners[index];
+  let q = uv - vec2f(.5);
+  let position = santa.center.xyz + vec3f(santa.axis.x * q.x, -q.y * 10., santa.axis.z * q.x);
+  let delta = position - camera.eye.xyz;
+  let depth = dot(delta, camera.forward.xyz);
+  let clip = vec4f(dot(delta, camera.right.xyz) * camera.right.w,
+    dot(delta, camera.up.xyz) * camera.up.w, depth * 1.0008 - .045, depth);
+  let frame = u32(santa.center.w);
+  let slot = vec2f(f32(frame % 2u), f32(frame / 2u));
+  return SantaRaster(clip, (uv + slot) * .5);
+}
+@fragment fn santaFragment(input: SantaRaster) -> @location(0) vec4f {
+  let cutout = textureSample(santaAtlas, santaSampler, input.uv);
+  let brightness = .54 + .46 * max(camera.sun.w, camera.moon.w * .65);
+  return vec4f(cutout.rgb * brightness, cutout.a);
+}
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

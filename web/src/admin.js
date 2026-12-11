@@ -66,6 +66,11 @@ async function refresh() {
     cell(tr, tag(r.status, r.status === 'ok'));
     cell(tr, r.status === 'ok' ? button('Void', () => call(`runs/${r.id}/void`, {})) : '');
   });
+  const skips = (data.skips || []).map(e => { try { return { at: e.at, ...JSON.parse(e.detail) }; } catch (_) { return { at: e.at }; } });
+  table($('#skips'), ['When', 'Player', 'Game', 'Phone', 'Browser'], skips, (tr, k) => {
+    cell(tr, when(k.at)); cell(tr, k.name || String(k.device || '').slice(0, 8)); cell(tr, k.game || '');
+    cell(tr, [k.model, k.platform].filter(Boolean).join(' · ') || 'not reported'); cell(tr, k.ua || '');
+  });
   table($('#events'), ['When', 'Kind', 'Detail'], data.events, (tr, e) => { cell(tr, when(e.at)); cell(tr, e.kind); cell(tr, e.detail); });
   await players();
 }

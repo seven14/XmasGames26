@@ -222,6 +222,8 @@ export const PENALTY = {
 export function nightmareFor(chapter, result, game, p = {}, naughtyBefore = 0) {
   if (!chapter || !result || result.gameId !== chapter.game) return null;
   if (result.gameId === PENALTY.game) return null;
+  // A free skip (phone too old for the game) never wakes the nightmare.
+  if (result.skipped || result.details?.skipped) return null;
   if (chapter.nightmare) return { game: chapter.nightmare, reason: 'pairing' };
   if (chapter.penalty === false) return null;
   if (PENALTY.oncePerGame && p.penalized?.[result.gameId]) return null;
