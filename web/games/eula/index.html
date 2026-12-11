@@ -115,7 +115,7 @@ progress { display: block; width: 100%; accent-color: #285844; margin: 8px 0 }
   background: repeating-linear-gradient(0deg,#7d8284,#adb0b0 3px,#929799 4px);
   clip-path: polygon(0 0,98% 4%,95% 20%,100% 33%,95% 53%,100% 73%,95% 83%,100% 100%,1% 98%,5% 80%,0 60%,5% 40%,0 20%);
 }
-[data-stage="5"] { font-family: "Comic Sans MS", "Bradley Hand", cursive }
+[data-stage="5"] { font-family: "Comic Sans MS", "Chalkboard SE", "Chalkboard", "Comic Neue", casual, system-ui, sans-serif }
 [data-stage="5"] .panel { background: #d9b98a; border: 0;
   clip-path: polygon(0 2%,12% 0,22% 2%,35% 0,52% 2%,66% 0,79% 2%,90% 0,100% 2%,100% 98%,83% 100%,72% 98%,61% 100%,42% 98%,25% 100%,16% 98%,0 100%) }
 [data-stage="5"] .row { width: fit-content; padding-inline: 6px; background: #a4a19a; transform: rotate(-2deg) }
@@ -186,6 +186,46 @@ dialog::backdrop { background: #1c1513c9 }
 </dialog>
 <script>
 'use strict';
+
+// Emergency Alias Allocation Act: the reserve of free usernames. Three are
+// drawn at random, favouring names this phone has not been offered yet,
+// and at least one is always from the hygiene reserve.
+const AliasAllocation = {
+  trouble: [
+    'GravyGoblinOnProbation', 'SleighParkingWarCriminal', 'UnlicensedHamOracle', 'TaxEvadingNutcracker',
+    'MistletoeCeaseAndDesist', 'GrandmasForbiddenPickle', 'TinselHoarderSupreme', 'FruitcakeWitnessProtection',
+    'ReindeerHRComplaint', 'EggnogUnderInvestigation', 'ChimneyStuckSince2019', 'RegiftedSockPuppet',
+    'WrappingPaperArsonist', 'ElfUnionShopSteward', 'StuffingSmugglerDeluxe', 'NaughtyListFrequentFlyer',
+    'CandyCaneCounterfeiter', 'SnowmanIdentityThief', 'CarolingNoiseViolation', 'OrnamentDropoutAcademy',
+    'GingerbreadPropertyDispute', 'SproutEaterUnderDuress', 'LightsTangledForever', 'YuleLogSuspect'
+  ],
+  hygiene: [
+    'DeodorantOptionalElf', 'ShowerAvoidanceSpecialist', 'SockSmellAmbassador', 'ToothbrushStillInPackage',
+    'FlossesOnceAYear', 'MouthwashMissingInAction', 'SoapDodgingSnowman', 'ArmpitOfTheNorthPole',
+    'DryShampooDependent', 'HoodieUnwashedSinceOctober', 'BodySprayCloudWarning', 'NailClipperFugitive',
+    'BathTimeConscientiousObjector', 'GymSockReindeerRepellent', 'BeardCrumbArchive', 'HandWashSkipperOfficial',
+    'LaundryPileExplorer', 'MorningBreathBaritone', 'ShampooTrialDropout', 'ToenailClippingCollector'
+  ],
+  seenKey: 'xg26.eula.aliasesSeen',
+  pick(chosen, count) {
+    const taken = String(chosen || '').toLowerCase();
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem(this.seenKey)) || []; } catch (_) {}
+    const shuffle = list => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+    const order = list => {
+      const open = list.filter(name => name.toLowerCase() !== taken);
+      return [...shuffle(open.filter(name => !seen.includes(name))), ...shuffle(open.filter(name => seen.includes(name)))];
+    };
+    const hygiene = order(this.hygiene);
+    const rest = order([...this.trouble, ...this.hygiene.filter(name => name !== hygiene[0])]);
+    const picks = shuffle([hygiene[0], ...rest.slice(0, count - 1)]);
+    try {
+      const all = this.trouble.length + this.hygiene.length;
+      localStorage.setItem(this.seenKey, JSON.stringify([...seen.filter(n => !picks.includes(n)), ...picks].slice(-(all - 2 * count))));
+    } catch (_) {}
+    return picks;
+  }
+};
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const element = (tag, className, text) => {
@@ -597,10 +637,7 @@ class CertificateSignature {
         firstChoice = chosen;
         protest.hidden = false;
         ruling.textContent = '“' + chosen + '” is unavailable. The following usernames are free under the Emergency Alias Allocation Act.';
-        const alternatives = [
-          'GravyGoblinOnProbation', 'SleighParkingWarCriminal', 'UnlicensedHamOracle',
-          'TaxEvadingNutcracker', 'MistletoeCeaseAndDesist', 'GrandmasForbiddenPickle'
-        ].filter(name => name.toLowerCase() !== chosen.toLowerCase()).slice(0, 3);
+        const alternatives = AliasAllocation.pick(chosen, 3);
         for (const name of alternatives) {
           options.append(HostileUIComponents.button(name, () => selectName(name), 'secondary'));
         }

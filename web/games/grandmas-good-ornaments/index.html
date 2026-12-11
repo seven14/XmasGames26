@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#183c34">
+<title>Grandma's Good Ornaments · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="grandmas-good-ornaments"></script>
+<!--
+  Grandma's Good Ornaments. Ported from the uploaded demo and its prompt;
+  presets, scoring, squeak masking and hints follow the prompt. For XG26:
+  the shared frame owns start, difficulty, sound, pause and results; the
+  timer pauses with the Menu; Grandma is the shared family character
+  (src/art/people.js); baubles carry stripes, dots or bands and pickles a
+  dimpled silhouette, so nothing depends on colour.
+-->
+<style>
+  body { margin: 0; background: var(--xg-scene, #183c34); color: #fff1d5; font: 15px/1.4 var(--xg-font-body, system-ui) }
+  main { max-width: 530px; margin: auto; padding: 6px 14px 20px }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #b9945a; border-radius: 12px; margin-bottom: 8px; background: #0f2a24 }
+  .stat { text-align: center; padding: 4px }
+  .stat + .stat { border-left: 1px solid #516052 }
+  .stat small { display: block; color: #e7c48c; text-transform: uppercase; letter-spacing: .12em; font: 700 10px/1.3 var(--xg-font-mono) }
+  .stat b { font: 800 20px/1.2 var(--xg-font-mono); font-variant-numeric: tabular-nums }
+  .stat.low { outline: 2px dashed #ffd76a; outline-offset: -3px }
+  .board { position: relative; border: 2px solid #b9945a; border-radius: 17px; overflow: hidden; background: #182b25 }
+  canvas { width: 100%; height: min(52svh, 465px); min-height: 285px; display: block; touch-action: none }
+  .basket-label { position: absolute; right: 6%; top: 2.5%; pointer-events: none; color: #ffe2ab; font: 900 10px/1 var(--xg-font-mono); letter-spacing: .13em; background: #2b211acc; padding: 3px 6px; border-radius: 4px }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 }
+  .actions button { min-height: var(--xg-tap, 48px); font: 800 15px/1.2 var(--xg-font-mono); color: #fff1d5; background: #1f4a3e; border: 2px solid #b9945a; border-radius: 10px; cursor: pointer }
+  .actions button:disabled { opacity: .45; cursor: default }
+  .actions button:focus-visible { outline: 3px solid var(--xg-focus); outline-offset: 2px }
+  .message { background: #282c24; border-radius: 10px; padding: 8px 11px; min-height: 58px; border: 1px solid #516052 }
+  .message strong { color: #f5c87d; font: 700 11px/1.3 var(--xg-font-mono); letter-spacing: .09em; text-transform: uppercase }
+  #feedback { display: block; margin-top: 3px }
+  [data-decay-tier="3"] .message, [data-decay-tier="4"] .message { border-radius: 0; transform: rotate(.4deg) }
+</style>
+</head>
+<body class="xg26-game">
+<main data-xg26-game="grandmas-good-ornaments" data-ui="playfield">
+  <div class="stats">
+    <div class="stat"><small>Points</small><b id="score" data-xg26-role="score" data-ui="score">0</b></div>
+    <div class="stat" id="clock-box"><small>Time left</small><b id="clock" data-xg26-role="timer" data-ui="timer">—</b></div>
+    <div class="stat"><small>Personal best</small><b id="best" data-xg26-role="personal-best">0</b></div>
+  </div>
+  <div class="board">
+    <canvas id="pit" data-xg26-role="playfield" aria-label="Ornament pit. Tap an ornament to check it. Drag and release over the basket to score."></canvas>
+    <div class="basket-label" data-xg26-role="basket-label">🧺 LAUNDRY</div>
+  </div>
+  <div class="actions">
+    <button id="listen" data-xg26-role="jiggle" data-action="jiggle" disabled>Jiggle the pit</button>
+    <button id="hint" data-xg26-role="grandma-hint" data-action="hint" disabled>Ask Grandma</button>
+  </div>
+  <div class="message"><strong id="speaker" data-xg26-role="speaker">Grandma · from the couch</strong><span id="feedback" data-xg26-role="status" data-ui="status" aria-live="polite">“It’s somewhere under that shiny stuff, honey.”</span></div>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

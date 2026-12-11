@@ -65,6 +65,94 @@ export const GAMES = {
     sensors: [],
     nativePolish: 0.75
   },
+  'fragile': {
+    id: 'fragile',
+    title: "Fragile, in All Caps",
+    path: 'games/fragile/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 5 per integrity point lost, 100 if the glass shatters
+    scale: 0.28,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.8
+  },
+  'grandmas-good-ornaments': {
+    id: 'grandmas-good-ornaments',
+    title: "Grandma's Good Ornaments",
+    path: 'games/grandmas-good-ornaments/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 10 per missed toss, 150 at timeout
+    scale: 0.67,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.8
+  },
+  'fam-photo': {
+    id: 'fam-photo',
+    title: "Family Photo Hostage",
+    path: 'games/fam-photo/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 40 per hidden or turned face, 100 per retake
+    scale: 0.95,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.9
+  },
+  'santas-coming': {
+    id: 'santas-coming',
+    title: "Santa's Coming",
+    path: 'games/santas-coming/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 100 per trap, 250 if caught
+    scale: 0.067,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.85
+  },
+  'parallel-parking': {
+    id: 'parallel-parking',
+    title: "Sleigh Parallel Parking",
+    path: 'games/parallel-parking/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 60 per bump
+    scale: 0.68,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.8
+  },
+  'hidden-find': {
+    id: 'hidden-find',
+    title: "Lost in the Tinsel",
+    path: 'games/hidden-find/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 40 per hint, 50 per missed item
+    scale: 0.53,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.9
+  },
+  'ornament-pool': {
+    id: 'ornament-pool',
+    title: "Ornament Sorting Arena",
+    path: 'games/ornament-pool/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 15 per wrong pipe
+    scale: 0.4,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.85
+  },
+  'gift-receipt-required': {
+    id: 'gift-receipt-required',
+    title: "Gift Receipt Required",
+    path: 'games/gift-receipt-required/',
+    maxNice: 1000,
+    maxNaughty: 500,    // 50 per mismatch past the free ones
+    scale: 0.43,
+    multiplayer: 'none',   // single player for the beta
+    sensors: [],
+    nativePolish: 0.9
+  },
   'santa-after-hours': {
     id: 'santa-after-hours',
     title: 'Santa After Hours',

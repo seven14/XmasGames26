@@ -56,7 +56,7 @@ for(let i=0;i<6;i++){
   flake.addPath(arm,new DOMMatrix().rotate(angle*180/Math.PI));
 }
 flake.arc(0,0,.22,0,TAU);
-const silhouettes = {Sphere:sphere,Star:radial(5,.92,.47),Snowflake:flake,Bell:bell};
+export const silhouettes = {Sphere:sphere,Star:radial(5,.92,.47),Snowflake:flake,Bell:bell};
 function line(g,points,color,width){
   g.beginPath(); points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));
   g.strokeStyle=color; g.lineWidth=width; g.lineCap='round'; g.lineJoin='round'; g.stroke();

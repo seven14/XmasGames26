@@ -62,12 +62,20 @@
     'credits': [0, 0],
     'eula': [1000, 500],
     'cookie-cutter': [1000, 500],
+    'fragile': [1000, 500],
+    'grandmas-good-ornaments': [1000, 500],
+    'fam-photo': [1000, 500],
+    'santas-coming': [1000, 500],
+    'parallel-parking': [1000, 500],
+    'hidden-find': [1000, 500],
+    'ornament-pool': [1000, 500],
+    'gift-receipt-required': [1000, 500],
     'santa-after-hours': [1500, 500]
   };
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
-  var polish = { 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
-  var titles = { 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
+  var scales = { 'gift-receipt-required': 0.43, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.67, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
+  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
+  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
   var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true, unc: false };
@@ -190,7 +198,11 @@
     context: context,
     on: function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
     emit: function (name, value) {
-      if (name === 'score' && frame) frame.score(value);
+      // The chip shows list points: native nice × the game's scale, capped.
+      if (name === 'score' && frame) {
+        var cap = caps[gameId] || [1000, 1000], k = scales[gameId] || 1;
+        frame.score({ nice: clamp((value && value.nice) * k, 0, cap[0]), naughty: clamp(value && value.naughty, 0, cap[1]) });
+      }
       try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
@@ -228,7 +240,7 @@
       progress.best = progress.best || {};
       progress.runs = (progress.runs || 0) + 1;
       var best = progress.best[gameId];
-      record.personalBest = !best || record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
+      record.personalBest = !best ? record.nice > 0 : record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
       if (record.personalBest) progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
       // Every run adds to the running total (see core/endings.js). A nightmare
       // run pays its toll instead: the points Santa took come off the total.
@@ -258,6 +270,36 @@
       });
       location.href = new URL(path, location.href).href;
     },
+    // Free skip for a phone that cannot run this game (no WebGPU, say).
+    // Completes the chapter with no points, never counts as quitting, and
+    // never wakes the nightmare. The skip is logged to the admin view with
+    // the browser and, where the browser reports one, the phone model.
+    skip: function (reason, device) {
+      if (ended) return null;
+      ended = true;
+      var record = {
+        runId: runId(), gameId: gameId, chapterId: context.chapterId,
+        launchId: fresh ? launch.id || null : null,
+        nice: 0, naughty: 0, skipped: true,
+        details: { skipped: true, reason: String(reason || 'unsupported').slice(0, 80) },
+        native: null, practice: false, at: Date.now()
+      };
+      write('xg26.lastResult', record);
+      var outbox = read('xg26.outbox');
+      if (!Array.isArray(outbox)) outbox = [];
+      outbox.push({ runId: record.runId, gameId: gameId, nice: 0, naughty: 0, toll: 0, at: record.at,
+        skip: { reason: record.details.reason, ua: String(navigator.userAgent || '').slice(0, 200), model: String((device && device.model) || '').slice(0, 60),
+          platform: String((device && device.platform) || '').slice(0, 40) } });
+      write('xg26.outbox', outbox.slice(-50));
+      fire('end', record);
+      return record;
+    },
+    // Ask the browser for the phone model (Chromium on Android reports it).
+    deviceInfo: function () {
+      var data = navigator.userAgentData;
+      if (!data || typeof data.getHighEntropyValues !== 'function') return Promise.resolve({});
+      return data.getHighEntropyValues(['model', 'platform']).then(function (v) { return { model: v.model || '', platform: v.platform || '' }; }, function () { return {}; });
+    },
     returnToBook: function () {
       var url = fresh && launch.returnUrl ? launch.returnUrl : new URL('../../', location.href).href;
       location.href = url;
@@ -286,7 +328,7 @@
     '  --ev: #102c24; --ev2: #265443; --pine: #173c31; --gold: #e3bf77; --gold2: #c08f56; --paper: #fbf3df;',
     '  --ink: #242e25; --edge: #ab8349; --cream: #f8edd6; --nice: #1f4e8c; --naughty: #2b2320; --focus: #f0a030;',
     '  --serif: Georgia, "Times New Roman", serif; --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;',
-    '  --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive; --bar: 46px;',
+    '  --hand: "Comic Sans MS", "Chalkboard SE", "Chalkboard", "Comic Neue", casual, system-ui, sans-serif; --bar: 46px;',
     '  font: 16px/1.45 var(--serif); color: var(--ink); -webkit-text-size-adjust: 100% }',
     '* { box-sizing: border-box }',
     '[hidden] { display: none !important }',
@@ -358,7 +400,7 @@
     ':host([data-tier="3"]) .card { transform: rotate(-.6deg) }',
     ':host([data-tier="4"]) { font-family: var(--hand) }',
     ':host([data-tier="4"]) h2, :host([data-tier="4"]) .bar .title, :host([data-tier="4"]) .btn { font-family: var(--hand) }',
-    ':host([data-tier="4"]) .card { transform: rotate(-1.2deg); clip-path: polygon(0 1%,12% 0,35% 1%,66% 0,100% 1%,100% 99%,72% 100%,42% 99%,0 100%) }',
+    ':host([data-tier="4"]) .card { transform: rotate(-.5deg); clip-path: polygon(0 1%,12% 0,35% 1%,66% 0,100% 1%,100% 99%,72% 100%,42% 99%,0 100%) }',
     '@media (prefers-reduced-motion: no-preference) { :host(:not([data-motion="reduce"])) .card { animation: drop .18s ease-out } }',
     '@keyframes drop { from { transform: translateY(-10px); opacity: 0 } }'
   ].join('\n');
@@ -652,6 +694,24 @@
       show(card);
     }
 
+    // ---- free skip for an unsupported phone ----
+    function skipCard(info) {
+      info = info || {};
+      phase = 'ended';
+      menuOpen = false;
+      var device = {};
+      XG26.deviceInfo().then(function (d) { device = d || {}; });
+      var card = el('section', { class: 'card', 'data-ui': 'skip-card' });
+      card.append(el('p', { class: 'kicker', text: 'Hardware check · ' + title }),
+        el('h2', { text: info.title || 'Your phone is on the naughty list' }),
+        el('p', { 'data-ui': 'skip-reason', text: info.text || ('This game needs ' + (info.need || 'a newer browser') + ', and this phone politely declined. It is not you. It is mostly your phone.') }),
+        el('p', { class: 'small', text: 'Take the free skip: the chapter counts as done, with no points, no penalty, and no visit from Santa. The family will hear about the phone, though.' }));
+      var go = el('button', { type: 'button', class: 'btn', 'data-action': 'free-skip', 'data-autofocus': true, text: 'Take the free skip',
+        on: { click: function () { XG26.skip(info.reason || 'unsupported', device); XG26.returnToBook(); } } });
+      card.append(el('div', { class: 'actions' }, [go]));
+      show(card);
+    }
+
     // ---- score chip ----
     function score(v) {
       if (!v) return;
@@ -696,6 +756,7 @@
       closeMenu: closeMenu,
       showIntro: function () { menuOpen = false; introCard(); },
       showHowTo: function () { howToCard(false, phase === 'intro' ? introCard : hide); },
+      unsupported: function (info) { skipCard(info); },
       set: function (patch) { assign(opts, patch); if (phase === 'intro' && !menuOpen && host.isConnected) introCard(); },
       get phase() { return phase; }
     };

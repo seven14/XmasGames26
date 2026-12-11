@@ -74,3 +74,12 @@
 
 .rank-news { flex-basis: 100%; display: flex; gap: .6rem; align-items: center; justify-content: space-between; margin: .4rem 0 0 }
 .rank-news[hidden] { display: none }
+
+/* Late tiers stay readable: the decay shows in the paper, tape and crayon
+   art, never in the reading text. Steady, upright, larger, full contrast. */
+[data-decay-tier="3"] #chapter-text p, [data-decay-tier="4"] #chapter-text p {
+  font-size: 1.2rem; line-height: 1.7; letter-spacing: .01em; color: #1f140b; transform: none }
+[data-decay-tier="4"] #chapter-text p { font-weight: 500; word-spacing: .06em }
+[data-decay-tier="4"] .segue { font-style: normal }
+[data-decay-tier="3"] .page-number, [data-decay-tier="4"] .page-number { opacity: 1; color: #3a2614 }
+[data-decay-tier="4"] .button { transform: rotate(-.6deg) }

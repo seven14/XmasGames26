@@ -50,8 +50,145 @@ export const STORY = [
     }
   },
   {
-    // Stave Six of the storyline draft. Chapters between slot in as their
-    // games arrive; `decay` holds this chapter's place in the 12-chapter arc.
+    id: 'stave-1',
+    title: 'Stave One: The Glass Ornament',
+    pages: [
+      'It was Christmas Eve, and the whole family had gathered at Grandma\'s house, which smelled of cinnamon, wet coats, and a candle called Fireside Memories that Aunt Jo had lit at noon and nobody could put out.',
+      '{name} sat in the corner with a phone, as was the custom of the age. "Christmas," said {name}, without looking up, "is [[mid.|overrated.]]" A cousin gasped. Biscuit the dog left the room.',
+      'Then Grandma came in from the cold carrying a box, and in the box, in tissue paper, lay the Glass Ornament: very old, very thin, and older than the house. "Would you carry it to the tree, dear?" said Grandma. "You\'ve the steadiest hands." This was not true. But it was Christmas, and Grandma was being kind.',
+      'The tree stood at the far end of the room. Between {name} and the tree stood the entire family, and every single one of them wished, more than anything in the world, to help.'
+    ],
+    segue: '"LET ME GET THAT," said everyone.',
+    game: 'fragile',
+    decay: 2 / 11,
+    endings: {
+      delivered: [
+        'The Glass Ornament reached the tree in one piece, and Grandma wept a little. The good kind.',
+        'Delivered. Twelve relatives are now telling the story of how they helped.',
+        'Not a scratch. Aunt Jo will still be taking the credit for this at Easter.'
+      ],
+      shattered: [
+        'The Glass Ornament reached the tree in several pieces, which Grandma said gave it character.',
+        "Shattered. Grandma says it's fine. Grandma's left eye is doing the thing.",
+        'It survived two wars, four house moves and a cat. It did not survive you.'
+      ],
+      timeout: [
+        'You were still in the doorway when the tree started to drop its needles.',
+        'Out of time. Cousin Max carried it the rest of the way, and he will never, ever let you forget it.'
+      ]
+    }
+  },
+  {
+    id: 'stave-2',
+    title: 'Stave Two: The Pickle',
+    pages: [
+      'Now, in Grandma\'s family there was a tradition even older than the ornament. A glass pickle was hidden on the tree, and whoever found it on Christmas morning got one extra present and the right to be insufferable until New Year.',
+      'But this year the pickle was not on the tree. It was, Grandma believed, somewhere in the ornament bin. The bin was roughly the size of a hot tub. And Grandma, for reasons she declined to explain, had bought a dozen rubber pickles "as decoys."',
+      '"The real one doesn\'t squeak," said Grandma, settling into her wingback chair with her book and her reading glasses, which were on her head. "You\'ll know it when you find it, dear. Mind the good laundry basket."'
+    ],
+    segue: 'SQUEAK.',
+    game: 'grandmas-good-ornaments',
+    decay: 3 / 11,
+    endings: {
+      found: [
+        'The pickle! It did not squeak. You are insufferable until New Year, as is your right.',
+        'Grandma didn\'t even look up from her book. "Told you you\'d know, dear."',
+        'Pickle secured. The decoys have been asked to leave the premises.'
+      ],
+      timeout: [
+        "Grandma found it. It was in her cardigan pocket. She doesn't know how it got there. She is lying.",
+        'The pickle remains at large. Somewhere in that bin, something is very quietly not squeaking.',
+        'You binned eleven decoys and zero pickles. [[Massive L.|A real loss.]]'
+      ]
+    }
+  },
+  {
+    id: 'stave-3',
+    title: 'Stave Three: The Photograph',
+    pages: [
+      'By evening the family had eaten, argued about the oven, and eaten again. Then Aunt Jo stood up and spoke the six most frightening words in the English language: "Okay, everybody, one quick family photo."',
+      'There was a sound like a herd of deer hearing a twig snap. Grandpa remembered something urgent in the garage. Cousin Max discovered a cookie. Biscuit, who had never once sat on command, sat in Grandpa\'s chair.',
+      '"{name}," said Aunt Jo, pressing the camera into a pair of reluctant hands, "you\'re good with phones." And {name}, who had [[a great deal of aura|a great deal of confidence]] and no experience whatsoever, said, "How hard can it be?"',
+      'Outside, very faintly, there were sleigh bells. Nobody looked up. Nobody ever does.'
+    ],
+    segue: 'Everybody say "cheese." Grandma, eyes OPEN. Max. MAX.',
+    game: 'fam-photo',
+    decay: 4 / 11,
+    endings: {
+      clean: [
+        'Everyone in frame, eyes open, facing forward. Frame it. It will never happen again.',
+        "A usable family photo. Aunt Jo is so happy she's crying, which ruined the next one."
+      ],
+      sleigh: [
+        "Is that a sleigh in the window? Nobody believes you. But you've [[got him in 4K|got photographic proof]]."
+      ],
+      kept: [
+        "Grandpa's elbow, Biscuit's tail, and the back of Cousin Max's head. Aunt Jo is calling it \"artistic.\"",
+        'This is going on the Christmas card. Yes, this one. Aunt Jo has already printed two hundred.',
+        "Grandma blinked. Grandma has blinked in every photo since 1971. It's a gift."
+      ]
+    }
+  },
+  {
+    id: 'stave-4',
+    title: 'Stave Four: The Hall That Would Not End',
+    pages: [
+      'At last the house went quiet, and {name} was sent to bed in the little room at the top of the stairs, the one with the wallpaper that looked as if it were watching.',
+      'Upon the shelf above the bed sat an elf: the little paper elf from the front of this book, as flat as a gingerbread man and about as talkative. Jacob Shelfley had sat upon that shelf, unmoving, for seven years. He was not dead, to begin with. He was simply on a shelf, which for an elf is much the same thing.',
+      'At the stroke of midnight, Jacob\'s paper head creaked to one side. "Hear me," he said, flapping slightly in the draft and rattling a chain of tinsel that ran down the wall, across the floor, and some distance under the bed. "Tonight you will be visited by Three Spirits."',
+      '"Okay," said {name}. And then Jacob Shelfley did a thing that no elf on any shelf had ever done. He turned around. All the way around. He had a back. He had a side. He had, for the first time in seven years, depth. He looked at his own hands, which were now round, and said, "Oh, that\'s much better."',
+      '(Production note: the entire remaining art budget for this book has been spent on Jacob. Please enjoy him. Everything after this is cardboard.)',
+      '"Also," said Jacob, hopping down from the shelf and landing with a lovely little bounce, "Santa is in the hallway. He is checking his list. Whatever you do, [[don\'t make it weird|don\'t make eye contact]]."',
+      'And {name} found that the bedroom door now opened onto a hallway that had not been there at dinner, and that was a great deal longer than the house.'
+    ],
+    segue: "Collect the bells. Find the real front door. He knows when you've been sprinting.",
+    game: 'santas-coming',
+    decay: 5 / 11,
+    endings: {
+      escaped: [
+        'You found the real front door. Behind you, in the hall, Santa sighs and crosses something off a list.',
+        'All three bells and out the door. Santa respects it. Santa is also writing it down.',
+        'Escaped. Jacob gives you a slow, beautifully animated nod. He is very proud of how it looks.'
+      ],
+      caught: [
+        "Santa caught you. He didn't say anything. He just tucked you in, very firmly.",
+        'Caught. You looked him right in the eye. Jacob specifically told you not to do that.'
+      ],
+      composure: [
+        'You lost your composure and hid in a cupboard. It was the airing cupboard. Warm, at least.',
+        "Composure gone. You've been [[crashing out|panicking]] for ten minutes in a room that is mostly curtains."
+      ]
+    }
+  },
+  {
+    id: 'stave-5',
+    title: 'Stave Five: The First of the Three Spirits',
+    pages: [
+      '{name} burst through the front door and was, quite unaccountably, back in bed. The clock said one. Beside the bed stood a small, strange figure, like a child and also like a very old man, holding a sprig of holly and a laminated learner\'s permit.',
+      '"I am the Ghost of Christmas Past," it said. "Long past?" asked {name}. "Your past. Also Santa\'s." And they flew out of the window to the North Pole of long ago.',
+      'There, at the goods-in dock, sat a gangly young Santa, aged sixteen and three-quarters, white-knuckled in a sleigh with a trailer full of presents hitched behind. "He failed the parking test four times," said the Ghost fondly. "[[He is so cooked.|He is in a lot of trouble.]]"',
+      'On the pavement an elf in a high-visibility scarf waved both arms. "Bring it to MY right!" it called. "No, MY right!"'
+    ],
+    segue: 'Take the reins. Mirror, signal, reindeer.',
+    game: 'parallel-parking',
+    decay: 6 / 11,
+    endings: {
+      parked: [
+        'Parked. The elf takes full credit. "It was my directions," it says. It was not.',
+        'Perfect. Young Santa wept. The Ghost wept. A reindeer looked mildly impressed, which for a reindeer is weeping.',
+        'Parked first try? Young Santa is [[lowkey|secretly]] furious.'
+      ],
+      'bump-limit': [
+        "The crates have filed a complaint. Jingle Mutual has raised your rates, and you don't even own a sleigh.",
+        'Young Santa failed his test for the fifth time. You have changed history. Badly.'
+      ],
+      timeout: [
+        'Time\'s up. The trailer is still at ninety degrees. The elf is still shouting "MY right!"',
+        'The Ghost of Christmas Past has seen many things. It has never seen a sleigh parked on a crate before.'
+      ]
+    }
+  },
+  {
     id: 'stave-6',
     title: "Stave Six: Old Fuzzywig's",
     pages: [
@@ -71,6 +208,76 @@ export const STORY = [
         'Crumbs. We shipped crumbs. Fuzzywig has gone for a lie down.',
         'Your cookies arrived upside down and in pieces. The customer review just says "[[mid|average]]."',
         'You traced those like you were on a moving train. During an earthquake. In mittens.'
+      ]
+    }
+  },
+  {
+    id: 'stave-7',
+    title: 'Stave Seven: The Second of the Three Spirits',
+    pages: [
+      'The clock struck two. The bedroom was gone. In its place was a hall heaped to the ceiling with turkeys, puddings, wreaths, gingerbread, candy canes, tinsel and ornaments, and upon the heap sat a jolly giant in a green robe, holding a torch shaped like a horn of plenty.',
+      '"I am the Ghost of Christmas Present!" he boomed. "Look upon me!" {name} looked. He was [[glazing himself|bragging]] quite a lot.',
+      '"Somewhere in all this," said the Ghost, waving a drumstick at the heap, "is your ornament. The one you made. Everybody\'s is in here. Christmas Present is very crowded. I lost my keys in it in 1974."',
+      'The candles were burning down. Teh Ghost was not going to help.'
+    ],
+    segue: 'Find it before the candles go out. Pinch to zoom. Do not eat the table.',
+    game: 'hidden-find',
+    decay: 8 / 11,
+    endings: {
+      cleared: [
+        'Found it. Your ornament, exactly as you made it, only slightly sticky from the pudding.',
+        "Every target found. The Ghost is very proud, and asks if you've seen his keys."
+      ],
+      timeout: [
+        'The candles went out. Your ornament is still in there, somewhere under a turkey, waiting.',
+        "Time's up. The Ghost found your ornament for you and hung it on his own tree. It's his now.",
+        'You tapped the same candy cane fourteen times. It was not your ornament. It was never your ornament.'
+      ]
+    }
+  },
+  {
+    id: 'stave-8',
+    title: 'Stave Eight: The Sorting',
+    pages: [
+      'Then the Ghost took {name} to the North Pole as it is today. Not the cozy workshop from the cards, but a vast, cold arena where every ornament in the world was being sorted into six enormous pipes, and it was going [[terribly, no cap|terribly, honestly]].',
+      'Beneath his robe the Ghost kept two thin, grey children. "Spirit, are they yours?" "They are everyone\'s," said the Ghost. "This boy is Doomscroll. This girl is Want. Beware them both." Doomscroll looked up from his phone. It was {name}\'s phone. [PLACEHOLDER: make this bit more moving]',
+      '"The pipes are backed up," said the Ghost. "The elves are on their fourth shift. Somebody has to sort this lot before morning."'
+    ],
+    segue: 'Grab. Aim. Throw. The striped ones do NOT go in the dotted pipe.',
+    game: 'ornament-pool',
+    decay: 9 / 11,
+    endings: {
+      clear: [
+        'Every ornament sorted. The elves get to go home for the first time since October.',
+        "Cleared! The Ghost says you're [[built different|unusually good at this]]. Doomscroll didn't look up.",
+        'Perfect sort. Jacob pops in, does one smug 3D spin, and leaves without explaining why.'
+      ],
+      timeout: [
+        "Time's up. The pipes are still backed up, and an elf has been hit by a dotted bauble. He'll be fine. Probably.",
+        'Half sorted. The elves will finish on their fifth shift. They asked us to pass on a message. We have decided not to.'
+      ]
+    }
+  },
+  {
+    id: 'stave-9',
+    title: 'Stave Nine: The Last of the Spirits',
+    pages: [
+      'The Phantom came slowly, gravely, silently. It wore a long black hood, and a lanyard, and it did not speak. It only pointed.',
+      'It pointed at a calendar. The calendar said DECEMBER 26.',
+      'It pointed at a line. The line went out of the department store, around the car park, and into the sea. Every person in it held a gift and a crumpled receipt, and none of the receipts matched any of the gifts.',
+      '"Spirit!" cried {name}. "Are these the shadows of things that WILL be, or things that MAY be?" The Phantom pointed at a sign: NO RETURNS WITHOUT RECEIPT. [TODO: scary description goes here. Ran out of time, its fine]'
+    ],
+    segue: 'NEXT! Match the receipt to the gift. "Formalwear for leftover gravy." Go.',
+    game: 'gift-receipt-required',
+    decay: 10 / 11,
+    endings: {
+      cleared: [
+        'Every receipt matched. The Phantom nods once, then points at the line, which is somehow longer.',
+        'All done. The clerk says "Thank you for shopping with us" in a voice with no hope left in it.'
+      ],
+      timeout: [
+        "Store's closed. You're still holding a gravy boat in a bow tie. It's yours now. No returns.",
+        'The Phantom points at you. Then at the line. You understand. You are the line now.'
       ]
     }
   },
@@ -136,12 +343,13 @@ export const GAME_ENDINGS = {
   }
 };
 
-// Pick an ending line for a finished run. Keys: details.ending if the
-// chapter has it, else good/poor (poor = failed or under par), else any.
+// Pick an ending line for a finished run. Keys: details.ending (or the
+// game's details.outcome) if the chapter has it, else good/poor (poor =
+// failed or under par), else any.
 export function endingKey(result, game, endings) {
   if (!endings || !result) return null;
-  const own = result.details?.ending;
-  if (own && endings[own]) return own;
+  const own = [result.details?.ending, result.details?.outcome].find(k => k && endings[k]);
+  if (own) return own;
   if (endings.good || endings.poor) {
     const best = bestPossible(result, game);
     const poor = result.details?.failed === true || (best && result.nice < PENALTY.belowShare * best);
@@ -222,6 +430,8 @@ export const PENALTY = {
 export function nightmareFor(chapter, result, game, p = {}, naughtyBefore = 0) {
   if (!chapter || !result || result.gameId !== chapter.game) return null;
   if (result.gameId === PENALTY.game) return null;
+  // A free skip (phone too old for the game) never wakes the nightmare.
+  if (result.skipped || result.details?.skipped) return null;
   if (chapter.nightmare) return { game: chapter.nightmare, reason: 'pairing' };
   if (chapter.penalty === false) return null;
   if (PENALTY.oncePerGame && p.penalized?.[result.gameId]) return null;
