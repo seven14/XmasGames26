@@ -58,12 +58,14 @@
   var gameId = (script && script.dataset.game) || 'unknown';
   var caps = {
     // Mirrors web/src/core/games.js; the server enforces its own copy too.
-    'orientation': [0, 0],
+    'orientation': [10, 0],
     'credits': [0, 0],
-    'eula': [1000, 1000],
-    'cookie-cutter': [1000, 600],
-    'santa-after-hours': [1500, 600]
+    'eula': [1000, 500],
+    'cookie-cutter': [1000, 500],
+    'santa-after-hours': [1500, 500]
   };
+  // Native game points × scale = list points (mirrors games.js `scale`).
+  var scales = { 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
   var polish = { 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
   var titles = { 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
@@ -197,14 +199,19 @@
       if (ended) return null;
       ended = true;
       var cap = caps[gameId] || [1000, 1000];
+      var scale = scales[gameId] || 1;
+      var details = result && typeof result.details === 'object' ? result.details : {};
+      var native = Math.round(Number(result && result.nice) || 0);
+      if (scale !== 1 && Number(details.bestPossible) > 0) details.bestPossible = Math.round(details.bestPossible * scale);
       var record = {
         runId: runId(),
         gameId: gameId,
         chapterId: context.chapterId,
         launchId: fresh ? launch.id || null : null,
-        nice: clamp(result && result.nice, 0, cap[0]),
+        nice: clamp(native * scale, 0, cap[0]),
         naughty: clamp(result && result.naughty, 0, cap[1]),
-        details: result && typeof result.details === 'object' ? result.details : {},
+        details: details,
+        native: scale !== 1 ? native : null,   // the game's own points, before scaling
         practice: !!(result && result.practice),
         at: Date.now()
       };
@@ -223,10 +230,19 @@
       var best = progress.best[gameId];
       record.personalBest = !best || record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
       if (record.personalBest) progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
+      // Every run adds to the running total (see core/endings.js). A nightmare
+      // run pays its toll instead: the points Santa took come off the total.
+      var toll = context.nightmare ? clamp(record.details.cut, 0, 1e9) : 0;
+      if (cap[0] > 0 || cap[1] > 0) {
+        var total = progress.total && typeof progress.total === 'object' ? progress.total : { nice: 0, naughty: 0 };
+        total.nice = Math.max(0, (Number(total.nice) || 0) + (context.nightmare ? -toll : record.nice));
+        total.naughty = (Number(total.naughty) || 0) + record.naughty;
+        progress.total = total;
+      }
       write('xg26.progress', progress);
       var outbox = read('xg26.outbox');
       if (!Array.isArray(outbox)) outbox = [];
-      outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, at: record.at });
+      outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at });
       write('xg26.outbox', outbox.slice(-50));
       if (frame) frame.results(record, result || {});
       fire('end', record);
@@ -613,6 +629,8 @@
         el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: 'Nice' }), el('b', { text: String(record.nice) })]),
         el('div', { class: 'stat naughty', 'data-ui': 'result-naughty' }, [el('span', { text: 'Naughty' }), el('b', { text: String(record.naughty) })])
       ]));
+      if (record.native != null) card.append(el('p', { class: 'small', 'data-ui': 'conversion', text: record.native + ' game points → ★ ' + record.nice + ' nice on the lists' }));
+      if (context.nightmare) card.append(el('p', { class: 'small', 'data-ui': 'toll', text: 'Toll: Santa takes ' + clamp(record.details.cut, 0, 1e9) + ' off your nice total.' }));
       if (record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
       if (Array.isArray(result.lines) && result.lines.length) {
         card.append(el('table', { class: 'lines', 'data-ui': 'breakdown' }, [el('tbody', {}, result.lines.map(function (line) {

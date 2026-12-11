@@ -22,6 +22,7 @@
     <span class="badge" id="player-chip" title="Your name, as filed by the Department">👤 <span id="player-name"></span></span>
     <span class="badge" id="verdict"></span>
     <span class="badge" id="totals"></span>
+    <p class="notice rank-news" id="rank-news" role="status" data-ui="rank-news" hidden><span></span> <button type="button" class="button quiet" data-action="dismiss">OK</button></p>
   </div>
 
   <nav class="tabs" aria-label="Storybook sections">
@@ -61,12 +62,16 @@
     <section class="view panel" id="view-leaderboard" hidden>
       <p class="phase">Department of Naughty-List Adjudication</p>
       <h2>The Lists</h2>
-      <p class="small">Every game pays out ★ nice points for doing it properly and ◆ naughty points for adverse rulings, catches and shenanigans. Your best run per game counts. Top the Nice List or, if you must, the Naughty List.</p>
+      <p class="small">Every game pays out ★ nice points for doing it properly and ◆ naughty points for adverse rulings, catches and shenanigans. Every run counts and keeps adding up: ★ nice minus ◆ naughty is your score. Replay chapters to climb, or to slide from one list to the other. Each player is on one list at a time. Top the Nice List or, if you must, the Naughty List.</p>
       <div id="lists-status" class="notice" hidden></div>
       <div class="lists">
         <div><h3 class="list-title verdict-nice badge">Nice List</h3><ol id="nice-list" class="board"></ol></div>
         <div><h3 class="list-title verdict-naughty badge">Naughty List</h3><ol id="naughty-list" class="board"></ol></div>
       </div>
+      <h3>Your standing</h3>
+      <p id="standing" class="small" data-ui="standing"></p>
+      <h3>Achievements</h3>
+      <ul id="achievements" class="achievements" data-ui="achievements"></ul>
       <h3>Your personal best</h3>
       <table class="bests" id="bests"></table>
     </section>

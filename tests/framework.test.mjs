@@ -42,6 +42,8 @@ test('bridge caps match the registry (worker uses the registry directly)', () =>
   for (const g of Object.values(GAMES)) {
     assert.ok(bridge.includes(`'${g.id}': [${g.maxNice}, ${g.maxNaughty}]`), 'bridge caps out of date for ' + g.id);
     assert.ok(bridge.includes(`'${g.id}': ${g.nativePolish}`), 'bridge polish out of date for ' + g.id);
+    assert.ok(Number.isFinite(g.scale) && bridge.includes(`'${g.id}': ${g.scale}`), 'bridge scale out of date for ' + g.id);
+    assert.ok(g.maxNaughty <= 500, g.id + ' naughty cap is 500 at most');
   }
 });
 
@@ -130,4 +132,19 @@ test('slang list is generated and complete', () => {
   new Function('window', src)(box);
   assert.ok(Array.isArray(box.XG26_SLANG) && box.XG26_SLANG.length >= 10);
   for (const w of box.XG26_SLANG) { assert.ok(w.term); assert.ok(w.unc); }
+});
+
+test('endings: final score against the nice line, and the switch achievements', async () => {
+  const { standing, recordEnding, ACHIEVEMENTS, NICE_LINE } = await import('../web/src/core/endings.js');
+  assert.equal(NICE_LINE, 0);
+  assert.deepEqual(standing({ nice: 900, naughty: 300 }), { nice: 900, naughty: 300, score: 600, onLine: false, verdict: 'nice' });
+  assert.equal(standing({ nice: 100, naughty: 300 }).verdict, 'naughty');
+  const p = {};
+  assert.deepEqual(recordEnding(p, standing({ nice: 0, naughty: 50 }), 1).unlocked, ['coal-connoisseur']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 900, naughty: 50 }), 2).unlocked, ['nice-certified', 'turnaround']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 900, naughty: 950 }), 3).unlocked, ['relapse']);
+  assert.deepEqual(recordEnding(p, standing({ nice: 950, naughty: 950 }), 4).unlocked, ['both-lists', 'ping-pong']);
+  assert.deepEqual(p.endings, ['naughty', 'nice', 'naughty', 'nice']);
+  assert.equal(Object.keys(p.achievements).length, ACHIEVEMENTS.length);
+  assert.deepEqual(recordEnding(p, standing({ nice: 2000, naughty: 0 }), 5).unlocked, [], 'achievements unlock once');
 });

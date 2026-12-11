@@ -205,7 +205,7 @@ function finish() {
   audio.cue('jingle');
   try { localStorage.removeItem(TYPED_KEY); } catch (_) {}
   if (XG) {
-    XG.end({ nice: 0, naughty: 0, details: { ending: tutorialOpened ? 'tutorial' : 'done', cookie: true, ornament: design.shape } });
+    XG.end({ nice: 10, naughty: 0, details: { ending: tutorialOpened ? 'tutorial' : 'done', cookie: true, ornament: design.shape } });
     setTimeout(() => XG.returnToBook(), reduceMotion ? 0 : 450);
   }
 }

@@ -389,7 +389,7 @@ function kept() {
 function score(survived) {
   return {
     nice: kept(),
-    naughty: Math.min(600, S.catches * GOAL.naughtyPerCatch),
+    naughty: Math.min(500, S.catches * GOAL.naughtyPerCatch),
     details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, seconds: Math.round(runTime),
       cut: stake - kept(), ending: !S.catches ? 'clean' : level >= 3 ? 'rent' : 'caught' }
   };

@@ -11,6 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
+import { standing, recordEnding, ACHIEVEMENTS, achievement } from './endings.js';
 import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
@@ -48,6 +49,9 @@ function absorbResult() {
     state.page = chapter.pages.length;
     return { chapter, practice: true, result };
   }
+  // Finishing the last chapter decides the ending, every time (replays included).
+  let ending = null;
+  if (!result.quit && result.gameId === STORY.at(-1).game && chapter === STORY.at(-1)) ending = recordEnding(p, standing(p.total));
   if (p.pending && result.gameId === p.pending.game && result.chapterId === p.pending.chapterId) {
     // The nightmare was played to the end: count it, so the next one is harder.
     // Quitting a nightmare leaves it pending.
@@ -66,18 +70,13 @@ function absorbResult() {
   saveProgress(p);
   state.chapter = index;
   state.page = chapter.pages.length; // land on the segue/result page
-  return result.quit ? { chapter, quit: true } : { result, chapter };
+  return result.quit ? { chapter, quit: true, ending } : { result, chapter, ending };
 }
 
 // ---------- totals and verdict ----------
+// The standing: every run added up, final score against the nice line.
 function totals() {
-  const p = progress();
-  let nice = 0, naughty = 0;
-  for (const id of Object.keys(GAMES)) {
-    const best = p.best[id];
-    if (best) { nice += best.nice || 0; naughty += best.naughty || 0; }
-  }
-  return { nice, naughty, verdict: nice >= naughty ? 'nice' : 'naughty' };
+  return standing(progress().total);
 }
 
 function renderHeader() {
@@ -86,7 +85,7 @@ function renderHeader() {
   const v = $('#verdict');
   v.className = 'badge verdict-' + t.verdict;
   v.textContent = t.verdict === 'nice' ? 'Nice (provisionally)' : 'Naughty';
-  $('#totals').textContent = `★ ${t.nice} nice · ◆ ${t.naughty} naughty`;
+  $('#totals').textContent = `★ ${t.nice} nice · ◆ ${t.naughty} naughty · score ${t.score}`;
 }
 
 // ---------- decay ----------
@@ -154,6 +153,14 @@ function renderStory() {
       : lastResultInfo.practice ? 'That was practice. The book did not count it.'
       : [game(r.gameId)?.maxNice === 0 ? '' : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`,
         lastResultInfo.ending].filter(Boolean).join(' ');
+    for (const id of lastResultInfo.verdict?.unlocked || []) {
+      const a = achievement(id);
+      const line = document.createElement('p');
+      line.className = 'achievement';
+      line.dataset.ui = 'achievement';
+      line.textContent = `🏅 Achievement unlocked: ${a.icon} ${a.title}. ${fillName(a.line)}`;
+      res.append(line);
+    }
   }
   const play = $('#play');
   const nm = nightmareOffer ? game(pending.game) : null;
@@ -324,12 +331,14 @@ async function renderLeaderboard() {
     }
     table.append(tr);
   }
+  renderAchievements(p);
   const status = $('#lists-status');
   status.hidden = false;
   status.textContent = 'Fetching the lists from the North Pole…';
   try {
     await net.flushOutbox().catch(() => 0);
     const data = await net.leaderboard();
+    rankNews(data.place);
     status.hidden = true;
     fillBoard($('#nice-list'), data.nice, 'nice', data.me);
     fillBoard($('#naughty-list'), data.naughty, 'naughty', data.me);
@@ -342,6 +351,48 @@ async function renderLeaderboard() {
   }
 }
 
+// ---------- rank news: tell the player when their place on the lists moves ----------
+const LIST_NAME = { nice: '★ Nice List', naughty: '◆ Naughty List' };
+function rankNews(place) {
+  if (!place) return;
+  const before = read('xg26.place');
+  write('xg26.place', { list: place.list, rank: place.rank, at: Date.now() });
+  if (!before || (before.list === place.list && before.rank === place.rank)) return;
+  const where = `#${place.rank} on the ${LIST_NAME[place.list]}`;
+  let text;
+  if (before.list !== place.list) text = place.list === 'nice' ? `You crossed over. You are now ${where}. The Department is reviewing this.` : `You slid onto the naughty side. You are now ${where}.`;
+  else if (place.rank < before.rank) text = place.rank === 1 ? `You are #1 on the ${LIST_NAME[place.list]}. Everyone else is coming for you.` : `You moved up to ${where}.`;
+  else text = `Someone passed you. You are now ${where}. Replay a chapter to take it back.`;
+  const box = $('#rank-news');
+  box.querySelector('span').textContent = (place.rank < before.rank && before.list === place.list ? '▲ ' : before.list === place.list ? '▼ ' : '⇄ ') + text;
+  box.hidden = false;
+}
+
+async function checkPlace() {
+  if (settings().online === false || document.hidden) return;
+  try { await net.flushOutbox().catch(() => 0); rankNews((await net.leaderboard()).place); } catch (_) {}
+}
+
+// Your standing and achievements. Hidden ones stay secret until earned.
+function renderAchievements(p) {
+  const t = totals();
+  $('#standing').textContent = `Right now you are on the ${t.verdict === 'nice' ? '★ Nice' : '◆ Naughty'} List: ★ ${t.nice} − ◆ ${t.naughty} = ${t.score}.`
+    + (p.endings.length ? ` You have finished the book ${p.endings.length === 1 ? 'once' : p.endings.length + ' times'}.` : ' Finish the book to make it official.');
+  const list = $('#achievements');
+  list.replaceChildren();
+  for (const a of ACHIEVEMENTS) {
+    const got = p.achievements[a.id];
+    const li = document.createElement('li');
+    li.className = got ? 'ach-got' : 'ach-locked';
+    const title = document.createElement('strong');
+    title.textContent = got ? `${a.icon} ${a.title}` : a.hidden ? '🔒 ???' : `🔒 ${a.title}`;
+    const how = document.createElement('span');
+    how.textContent = got ? ' ✓ ' + fillName(a.line) : a.hidden ? ' A hidden one.' : ' ' + a.how;
+    li.append(title, how);
+    list.append(li);
+  }
+}
+
 function fillBoard(list, rows = [], key, me) {
   list.replaceChildren();
   for (const row of rows) {
@@ -351,7 +402,10 @@ function fillBoard(list, rows = [], key, me) {
     name.textContent = row.name + (me && row.id === me ? ' (you)' : '');
     const pts = document.createElement('span');
     pts.className = 'pts';
-    pts.textContent = (key === 'nice' ? '★ ' : '◆ ') + row[key];
+    // Score = nice − naughty. The Naughty List shows how far below the line.
+    const score = Number.isFinite(row.score) ? row.score : row[key];
+    pts.textContent = key === 'nice' ? `★ ${score}` : `◆ ${Math.abs(score)}`;
+    pts.title = `★ ${row.nice} nice, ◆ ${row.naughty} naughty` + (row.runs ? `, ${row.runs} runs` : '');
     li.append(name, pts);
     list.append(li);
   }
@@ -597,7 +651,8 @@ function init() {
   const absorbed = absorbResult();
   if (absorbed?.chapter) {
     lastResultInfo = absorbed;
-    if (absorbed.result && !absorbed.quit && !absorbed.practice) absorbed.ending = endingFor(absorbed.result, absorbed.chapter);
+    absorbed.verdict = absorbed.ending || null;
+    absorbed.ending = absorbed.result && !absorbed.quit && !absorbed.practice ? endingFor(absorbed.result, absorbed.chapter) : null;
   }
   const fromQuery = chapterIndex(params.get('chapter'));
   if (!absorbed?.chapter && fromQuery >= 0) state.chapter = fromQuery;
@@ -616,7 +671,11 @@ function init() {
     show('story');
   }
   if (!profile()) $('#footer').textContent = 'You have not signed the End User License Agreement yet. The Department has noticed.';
-  net.flushOutbox().catch(() => {});
+  checkPlace();
+  // While the book is open, look again every two minutes and when it comes back into view.
+  setInterval(checkPlace, 120_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPlace(); });
+  $('#rank-news button').onclick = () => { $('#rank-news').hidden = true; };
   requestAnimationFrame(loop);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url), { scope: new URL('../../', import.meta.url).pathname }).catch(() => {});

@@ -91,6 +91,9 @@ export function progress() {
   return {
     completed: raw && typeof raw.completed === 'object' ? raw.completed : {},
     best: raw && typeof raw.best === 'object' ? raw.best : {},
+    total: { nice: Math.max(0, Number(raw?.total?.nice) || 0), naughty: Math.max(0, Number(raw?.total?.naughty) || 0) },  // every run, added up
+    endings: Array.isArray(raw?.endings) ? raw.endings : [],            // 'nice' | 'naughty', each time the book was finished
+    achievements: raw?.achievements && typeof raw.achievements === 'object' ? raw.achievements : {},  // id -> unlocked at
     runs: Number.isFinite(raw?.runs) ? raw.runs : 0,
     nightmares: Number.isFinite(raw?.nightmares) ? raw.nightmares : 0,   // times the nightmare was played
     naughtyTally: Number.isFinite(raw?.naughtyTally) ? raw.naughtyTally : 0, // running naughty total, all runs

@@ -34,7 +34,8 @@ test('scores: accepted, capped, deduplicated, and on the lists', opts, async () 
   assert.deepEqual(again.body.accepted, [good]);
   const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
   assert.ok(lb.nice.some(p => p.id === device && p.nice === 900));
-  assert.ok(lb.naughty.some(p => p.id === device && p.naughty === 400));
+  assert.ok(lb.nice.some(p => p.id === device && p.naughty === 400 && p.score === 500));
+  assert.ok(!lb.naughty.some(p => p.id === device), 'a player with more nice than naughty is only on the Nice List');
   assert.ok(lb.nice.every(p => p.id === device || p.id.length === 8), 'other device ids are truncated');
 });
 
@@ -104,4 +105,26 @@ test('rooms: create, join, relay, close', opts, async () => {
   const closed = await b.closed;
   assert.equal(closed.code, 4000);
   a.close();
+});
+
+test('running totals: replays add up, tolls come off, place is reported', opts, async () => {
+  const device = dev();
+  await post('scores', { device, name: 'Grinder', results: [
+    { runId: run(), gameId: 'eula', nice: 900, naughty: 100 },
+    { runId: run(), gameId: 'eula', nice: 800, naughty: 0 },
+    { runId: run(), gameId: 'santa-after-hours', nice: 600, naughty: 150, toll: 200 }
+  ] });
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  const me = lb.nice.find(p => p.id === device);
+  assert.equal(me.nice, 1500);
+  assert.equal(me.naughty, 250);
+  assert.equal(me.score, 1250);
+  assert.equal(lb.place.list, 'nice');
+  assert.ok(lb.place.rank >= 1 && lb.place.rank <= lb.place.of);
+  const sinner = dev();
+  await post('scores', { device: sinner, name: 'Sinner', results: [{ runId: run(), gameId: 'eula', nice: 0, naughty: 700 }] });
+  const lb2 = await fetch(BASE + '/api/leaderboard?device=' + sinner).then(r => r.json());
+  assert.equal(lb2.place.list, 'naughty');
+  assert.ok(lb2.naughty.some(p => p.id === sinner && p.score === -700));
+  assert.ok(!lb2.nice.some(p => p.id === sinner), 'one list per player');
 });
