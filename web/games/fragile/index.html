@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#183c34">
+<title>Fragile, in All Caps · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="fragile"></script>
+<!--
+  Fragile, in All Caps. Ported from the uploaded demo (XB26_Fragile.html) and
+  its integration prompt; rules, speeds, difficulty table and scoring follow
+  the prompt. For XG26: the shared frame owns start, difficulty, pause, exit
+  and results; the room, guests and glass are redrawn with the shared art kit
+  (guests are the family from src/art/people.js, told apart by sweater
+  pattern); the decoy is a striped bauble; hits show a word and a shape.
+-->
+<style>
+  body { margin: 0; background: var(--xg-scene, #183c34); color: #fff4db; font: 600 14px/1.35 var(--xg-font-body, system-ui); overscroll-behavior: none }
+  main[data-game-id="xb26-fragile"] { width: min(100%, 460px); margin: auto; padding: 6px 12px max(8px, env(safe-area-inset-bottom)); display: grid; gap: 7px }
+  .hud { display: flex; gap: 8px; text-align: center; font-variant-numeric: tabular-nums }
+  .hud > div { flex: 1; background: #0f2a24; border: 1px solid #b9945a; border-radius: 8px; padding: 4px 6px }
+  .hud small { display: block; font: 700 10px/1.3 var(--xg-font-mono); letter-spacing: .12em; text-transform: uppercase; color: #e7c48c }
+  .hud b { font: 800 16px/1.2 var(--xg-font-mono) }
+  .hud .low { outline: 2px dashed #ffd76a; outline-offset: 1px }
+  meter { width: 100%; height: 8px; display: block }
+  .stage { position: relative; margin: auto; width: min(100%, calc((100dvh - var(--xg-frame-h, 52px) - 150px) * .706)); aspect-ratio: 360 / 510; border: 2px solid #b9945a; border-radius: 12px; overflow: hidden; min-width: 150px; background: #5e3d33 }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none }
+  .controls { display: flex; gap: 8px }
+  .controls button { flex: 1; min-height: var(--xg-tap, 48px); touch-action: none; user-select: none; -webkit-user-select: none; font: 800 15px/1.2 var(--xg-font-mono);
+    color: #fff4db; background: #1f4a3e; border: 2px solid #b9945a; border-radius: 10px; cursor: pointer }
+  .controls button[aria-pressed="true"] { background: #7a2a30; border-style: dashed }
+  .controls button[aria-pressed="true"]::before { content: '» ' }
+  .controls button:disabled { opacity: .45; cursor: default }
+  .controls button:focus-visible { outline: 3px solid var(--xg-focus); outline-offset: 2px }
+  .status { min-height: 19px; text-align: center; color: #f1cc96; font-size: 13px }
+  [data-decay-tier="3"] .hud > div, [data-decay-tier="4"] .hud > div { border-radius: 0; transform: rotate(-.4deg) }
+</style>
+</head>
+<body class="xg26-game">
+<main data-game-id="xb26-fragile" data-xg26-ui="root" data-ui="playfield">
+  <div class="hud">
+    <div data-ui="score"><small>Score</small><b id="score" data-xg26-ui="score">0</b></div>
+    <div><small>Glass</small><b id="glass" data-xg26-ui="glass-value">100%</b><meter id="integrity" data-xg26-ui="glass-meter" min="0" max="100" low="35" high="70" optimum="100" value="100" aria-label="Glass integrity"></meter></div>
+    <div id="clock-box" data-ui="timer"><small>Time</small><b id="clock" data-xg26-ui="timer">0s</b></div>
+  </div>
+  <div class="stage"><canvas id="room" data-xg26-ui="playfield" width="720" height="1020" aria-label="Christmas party playfield. Drag to move or use arrow keys."></canvas></div>
+  <div class="controls">
+    <button id="sprint" data-xg26-ui="sprint" data-action="sprint" aria-pressed="false" disabled>Hold to sprint</button>
+    <button id="decoy" data-xg26-ui="decoy" data-action="decoy" disabled>Throw decoy</button>
+  </div>
+  <div class="status" id="status" data-xg26-ui="status" data-ui="status" role="status" aria-live="polite">Drag anywhere in the room to move.</div>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

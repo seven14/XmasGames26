@@ -62,12 +62,20 @@
     'credits': [0, 0],
     'eula': [1000, 500],
     'cookie-cutter': [1000, 500],
+    'fragile': [1000, 500],
+    'grandmas-good-ornaments': [1000, 500],
+    'fam-photo': [1000, 500],
+    'santas-coming': [1000, 500],
+    'parallel-parking': [1000, 500],
+    'hidden-find': [1000, 500],
+    'ornament-pool': [1000, 500],
+    'gift-receipt-required': [1000, 500],
     'santa-after-hours': [1500, 500]
   };
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
-  var polish = { 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
-  var titles = { 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
+  var scales = { 'gift-receipt-required': 0.43, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.67, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
+  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
+  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
   var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true, unc: false };
@@ -190,7 +198,11 @@
     context: context,
     on: function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
     emit: function (name, value) {
-      if (name === 'score' && frame) frame.score(value);
+      // The chip shows list points: native nice × the game's scale, capped.
+      if (name === 'score' && frame) {
+        var cap = caps[gameId] || [1000, 1000], k = scales[gameId] || 1;
+        frame.score({ nice: clamp((value && value.nice) * k, 0, cap[0]), naughty: clamp(value && value.naughty, 0, cap[1]) });
+      }
       try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
