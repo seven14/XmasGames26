@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>New Game · XG26</title>
+<!-- 1. Shared theme (optional, but it is what "lifts" a scrappy demo to the
+        collection's look; the bridge sets html[data-decay-tier]). -->
+<link rel="stylesheet" href="../../css/theme.css">
+<!-- 2. The bridge. data-game must match the id in web/src/core/games.js. -->
+<script src="../../src/bridge.js" data-game="my-new-game"></script>
+</head>
+<body class="xg26">
+<section class="panel">
+  <p class="phase">Template</p>
+  <h1>My New Game</h1>
+  <p>Hello, <span id="who"></span>. Decay tier: <span id="tier"></span>.</p>
+  <div class="actions">
+    <button class="button" id="win" type="button">Finish nicely</button>
+    <button class="button secondary" id="lose" type="button">Finish naughtily</button>
+    <button class="button secondary" id="back" type="button" hidden>Back to the storybook</button>
+  </div>
+</section>
+<script type="module">
+  // 3. Shared modules are plain ES modules. Use what you need:
+  import { XAudio } from '../../src/core/audio.js';
+  import { XInput } from '../../src/core/input.js';
+  // import { Pen } from '../../src/art/kit.js';
+  // import { SantaPuppet } from '../../src/art/santa.js';
+
+  const XG = window.XG26;                     // may be undefined if run raw
+  const ctx = XG?.context ?? { decay: 0, tier: 0, displayName: 'Unregistered Elf' };
+  const audio = new XAudio({ decay: ctx.decay, muted: ctx.muted });
+  const input = new XInput();
+  document.getElementById('who').textContent = ctx.displayName;   // text, never HTML
+  document.getElementById('tier').textContent = ctx.tier;
+
+  function finish(nice, naughty) {
+    audio.unlock();                           // inside the tap, for iOS
+    audio.cue(nice > naughty ? 'success' : 'buzzer');
+    XG?.end({ nice, naughty, details: { example: true } });   // 4. report once per run
+    document.getElementById('back').hidden = !XG;
+  }
+  document.getElementById('win').onclick = () => finish(800, 50);
+  document.getElementById('lose').onclick = () => finish(100, 600);
+  document.getElementById('back').onclick = () => XG?.returnToBook();
+</script>
+</body>
+</html>

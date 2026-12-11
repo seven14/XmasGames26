@@ -1,0 +1,424 @@
+// XG26 online service on Cloudflare Workers.
+//
+// One Worker serves the static site (web/) and the API under /api/.
+//   Registry  (Durable Object, single instance, SQLite): players, scores,
+//             naughty/nice lists, bans, rate limits, room directory, admin log
+//   Room      (Durable Object, one per room code): WebSocket relay for players
+//
+// The games never depend on this. Offline single player always works.
+
+import { GAMES } from '../web/src/core/games.js';
+
+const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
+const MAX_PLAYERS = 8;
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    try {
+      return await api(request, env, url);
+    } catch (err) {
+      console.error(err);
+      return json({ error: 'server error' }, 500);
+    }
+  }
+};
+
+async function ipHash(request, env) {
+  const ip = request.headers.get('cf-connecting-ip') || 'local';
+  const data = new TextEncoder().encode((env.IP_SALT || 'xg26') + ip);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function registry(env) {
+  return env.REGISTRY.get(env.REGISTRY.idFromName('global'));
+}
+
+function adminOk(request, env) {
+  const header = request.headers.get('authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const expected = env.ADMIN_TOKEN || '';
+  if (!expected || token.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < token.length; i++) diff |= token.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
+async function api(request, env, url) {
+  const path = url.pathname.slice(5); // after /api/
+  const ip = await ipHash(request, env);
+  const forward = (route, body) => registry(env).fetch('https://registry/' + route, {
+    method: 'POST',
+    body: JSON.stringify({ ...body, ip })
+  });
+
+  if (path === 'health') return json({ ok: true });
+
+  if (path === 'scores' && request.method === 'POST') {
+    const body = await request.json().catch(() => null);
+    if (!body) return json({ error: 'bad json' }, 400);
+    return forward('scores', body);
+  }
+
+  if (path === 'leaderboard' && request.method === 'GET') {
+    return forward('leaderboard', { device: url.searchParams.get('device') || '' });
+  }
+
+  if (path === 'rooms' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    return forward('rooms/create', { device: String(body.device || '') });
+  }
+
+  const ws = path.match(/^rooms\/([A-Z]{4})\/ws$/);
+  if (ws) {
+    if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'websocket expected' }, 426);
+    const check = await (await forward('rooms/check', { code: ws[1], device: url.searchParams.get('device') || '' })).json();
+    const stub = env.ROOM.get(env.ROOM.idFromName(ws[1]));
+    const target = new URL('https://room/ws');
+    target.searchParams.set('code', ws[1]);
+    target.searchParams.set('device', (url.searchParams.get('device') || '').slice(0, 64));
+    target.searchParams.set('name', cleanName(url.searchParams.get('name')) || 'Unregistered Elf');
+    target.searchParams.set('ok', check.ok ? '1' : '0');
+    target.searchParams.set('reason', check.reason || '');
+    target.searchParams.set('host', check.host ? '1' : '0');
+    return stub.fetch(new Request(target, request));
+  }
+
+  if (path.startsWith('admin/')) {
+    if (!adminOk(request, env)) return json({ error: 'unauthorized' }, 401);
+    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+    const route = path.slice(6);
+    if (route.startsWith('rooms/') && route.endsWith('/close')) {
+      const code = route.split('/')[1];
+      await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/close', { method: 'POST' });
+    }
+    return forward('admin/' + route, { ...body, query: Object.fromEntries(url.searchParams) });
+  }
+
+  return json({ error: 'not found' }, 404);
+}
+
+// ---------- names ----------
+const BLOCKED = /(fuck|shit|cunt|nigg|fag|rape|nazi|hitler|kike|spic|chink|retard|whore|slut|cock|dick|pussy|penis|vagina|porn)/i;
+export function cleanName(raw) {
+  let name = String(raw || '').normalize('NFKC').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮]/g, '').trim().slice(0, 32);
+  if (BLOCKED.test(name.replace(/[^a-z]/gi, ''))) name = 'Coal Recipient ' + (Math.abs(hashCode(name)) % 1000);
+  return name;
+}
+function hashCode(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+
+// ======================================================================
+// Registry: the single source of truth for scores, players and moderation
+// ======================================================================
+export class Registry {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT, hidden INTEGER DEFAULT 0, banned INTEGER DEFAULT 0,
+        ip TEXT, created INTEGER, seen INTEGER, note TEXT DEFAULT '');
+      CREATE TABLE IF NOT EXISTS bests (player TEXT, game TEXT, nice INTEGER, naughty INTEGER, at INTEGER, PRIMARY KEY (player, game));
+      CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, player TEXT, game TEXT, nice INTEGER, naughty INTEGER, at INTEGER,
+        received INTEGER, ip TEXT, status TEXT);
+      CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, kind TEXT, detail TEXT);
+      CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, host TEXT, ip TEXT, created INTEGER, players INTEGER DEFAULT 0,
+        seen INTEGER, closed INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS hits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
+    `);
+  }
+
+  setting(key, fallback) {
+    const row = this.sql.exec('SELECT value FROM settings WHERE key = ?', key).toArray()[0];
+    return row ? JSON.parse(row.value) : fallback;
+  }
+
+  log(kind, detail) {
+    this.sql.exec('INSERT INTO events (at, kind, detail) VALUES (?, ?, ?)', Date.now(), kind, JSON.stringify(detail).slice(0, 1000));
+    this.sql.exec('DELETE FROM events WHERE id < (SELECT MAX(id) - 5000 FROM events)');
+  }
+
+  // Fixed-window rate limit. Returns true when the caller is over the limit.
+  limited(key, limit, windowMs) {
+    const bucket = Math.floor(Date.now() / windowMs);
+    this.sql.exec('INSERT INTO hits (key, bucket, count) VALUES (?, ?, 1) ON CONFLICT (key, bucket) DO UPDATE SET count = count + 1', key, bucket);
+    const { count } = this.sql.exec('SELECT count FROM hits WHERE key = ? AND bucket = ?', key, bucket).one();
+    if (Math.random() < 0.02) this.sql.exec('DELETE FROM hits WHERE bucket < ?', bucket - 2);
+    return count > limit;
+  }
+
+  async fetch(request) {
+    const route = new URL(request.url).pathname.slice(1);
+    const body = await request.json().catch(() => ({}));
+    const handler = {
+      'scores': () => this.scores(body),
+      'leaderboard': () => this.leaderboard(body),
+      'rooms/create': () => this.createRoom(body),
+      'rooms/check': () => this.checkRoom(body),
+      'rooms/update': () => this.updateRoom(body)
+    }[route];
+    if (handler) return handler();
+    if (route.startsWith('admin/')) return this.admin(route.slice(6), body);
+    return json({ error: 'not found' }, 404);
+  }
+
+  player(device, name, ip) {
+    const now = Date.now();
+    this.sql.exec(`INSERT INTO players (id, name, ip, created, seen) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET name = CASE WHEN note LIKE '%renamed%' THEN name ELSE excluded.name END, ip = excluded.ip, seen = excluded.seen`,
+      device, name, ip, now, now);
+    return this.sql.exec('SELECT * FROM players WHERE id = ?', device).one();
+  }
+
+  scores({ device, name, results, ip }) {
+    if (!this.setting('scoresOpen', true)) return json({ error: 'scores paused' }, 503);
+    if (typeof device !== 'string' || !/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
+    if (this.limited('score-ip:' + ip, 60, 60_000) || this.limited('score-dev:' + device, 30, 60_000)) return json({ error: 'slow down' }, 429);
+    if (this.sql.exec('SELECT COUNT(*) AS n FROM players WHERE ip = ? AND created > ?', ip, Date.now() - 3600_000).one().n > 25) {
+      this.log('flag', { why: 'many new devices from one network', ip });
+      return json({ error: 'slow down' }, 429);
+    }
+    const p = this.player(device, cleanName(name) || 'Unregistered Elf', ip);
+    const accepted = [], rejected = [];
+    for (const r of Array.isArray(results) ? results.slice(0, 20) : []) {
+      const id = String(r?.runId || '').slice(0, 32);
+      if (!/^[a-f0-9]{16}$/.test(id)) continue;
+      const game = GAMES[r.gameId];
+      const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
+      let status = 'ok';
+      if (!game) status = 'unknown game';
+      else if (!(nice >= 0 && nice <= game.maxNice && naughty >= 0 && naughty <= game.maxNaughty)) status = 'over cap';
+      else if (p.banned) status = 'banned';
+      const exists = this.sql.exec('SELECT 1 FROM runs WHERE id = ?', id).toArray().length;
+      if (exists) { accepted.push(id); continue; }
+      this.sql.exec('INSERT INTO runs (id, player, game, nice, naughty, at, received, ip, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, device, String(r.gameId).slice(0, 40), nice || 0, naughty || 0, Number(r.at) || Date.now(), Date.now(), ip, status);
+      if (status !== 'ok') {
+        if (status === 'over cap') this.log('flag', { why: 'score over cap', device, game: r.gameId, nice, naughty });
+        rejected.push(id);
+        continue;
+      }
+      // Best per game, nice and naughty kept separately.
+      this.sql.exec(`INSERT INTO bests (player, game, nice, naughty, at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (player, game) DO UPDATE SET nice = MAX(nice, excluded.nice), naughty = MAX(naughty, excluded.naughty), at = excluded.at`,
+        device, r.gameId, nice, naughty, Date.now());
+      accepted.push(id);
+    }
+    return json({ accepted, rejected });
+  }
+
+  board(column, device) {
+    const rows = this.sql.exec(`SELECT p.id, p.name, SUM(b.nice) AS nice, SUM(b.naughty) AS naughty FROM bests b JOIN players p ON p.id = b.player
+      WHERE p.hidden = 0 AND p.banned = 0 GROUP BY p.id HAVING SUM(b.${column}) > 0 ORDER BY SUM(b.${column}) DESC, MIN(b.at) ASC LIMIT 25`).toArray();
+    return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty }));
+  }
+
+  leaderboard({ device }) {
+    const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me });
+  }
+
+  // ---------- rooms ----------
+  createRoom({ device, ip }) {
+    if (!this.setting('roomsOpen', true)) return json({ error: 'rooms closed' }, 503);
+    if (this.limited('room-ip:' + ip, 10, 600_000)) return json({ error: 'too many rooms' }, 429);
+    const banned = this.sql.exec('SELECT banned FROM players WHERE id = ?', String(device)).toArray()[0]?.banned;
+    if (banned) return json({ error: 'banned' }, 403);
+    this.sql.exec('UPDATE rooms SET closed = 1 WHERE closed = 0 AND seen < ?', Date.now() - 3 * 3600_000);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const bytes = crypto.getRandomValues(new Uint8Array(4));
+      const code = [...bytes].map(b => ROOM_ALPHABET[b % ROOM_ALPHABET.length]).join('');
+      const taken = this.sql.exec('SELECT 1 FROM rooms WHERE code = ? AND closed = 0', code).toArray().length;
+      if (taken) continue;
+      this.sql.exec(`INSERT INTO rooms (code, host, ip, created, seen, players, closed) VALUES (?, ?, ?, ?, ?, 0, 0)
+        ON CONFLICT (code) DO UPDATE SET host = excluded.host, ip = excluded.ip, created = excluded.created, seen = excluded.seen, players = 0, closed = 0`,
+        code, String(device).slice(0, 64), ip, Date.now(), Date.now());
+      this.log('room', { code, device });
+      return json({ code });
+    }
+    return json({ error: 'no free codes' }, 503);
+  }
+
+  checkRoom({ code, device, ip }) {
+    if (this.limited('join-ip:' + ip, 30, 60_000)) return json({ ok: false, reason: 'slow down' });
+    const room = this.sql.exec('SELECT * FROM rooms WHERE code = ?', code).toArray()[0];
+    if (!room || room.closed) return json({ ok: false, reason: 'No room with that code.' });
+    const banned = this.sql.exec('SELECT banned FROM players WHERE id = ?', String(device)).toArray()[0]?.banned;
+    if (banned) return json({ ok: false, reason: 'banned' });
+    return json({ ok: true, host: room.host === device });
+  }
+
+  updateRoom({ code, players, closed }) {
+    this.sql.exec('UPDATE rooms SET players = ?, seen = ?, closed = CASE WHEN ? THEN 1 ELSE closed END WHERE code = ?',
+      players | 0, Date.now(), closed ? 1 : 0, code);
+    return json({ ok: true });
+  }
+
+  // ---------- admin ----------
+  admin(route, body) {
+    const now = Date.now();
+    if (route === 'overview') {
+      const one = (q, ...a) => this.sql.exec(q, ...a).one().n;
+      return json({
+        settings: { scoresOpen: this.setting('scoresOpen', true), roomsOpen: this.setting('roomsOpen', true) },
+        counts: {
+          players: one('SELECT COUNT(*) AS n FROM players'),
+          activePlayers24h: one('SELECT COUNT(*) AS n FROM players WHERE seen > ?', now - 86400_000),
+          runs24h: one('SELECT COUNT(*) AS n FROM runs WHERE received > ?', now - 86400_000),
+          rejected24h: one("SELECT COUNT(*) AS n FROM runs WHERE received > ? AND status != 'ok'", now - 86400_000),
+          openRooms: one('SELECT COUNT(*) AS n FROM rooms WHERE closed = 0 AND seen > ?', now - 3 * 3600_000),
+          banned: one('SELECT COUNT(*) AS n FROM players WHERE banned = 1')
+        },
+        rooms: this.sql.exec('SELECT code, host, created, seen, players FROM rooms WHERE closed = 0 AND seen > ? ORDER BY seen DESC LIMIT 50', now - 3 * 3600_000).toArray(),
+        runs: this.sql.exec('SELECT r.id, r.player, p.name, r.game, r.nice, r.naughty, r.received, r.status FROM runs r LEFT JOIN players p ON p.id = r.player ORDER BY r.received DESC LIMIT 60').toArray(),
+        events: this.sql.exec('SELECT at, kind, detail FROM events ORDER BY id DESC LIMIT 60').toArray(),
+        games: Object.values(GAMES).map(g => ({ id: g.id, title: g.title, maxNice: g.maxNice, maxNaughty: g.maxNaughty }))
+      });
+    }
+    if (route === 'players') {
+      const q = '%' + String(body.query?.q || '') + '%';
+      return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
+        (SELECT COUNT(*) FROM runs r WHERE r.player = p.id) AS runs FROM players p LEFT JOIN bests b ON b.player = p.id
+        WHERE p.name LIKE ? OR p.id LIKE ? GROUP BY p.id ORDER BY p.seen DESC LIMIT 100`, q, q).toArray() });
+    }
+    let m;
+    if ((m = route.match(/^players\/([a-f0-9]{32})$/))) {
+      const id = m[1];
+      if ('banned' in body) this.sql.exec('UPDATE players SET banned = ? WHERE id = ?', body.banned ? 1 : 0, id);
+      if ('hidden' in body) this.sql.exec('UPDATE players SET hidden = ? WHERE id = ?', body.hidden ? 1 : 0, id);
+      if (typeof body.name === 'string') this.sql.exec("UPDATE players SET name = ?, note = 'renamed by admin' WHERE id = ?", cleanName(body.name), id);
+      if (body.resetScores) this.sql.exec('DELETE FROM bests WHERE player = ?', id);
+      if (body.banned) { // banning a player also closes rooms they host
+        for (const r of this.sql.exec('SELECT code FROM rooms WHERE host = ? AND closed = 0', id).toArray()) this.closeRoom(r.code);
+      }
+      this.log('admin', { player: id, ...body, query: undefined });
+      return json({ ok: true });
+    }
+    if ((m = route.match(/^runs\/([a-f0-9]{16})\/void$/))) {
+      const run = this.sql.exec('SELECT * FROM runs WHERE id = ?', m[1]).toArray()[0];
+      if (!run) return json({ error: 'not found' }, 404);
+      this.sql.exec("UPDATE runs SET status = 'voided' WHERE id = ?", m[1]);
+      // Rebuild that player's best for the game from remaining good runs.
+      this.sql.exec('DELETE FROM bests WHERE player = ? AND game = ?', run.player, run.game);
+      this.sql.exec(`INSERT INTO bests (player, game, nice, naughty, at) SELECT player, game, MAX(nice), MAX(naughty), MAX(received)
+        FROM runs WHERE player = ? AND game = ? AND status = 'ok' GROUP BY player, game`, run.player, run.game);
+      this.log('admin', { voided: m[1] });
+      return json({ ok: true });
+    }
+    if ((m = route.match(/^rooms\/([A-Z]{4})\/close$/))) {
+      this.closeRoom(m[1]);
+      this.log('admin', { closedRoom: m[1] });
+      return json({ ok: true });
+    }
+    if (route === 'settings') {
+      for (const key of ['scoresOpen', 'roomsOpen']) {
+        if (key in body) this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, JSON.stringify(!!body[key]));
+      }
+      this.log('admin', { settings: { scoresOpen: body.scoresOpen, roomsOpen: body.roomsOpen } });
+      return json({ ok: true });
+    }
+    return json({ error: 'not found' }, 404);
+  }
+
+  closeRoom(code) {
+    this.sql.exec('UPDATE rooms SET closed = 1 WHERE code = ?', code);
+  }
+}
+
+// ======================================================================
+// Room: relays JSON messages between up to MAX_PLAYERS phones.
+// Uses the WebSocket Hibernation API so idle rooms cost nothing.
+// ======================================================================
+export class Room {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/close') {
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.send(JSON.stringify({ type: 'closed' })); ws.close(4000, 'The room was closed.'); } catch (_) { /* gone */ }
+      }
+      return json({ ok: true });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    const code = url.searchParams.get('code');
+    if (url.searchParams.get('ok') !== '1') {
+      server.send(JSON.stringify({ type: 'error', error: url.searchParams.get('reason') || 'Room unavailable.' }));
+      server.close(4004, url.searchParams.get('reason') || 'Room unavailable.');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const sockets = this.ctx.getWebSockets().filter(ws => ws !== server);
+    const device = url.searchParams.get('device');
+    // A device reconnecting replaces its old socket.
+    for (const ws of sockets) if (ws.deserializeAttachment()?.device === device) { try { ws.close(4001, 'replaced'); } catch (_) { /* */ } }
+    const live = this.players().filter(p => p.device !== device);
+    if (live.length >= MAX_PLAYERS) {
+      server.send(JSON.stringify({ type: 'error', error: 'The room is full.' }));
+      server.close(4003, 'The room is full.');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const id = crypto.randomUUID().slice(0, 8);
+    // The device that created the room (per the Registry) is the host.
+    const host = url.searchParams.get('host') === '1';
+    server.serializeAttachment({ id, device, name: url.searchParams.get('name'), host, code, tokens: 10, at: Date.now() });
+    server.send(JSON.stringify({ type: 'welcome', id, players: this.publicPlayers() }));
+    this.broadcastPlayers();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  players() {
+    return this.ctx.getWebSockets().map(ws => ws.deserializeAttachment()).filter(a => a && a.id);
+  }
+  publicPlayers() { return this.players().map(({ id, name, host }) => ({ id, name, host })); }
+
+  broadcast(message, except) {
+    const text = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) if (ws !== except) { try { ws.send(text); } catch (_) { /* gone */ } }
+  }
+
+  broadcastPlayers() {
+    const players = this.publicPlayers();
+    this.broadcast({ type: 'players', players });
+    const code = this.players()[0]?.code;
+    if (code) this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/update', {
+      method: 'POST', body: JSON.stringify({ code, players: players.length })
+    }));
+  }
+
+  webSocketMessage(ws, raw) {
+    const me = ws.deserializeAttachment();
+    if (!me?.id) return;
+    // Token bucket: about 10 messages per second, 2 KB each.
+    const now = Date.now();
+    me.tokens = Math.min(10, me.tokens + (now - me.at) / 100);
+    me.at = now;
+    if (me.tokens < 1 || typeof raw !== 'string' || raw.length > 2048) {
+      ws.send(JSON.stringify({ type: 'error', error: 'slow down' }));
+      ws.serializeAttachment(me);
+      return;
+    }
+    me.tokens -= 1;
+    ws.serializeAttachment(me);
+    let msg;
+    try { msg = JSON.parse(raw); } catch (_) { return; }
+    if (msg?.type === 'message') this.broadcast({ type: 'message', from: me.id, data: msg.data }, ws);
+  }
+
+  webSocketClose(ws) {
+    ws.serializeAttachment({});
+    try { ws.close(); } catch (_) { /* already closed */ }
+    this.broadcastPlayers();
+  }
+
+  webSocketError(ws) { this.webSocketClose(ws); }
+}

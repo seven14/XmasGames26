@@ -1,0 +1,61 @@
+# Online: rooms, lists and the admin console
+
+One Cloudflare Worker (`worker/index.js`, config in `wrangler.toml`) serves
+the static site and the API. Two Durable Objects hold state:
+
+- **Registry** (one instance, SQLite): players, runs, best scores, bans,
+  rate limits, room directory, admin event log, kill switches.
+- **Room** (one per code): WebSocket relay using the Hibernation API.
+
+## Deploy
+
+```sh
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put ADMIN_TOKEN   # long random string, used by /admin.html
+npx wrangler secret put IP_SALT       # random string; IPs are stored only as salted hashes
+```
+
+Durable Objects with SQLite storage are available on the Workers Free plan.
+
+## Leaderboard: Naughty and Nice
+
+Every run reports ★ nice and ◆ naughty points. For each player the server
+keeps the best nice and best naughty per game, then sums across games:
+
+- **Nice List**: top total nice points.
+- **Naughty List**: top total naughty points.
+- A player's badge reads Nice while nice ≥ naughty, otherwise Naughty.
+
+Best-per-game (not sum of all runs) means grinding one game does not win.
+
+## API
+
+| Method | Path | |
+| --- | --- | --- |
+| POST | `/api/scores` | `{ device, name, results: [{ runId, gameId, nice, naughty, at }] }` |
+| GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me }` |
+| POST | `/api/rooms` | `{ device }` → `{ code }` |
+| GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | relay: `{type:'message', data}` |
+| * | `/api/admin/*` | Bearer `ADMIN_TOKEN` |
+
+Room codes are four consonants (no vowels, so no accidental words), up to
+eight players, closed after three idle hours.
+
+## Abuse controls
+
+- Scores over a game's cap, unknown games and banned players are rejected
+  and logged. Caps come straight from `web/src/core/games.js`.
+- Rate limits: scores 60/min per network and 30/min per device; rooms 10 per
+  10 minutes per network; joins 30/min; room messages about 10/s, 2 KB each.
+- Names: control and bidi characters stripped, 32 characters, crude-word
+  filter (replaced with "Coal Recipient ###"). Admin can rename.
+- Device ids from other players are never sent to clients in full.
+- IP addresses are stored only as salted hashes.
+
+## Admin console (`/admin.html`)
+
+Counts (players, active, runs, rejected, rooms, bans), kill switches for new
+scores and new rooms, open rooms with Close, players with Hide, Ban, Rename
+and Reset scores, recent runs with Void, and an event log including flags
+for over-cap scores and many new devices from one network.

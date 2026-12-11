@@ -1,0 +1,107 @@
+// Integration tests for the Worker API. Start it first:
+//   printf 'ADMIN_TOKEN=devtoken123\n' > .dev.vars && npx wrangler dev --port 8787
+//   XG26_URL=http://127.0.0.1:8787 ADMIN_TOKEN=devtoken123 npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+
+const BASE = process.env.XG26_URL || 'http://127.0.0.1:8787';
+const TOKEN = process.env.ADMIN_TOKEN || 'devtoken123';
+const up = await fetch(BASE + '/api/health').then(r => r.ok, () => false);
+const opts = { skip: up ? false : 'Worker not running at ' + BASE };
+
+const dev = () => randomBytes(16).toString('hex');
+const run = () => randomBytes(8).toString('hex');
+const post = (path, body, headers = {}) => fetch(BASE + '/api/' + path, {
+  method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body)
+}).then(async r => ({ status: r.status, body: await r.json() }));
+const admin = (path, body) => body
+  ? post('admin/' + path, body, { authorization: 'Bearer ' + TOKEN })
+  : fetch(BASE + '/api/admin/' + path, { headers: { authorization: 'Bearer ' + TOKEN } }).then(r => r.json());
+
+test('scores: accepted, capped, deduplicated, and on the lists', opts, async () => {
+  const device = dev();
+  const good = run(), greedy = run();
+  const r = await post('scores', { device, name: 'TestElf ' + device.slice(0, 4), results: [
+    { runId: good, gameId: 'eula', nice: 900, naughty: 400 },
+    { runId: greedy, gameId: 'eula', nice: 99999, naughty: 0 },
+    { runId: run(), gameId: 'nope', nice: 1, naughty: 1 }
+  ] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.accepted, [good]);
+  assert.ok(r.body.rejected.includes(greedy));
+  const again = await post('scores', { device, name: 'x', results: [{ runId: good, gameId: 'eula', nice: 900, naughty: 400 }] });
+  assert.deepEqual(again.body.accepted, [good]);
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.ok(lb.nice.some(p => p.id === device && p.nice === 900));
+  assert.ok(lb.naughty.some(p => p.id === device && p.naughty === 400));
+  assert.ok(lb.nice.every(p => p.id === device || p.id.length === 8), 'other device ids are truncated');
+});
+
+test('names are cleaned', opts, async () => {
+  const device = dev();
+  await post('scores', { device, name: 'shit‮head', results: [{ runId: run(), gameId: 'eula', nice: 5, naughty: 0 }] });
+  const { players } = await admin('players?q=' + device);
+  assert.match(players[0].name, /^Coal Recipient/);
+});
+
+test('admin: auth required, hide, ban, void', opts, async () => {
+  const noAuth = await fetch(BASE + '/api/admin/overview');
+  assert.equal(noAuth.status, 401);
+  const wrong = await fetch(BASE + '/api/admin/overview', { headers: { authorization: 'Bearer nope' } });
+  assert.equal(wrong.status, 401);
+  const device = dev(), id = run();
+  await post('scores', { device, name: 'Cheaty', results: [{ runId: id, gameId: 'santa-after-hours', nice: 1500, naughty: 0 }] });
+  await admin('players/' + device, { hidden: true });
+  let lb = await fetch(BASE + '/api/leaderboard').then(r => r.json());
+  assert.ok(!lb.nice.some(p => p.name === 'Cheaty'));
+  await admin('players/' + device, { hidden: false });
+  await admin(`runs/${id}/void`, {});
+  lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.ok(!lb.nice.some(p => p.id === device));
+  await admin('players/' + device, { banned: true });
+  const banned = await post('scores', { device, name: 'Cheaty', results: [{ runId: run(), gameId: 'eula', nice: 10, naughty: 0 }] });
+  assert.equal(banned.body.accepted.length, 0);
+  const overview = await admin('overview');
+  assert.ok(overview.counts.banned >= 1);
+});
+
+function socket(code, device, name) {
+  const ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/rooms/${code}/ws?device=${device}&name=${encodeURIComponent(name)}`);
+  const inbox = [];
+  const waiters = [];
+  ws.onmessage = e => { const m = JSON.parse(e.data); inbox.push(m); waiters.splice(0).forEach(w => w()); };
+  ws.next = async (type, ms = 4000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const i = inbox.findIndex(m => m.type === type);
+      if (i >= 0) return inbox.splice(i, 1)[0];
+      if (Date.now() > end) throw new Error('timeout waiting for ' + type);
+      await new Promise(r => { waiters.push(r); setTimeout(r, 100); });
+    }
+  };
+  ws.closed = new Promise(r => ws.addEventListener('close', e => r(e)));
+  return ws;
+}
+
+test('rooms: create, join, relay, close', opts, async () => {
+  const host = dev(), guest = dev();
+  const { body } = await post('rooms', { device: host });
+  assert.match(body.code, /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
+  const a = socket(body.code, host, 'Host Elf');
+  const welcome = await a.next('welcome');
+  assert.equal(welcome.players.find(p => p.id === welcome.id).host, true);
+  const b = socket(body.code, guest, 'Guest Elf');
+  await b.next('welcome');
+  const list = await a.next('players');
+  assert.ok(list.players.length >= 1);
+  b.send(JSON.stringify({ type: 'message', data: { kind: 'bell' } }));
+  const msg = await a.next('message');
+  assert.deepEqual(msg.data, { kind: 'bell' });
+  const nobody = socket('ZZZZ', guest, 'Lost Elf');
+  assert.equal((await nobody.next('error')).error, 'No room with that code.');
+  await admin(`rooms/${body.code}/close`, {});
+  const closed = await b.closed;
+  assert.equal(closed.code, 4000);
+  a.close();
+});

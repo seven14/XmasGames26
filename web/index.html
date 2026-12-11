@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102c24">
+<title>XG26 · A Christmas Storybook of Games</title>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/book.css">
+</head>
+<body class="xg26">
+<div class="shell">
+  <header class="masthead">
+    <span class="seal" aria-hidden="true">❄</span>
+    <div class="mast-text">
+      <span class="overline">The North Pole Press presents</span>
+      <strong>A Christmas Storybook of Games</strong>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <span class="badge" id="player-chip" title="Your name, as filed by the Department">👤 <span id="player-name"></span></span>
+    <span class="badge" id="verdict"></span>
+    <span class="badge" id="totals"></span>
+  </div>
+
+  <nav class="tabs" aria-label="Storybook sections">
+    <button type="button" class="tab" data-view="story" aria-current="page">📖 Story</button>
+    <button type="button" class="tab" data-view="contents">☰ Contents</button>
+    <button type="button" class="tab" data-view="leaderboard">★ Lists</button>
+    <button type="button" class="tab" data-view="room">⇄ Play together</button>
+    <button type="button" class="tab" data-view="settings">⚙ Settings</button>
+  </nav>
+
+  <main>
+    <!-- STORY -->
+    <section class="view panel page" id="view-story" aria-live="polite">
+      <canvas id="illustration" aria-hidden="true"></canvas>
+      <p class="phase" id="chapter-kicker"></p>
+      <h1 id="chapter-title"></h1>
+      <div id="chapter-text"></div>
+      <p class="segue" id="chapter-segue" hidden></p>
+      <div id="chapter-result" class="notice" hidden></div>
+      <div class="actions">
+        <button type="button" class="button secondary" id="prev">◀ Back</button>
+        <button type="button" class="button" id="next">Turn the page ▶</button>
+        <button type="button" class="button" id="play" hidden>Play</button>
+        <button type="button" class="button secondary" id="skip-nightmare" hidden>Sleep soundly (skip)</button>
+      </div>
+      <p class="small page-number" id="page-number"></p>
+    </section>
+
+    <!-- CONTENTS -->
+    <section class="view panel" id="view-contents" hidden>
+      <p class="phase">Table of contents</p>
+      <h2>Contents</h2>
+      <ol id="contents" class="contents"></ol>
+      <p class="small">Chapters open in story order. Finish a chapter's game to turn to the next one.</p>
+    </section>
+
+    <!-- LEADERBOARD -->
+    <section class="view panel" id="view-leaderboard" hidden>
+      <p class="phase">Department of Naughty-List Adjudication</p>
+      <h2>The Lists</h2>
+      <p class="small">Every game pays out ★ nice points for doing it properly and ◆ naughty points for adverse rulings, catches and shenanigans. Your best run per game counts. Top the Nice List or, if you must, the Naughty List.</p>
+      <div id="lists-status" class="notice" hidden></div>
+      <div class="lists">
+        <div><h3 class="list-title verdict-nice badge">Nice List</h3><ol id="nice-list" class="board"></ol></div>
+        <div><h3 class="list-title verdict-naughty badge">Naughty List</h3><ol id="naughty-list" class="board"></ol></div>
+      </div>
+      <h3>Your personal best</h3>
+      <table class="bests" id="bests"></table>
+    </section>
+
+    <!-- ROOM -->
+    <section class="view panel" id="view-room" hidden>
+      <p class="phase">Multiplayer · each player on their own phone</p>
+      <h2>Play together</h2>
+      <div id="room-lobby">
+        <p>Host a room on one phone and let everyone else scan the code, or type the four letters.</p>
+        <div class="actions">
+          <button type="button" class="button" id="host">Host a room</button>
+        </div>
+        <form id="join-form" class="join">
+          <label for="join-code">Room code</label>
+          <input id="join-code" autocomplete="off" autocapitalize="characters" maxlength="4" inputmode="text" placeholder="BCDF">
+          <button type="submit" class="button secondary">Join</button>
+        </form>
+      </div>
+      <div id="room-live" hidden>
+        <p class="room-code">Room <strong id="room-code"></strong></p>
+        <div id="qr-wrap" class="qr-wrap" hidden>
+          <canvas id="qr" width="300" height="300" aria-label="QR code to join this room"></canvas>
+          <div id="consent" class="consent" role="dialog" aria-label="Festive cookie consent">
+            <strong>🍪 We value your festive privacy</strong>
+            <p class="small">This QR code uses cookies (gingerbread, shortbread and one suspicious fruitcake) to improve your scanning experience.</p>
+            <div class="actions">
+              <button type="button" class="button" id="consent-accept">Accept all cookies</button>
+              <button type="button" class="button secondary" id="consent-manage">Manage preferences</button>
+            </div>
+            <div id="consent-prefs" hidden></div>
+          </div>
+          <button type="button" class="button secondary tiny" id="hold-rudolph" hidden>Hold still, Rudolph</button>
+        </div>
+        <p id="room-status" class="small" role="status"></p>
+        <h3>Players</h3>
+        <ul id="room-players" class="players"></ul>
+        <div class="actions">
+          <button type="button" class="button secondary" id="bell">🔔 Ring the bell</button>
+          <select id="room-game" aria-label="Game to play together"></select>
+          <button type="button" class="button" id="room-start">Start game for everyone</button>
+          <button type="button" class="button danger" id="leave">Leave room</button>
+        </div>
+        <p class="small" id="room-hint"></p>
+      </div>
+      <p class="small" id="room-offline" hidden>Multiplayer needs a connection. Every game still works single player offline.</p>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view panel" id="view-settings" hidden>
+      <p class="phase">Preferences</p>
+      <h2>Settings</h2>
+      <label class="row"><input type="checkbox" id="set-muted"> Mute all sound</label>
+      <label class="row"><input type="checkbox" id="set-tilt"> Use phone tilt where a game supports it</label>
+      <label class="row"><input type="checkbox" id="set-online"> Send my scores to the online lists</label>
+      <hr class="rule">
+      <p class="small">Your name comes from the End User License Agreement certificate. Names are shown as text only. No email, no account.</p>
+      <div class="actions">
+        <button type="button" class="button secondary" id="reset-progress">Start the book over</button>
+      </div>
+    </section>
+  </main>
+  <p class="footer small" id="footer">XG26 · Fictional holiday nonsense · Works offline.</p>
+</div>
+<dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button" type="button" id="toast-ok">OK</button></div></dialog>
+<script type="module" src="src/core/shell.js"></script>
+</body>
+</html>
