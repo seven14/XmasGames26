@@ -245,7 +245,7 @@ function tick(dt) {
 function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
 function box(x, y, w, h, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
 function label(text, x, y, color = '#fff0cf', size = 10) {
-  ctx.fillStyle = color; ctx.font = `800 ${size}px ${look.tier >= 4 ? '"Comic Sans MS", cursive' : 'system-ui'}`; ctx.textAlign = 'center'; ctx.fillText(text, x, y);
+  ctx.fillStyle = color; ctx.font = `800 ${size}px ${look.tier >= 4 ? '"Comic Sans MS", "Chalkboard SE", casual, sans-serif' : 'system-ui'}`; ctx.textAlign = 'center'; ctx.fillText(text, x, y);
 }
 // The glass ornament: glint, cap, and cracks that grow as integrity drops.
 function glass(x, y, hp, r = 7.5) {

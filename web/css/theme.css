@@ -15,7 +15,7 @@
   --focus: #f0a030;
   --serif: Georgia, "Times New Roman", serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive;
+  --hand: "Comic Sans MS", "Chalkboard SE", "Chalkboard", "Comic Neue", casual, system-ui, sans-serif;
   --decay: 0;
 
   /* --xg-* design tokens: games use these instead of literal colours and

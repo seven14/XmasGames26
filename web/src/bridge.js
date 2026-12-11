@@ -328,7 +328,7 @@
     '  --ev: #102c24; --ev2: #265443; --pine: #173c31; --gold: #e3bf77; --gold2: #c08f56; --paper: #fbf3df;',
     '  --ink: #242e25; --edge: #ab8349; --cream: #f8edd6; --nice: #1f4e8c; --naughty: #2b2320; --focus: #f0a030;',
     '  --serif: Georgia, "Times New Roman", serif; --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;',
-    '  --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive; --bar: 46px;',
+    '  --hand: "Comic Sans MS", "Chalkboard SE", "Chalkboard", "Comic Neue", casual, system-ui, sans-serif; --bar: 46px;',
     '  font: 16px/1.45 var(--serif); color: var(--ink); -webkit-text-size-adjust: 100% }',
     '* { box-sizing: border-box }',
     '[hidden] { display: none !important }',
@@ -400,7 +400,7 @@
     ':host([data-tier="3"]) .card { transform: rotate(-.6deg) }',
     ':host([data-tier="4"]) { font-family: var(--hand) }',
     ':host([data-tier="4"]) h2, :host([data-tier="4"]) .bar .title, :host([data-tier="4"]) .btn { font-family: var(--hand) }',
-    ':host([data-tier="4"]) .card { transform: rotate(-1.2deg); clip-path: polygon(0 1%,12% 0,35% 1%,66% 0,100% 1%,100% 99%,72% 100%,42% 99%,0 100%) }',
+    ':host([data-tier="4"]) .card { transform: rotate(-.5deg); clip-path: polygon(0 1%,12% 0,35% 1%,66% 0,100% 1%,100% 99%,72% 100%,42% 99%,0 100%) }',
     '@media (prefers-reduced-motion: no-preference) { :host(:not([data-motion="reduce"])) .card { animation: drop .18s ease-out } }',
     '@keyframes drop { from { transform: translateY(-10px); opacity: 0 } }'
   ].join('\n');
