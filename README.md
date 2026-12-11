@@ -11,7 +11,7 @@ with ever less effort as the Christmas deadline approaches. Art, UI and sound
 visibly **devolve** chapter by chapter, from gold-trimmed stationery to
 cardboard and crayon. Only Jacob Shelfley, the shelf elf, gets better.
 
-**Play the beta:** https://xg26.sosborn.workers.dev
+
 
 ## Status
 
