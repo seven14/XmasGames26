@@ -499,12 +499,20 @@ function render(now) {
   // One relaxed sway every four beats, from the audio clock (as in the demo)
   const elapsed = playing && track.ctx ? Math.max(0, track.ctx.currentTime - track.beatOrigin) : 0;
   const age = calm ? 0 : elapsed * (track.bpm / 60) / 4;
-  const scale = Math.min(width / 1500, height * 0.36 / RIG.height) * 1.0;
+  // Landscape: Santa steps to the left of the credits and stands tall,
+  // instead of shrinking under them.
+  const wide = width > height * 1.25;
+  const scale = wide ? Math.min(width * 0.3 / 900, height * 0.72 / RIG.height) : Math.min(width / 1500, height * 0.36 / RIG.height);
+  const x = wide ? width * 0.15 : width / 2;
   const floorY = height * 0.97;
+  // The decay jitter and outlines are screen sizes; on a small Santa they
+  // swamp the drawing, so they shrink with him (full strength from ~300 px).
+  const k = Math.max(0.3, Math.min(1, RIG.height * scale / 300));
+  pen.look = { ...look, wobble: look.wobble * k, outline: 1 + (look.outline - 1) * k };
   ctx.fillStyle = `hsla(${rig.hue}, 80%, 55%, 0.22)`;
-  ctx.beginPath(); ctx.ellipse(width / 2, floorY - 6, Math.min(width * 0.32, 160), 18, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, floorY - 6, Math.min(width * (wide ? 0.14 : 0.32), 160), 18, 0, 0, Math.PI * 2); ctx.fill();
   pen.tick(now / 1000);
-  santa.draw({ x: width / 2, y: floorY - RIG.groundOffset * scale, scale, dance: dancePose(0, age), expression: 'patrol', shades: true });
+  santa.draw({ x, y: floorY - RIG.groundOffset * scale, scale, dance: dancePose(0, age), expression: 'patrol', shades: true });
   requestAnimationFrame(render);
 }
 requestAnimationFrame(render);

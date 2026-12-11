@@ -43,6 +43,12 @@ let stage = 'idle', completed = 0, rotation = 0, deadline = 0, practice = false;
 let trace = [], pointer = null, previous = null, remaining = 95, rejects = 0, accepted = false, stress = 0, strokeTravel = 0;
 let paused = false, pausedAt = 0, startAfterDesign = false, verdictAge = 0, lastScore = 0;
 let view = { scale: 1, x: 0, y: 0 };
+// Touch help (fingers hide the line): the cutter tip floats above the
+// fingertip, held at the offset the finger had from the START pin when the
+// stroke began, and touch gets a wider match tolerance than a mouse.
+// Lifting the finger still restarts the cut; that part is the challenge.
+const TOUCH = { reach: 64, lift: 38, tolerance: 1.35 };
+let tipOffset = [0, 0], touchStroke = false;
 
 const current = () => order[Math.min(completed, order.length - 1)];
 const nearest = (p, samples) => Math.sqrt(samples.reduce((best, q) => Math.min(best, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2), Infinity));
@@ -61,8 +67,9 @@ function quality() {
   const relative = rotation - current().angle;
   const turned = trace.map(p => rotate(p, relative));
   const guide = current().samples;
-  const coverage = guide.filter(p => nearest(p, turned) <= rules.tolerance).length / guide.length;
-  const precision = turned.filter(p => nearest(p, guide) <= rules.tolerance).length / turned.length;
+  const tolerance = rules.tolerance * (touchStroke ? TOUCH.tolerance : 1);
+  const coverage = guide.filter(p => nearest(p, turned) <= tolerance).length / guide.length;
+  const precision = turned.filter(p => nearest(p, guide) <= tolerance).length / turned.length;
   return Math.round(100 * coverage * precision);
 }
 
@@ -85,6 +92,34 @@ function startPin([x, y]) {
   ctx.fillStyle = '#1f4e8c'; ctx.beginPath(); ctx.moveTo(x, y - 26); ctx.lineTo(x + 16, y - 21); ctx.lineTo(x, y - 16); ctx.closePath(); ctx.fill();
   ctx.font = 'bold 9px ui-monospace, monospace'; ctx.fillStyle = '#2b2320'; ctx.textAlign = 'left';
   ctx.fillText('START', x + 12, y + 4);
+  ctx.restore();
+}
+
+// Where to put a finger so the floating tip lands on the START pin.
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const spotFor = ([x, y]) => [x, y > 300 - TOUCH.lift - 24 ? y - TOUCH.lift : y + TOUCH.lift];
+function fingerSpot(pin) {
+  const [x, y] = spotFor(pin);
+  ctx.save();
+  ctx.setLineDash([3, 4]); ctx.lineWidth = 2; ctx.strokeStyle = '#2b2320';
+  ctx.beginPath(); ctx.moveTo(pin[0], pin[1] + (y > pin[1] ? 10 : -10)); ctx.lineTo(x, y + (y > pin[1] ? -15 : 15)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, 15, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = 'bold 8px ui-monospace, monospace'; ctx.fillStyle = '#2b2320'; ctx.textAlign = 'center';
+  ctx.fillText('FINGER', x, y + 3);
+  ctx.restore();
+}
+// The floating cutter tip and a thin tether back to the finger.
+function cutterTip([x, y]) {
+  const [fx, fy] = [x - tipOffset[0], y - tipOffset[1]];
+  ctx.save();
+  if (Math.hypot(tipOffset[0], tipOffset[1]) > 8) {
+    ctx.setLineDash([2, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#2b232099';
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.lineWidth = 2; ctx.strokeStyle = '#1f4e8c';
+  ctx.beginPath(); ctx.arc(x, y, 7, 0, TAU); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - 11, y); ctx.lineTo(x - 4, y); ctx.moveTo(x + 4, y); ctx.lineTo(x + 11, y);
+  ctx.moveTo(x, y - 11); ctx.lineTo(x, y - 4); ctx.moveTo(x, y + 4); ctx.lineTo(x, y + 11); ctx.stroke();
   ctx.restore();
 }
 
@@ -142,7 +177,8 @@ function draw() {
       path(guide, true); ctx.setLineDash([4, 5]); ctx.lineWidth = 2; ctx.strokeStyle = '#663c29'; ctx.stroke(); ctx.setLineDash([]);
     }
   }
-  if (stage === 'trace' && !trace.length) startPin(shape[0]);
+  if (stage === 'trace' && !trace.length) { startPin(shape[0]); if (coarse()) fingerSpot(shape[0]); }
+  if (stage === 'trace' && pointer !== null && touchStroke && previous) cutterTip(previous.point);
   if (stage === 'verdict') stamp(accepted);
   if (stage === 'end' && !framed) {
     ctx.fillStyle = '#183c34ed'; ctx.fillRect(16, 112, 268, 76);
@@ -198,7 +234,7 @@ function setStage(next, message) {
   } else if (next === 'trace') {
     note.textContent = completed === order.length - 1
       ? 'Surprise! Cut out the cookie you drew. Start at the START pin.'
-      : 'Start at the START pin. Follow the whole dashed outline in one stroke.';
+      : coarse() ? 'Put your finger on the FINGER ring. The cutter tip floats above it. Trace the whole outline in one stroke.' : 'Start at the START pin. Follow the whole dashed outline in one stroke.';
   } else if (next === 'judge') {
     note.textContent = 'Rotate your cookie until it fits the inspector’s dashed outline.';
     button('↶ 10°', () => turn(-10), false, 'rotate-left');
@@ -332,10 +368,14 @@ function clock() {
 }
 
 // ---------- input ----------
-function position(e) {
+function rawPosition(e) {
   const rect = board.getBoundingClientRect();
   return [((e.clientX - rect.left) * board.width / rect.width - view.x) / view.scale,
     ((e.clientY - rect.top) * board.height / rect.height - view.y) / view.scale];
+}
+function position(e) {
+  const [x, y] = rawPosition(e);
+  return stage === 'trace' ? [x + tipOffset[0], y + tipOffset[1]] : [x, y];
 }
 
 board.addEventListener('pointerdown', e => {
@@ -348,8 +388,17 @@ board.addEventListener('pointerdown', e => {
     return;
   }
   if (expired()) return;
+  const pin = current().points[0];
+  const finger = rawPosition(e);
+  touchStroke = e.pointerType === 'touch';
+  if (touchStroke ? dist(finger, pin) > TOUCH.reach : dist(finger, pin) > 22) {
+    tipOffset = [0, 0];
+    get('feedback').textContent = touchStroke ? 'Touch near the START pin. The cutter tip floats above your finger.' : 'Begin at the START pin.';
+    return;
+  }
+  // Touch: the tip snaps to the pin and keeps that offset from the finger.
+  tipOffset = touchStroke ? [pin[0] - finger[0], pin[1] - finger[1]] : [0, 0];
   const point = position(e);
-  if (dist(point, current().points[0]) > 22) { get('feedback').textContent = 'Begin at the START pin.'; return; }
   pointer = e.pointerId; board.setPointerCapture(pointer);
   previous = { point, time: e.timeStamp }; strokeOrigin = point; trace = [point]; stress = 0; strokeTravel = 0;
   get('feedback').textContent = ''; draw();
@@ -442,7 +491,7 @@ if (framed) {
         'At the inspector’s bench, rotate your cookie 10° at a time until it matches the dashed outline, then Submit.',
         'Approved cookies still need boxing before the timer runs out. Rejected ones can be recut or rotated again.'
       ],
-      phone: 'Trace with one finger. Lift only when the outline is closed.',
+      phone: 'Put your finger on the FINGER ring below the START pin. The cutter tip floats above your finger so you can see the line. Lift only when the outline is closed: lifting early restarts the cut.',
       desktop: 'Trace with the mouse held down. Esc opens the Menu, which pauses the timer.',
       example(c, w, h) {
         const s = h / 300;
