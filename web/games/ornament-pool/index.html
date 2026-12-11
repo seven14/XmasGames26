@@ -20,7 +20,7 @@
 :root{color-scheme:dark;font:16px system-ui,sans-serif;color:#f9eed9;background:#121411}
 *{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{width:100vw;height:100dvh;display:block;touch-action:none;background:#292321}
 .hud{position:absolute;inset:0;pointer-events:none;padding:clamp(12px,3vw,32px);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.hud h1{font:clamp(21px,3vw,35px)/1 Georgia,serif;margin:0 0 8px}.hud p{margin:0;font-size:.83rem}.hud section,.meter{padding:12px 15px;border-radius:10px;background:#181611dc;border:1px solid #ead6ad38}.meter{white-space:nowrap;font-variant-numeric:tabular-nums}
-.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#15110b40;padding:16px}.overlay[hidden],.reticle[hidden]{display:none}.panel{width:min(100%,390px);border:1px solid #ffdf9e55;border-radius:18px;padding:26px;background:#221b16f2;box-shadow:0 20px 85px #0009}.panel h2{font:36px/1 Georgia,serif;margin:0 0 14px}.panel p{line-height:1.5;color:#dfd1bc;margin:0 0 18px}.panel p:empty{display:none}button{font:inherit;padding:9px 15px;border-radius:8px;border:1px solid #d7a45f;color:#21180d;background:#edcb8e;cursor:pointer}button:disabled{opacity:.6;cursor:default}button.secondary{margin-left:7px;background:transparent;color:#f9eed9}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#15110b40;padding:16px}.overlay[hidden],.reticle[hidden]{display:none}.op-panel{width:min(100%,390px);border:1px solid #ffdf9e55;border-radius:18px;padding:26px;background:#221b16f2;color:#f9eed9;box-shadow:0 20px 85px #0009}.op-panel h2{font:36px/1 Georgia,serif;margin:0 0 14px}.op-panel p{line-height:1.5;color:#dfd1bc;margin:0 0 18px}.op-panel p:empty{display:none}button{font:inherit;padding:9px 15px;border-radius:8px;border:1px solid #d7a45f;color:#21180d;background:#edcb8e;cursor:pointer}button:disabled{opacity:.6;cursor:default}button.secondary{margin-left:7px;background:transparent;color:#f9eed9}
 .touch-controls{position:absolute;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
 .touch-controls[hidden]{display:none}
 .touch-controls button,.joystick,.look-pad{pointer-events:auto;touch-action:none;-webkit-touch-callout:none}
@@ -31,12 +31,12 @@
 .look-pad span{position:static;border:1px solid #eed4a83d;border-radius:8px;background:#181611d8;padding:7px 10px}
 .touch-menu{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 52px);right:max(14px,env(safe-area-inset-right));min-height:44px}
 .hud{padding-top:max(12px,env(safe-area-inset-top),3vw);padding-left:max(12px,env(safe-area-inset-left),3vw);padding-right:max(12px,env(safe-area-inset-right),3vw)}
-.overlay{overflow:auto;overscroll-behavior:contain}.panel{margin:auto}
-@media(max-width:520px){.hud section,.meter{padding:8px 10px}.hud p{font-size:.71rem}.panel{padding:22px}}
+.overlay{overflow:auto;overscroll-behavior:contain}.op-panel{margin:auto}
+@media(max-width:520px){.hud section,.meter{padding:8px 10px}.hud p{font-size:.71rem}.op-panel{padding:22px}}
 .reticle{position:absolute;left:50%;top:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 0 2px #000;pointer-events:none}
 .readouts{display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap}.readouts .meter{font-size:.8rem;padding:8px 10px}.hud section{flex-shrink:0}
-#pipe-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.pipe-label{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--pipe);background:#161515ea;color:#fff;padding:3px 6px;border-radius:5px;font-size:clamp(10px,2.4vw,14px);white-space:nowrap}.notice{position:absolute;top:24%;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;padding:6px 11px;border-radius:7px;background:#17120de8}.notice:empty{display:none}
-@media(max-width:750px){.hud{display:grid;justify-content:start;gap:5px}.hud h1{font-size:21px}.hud section{width:max-content}.readouts{justify-content:flex-start}.readouts .meter{padding:4px 6px;font-size:.71rem}.touch-menu{top:auto;bottom:calc(max(20px,env(safe-area-inset-bottom)) + 38px)}.notice{top:29%}}
+#pipe-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.pipe-label{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--pipe);background:#161515ea;color:#fff;padding:3px 6px;border-radius:5px;font-size:clamp(10px,2.4vw,14px);white-space:nowrap}.op-notice{position:absolute;top:24%;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;padding:7px 13px;border-radius:7px;background:#17120df2;color:#fff4dd;font-weight:700;border:1px solid #fff4dd55}.op-notice:empty{display:none}
+@media(max-width:750px){.hud{display:grid;justify-content:start;gap:5px}.hud h1{font-size:21px}.hud section{width:max-content}.readouts{justify-content:flex-start}.readouts .meter{padding:4px 6px;font-size:.71rem}.touch-menu{top:auto;bottom:calc(max(20px,env(safe-area-inset-bottom)) + 38px)}.op-notice{top:29%}}
 .look-setting{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:0 0 18px;color:#dfd1bc;font-size:.9rem}
 .look-setting input{grid-column:1/-1;width:100%;margin:0;min-height:28px;accent-color:#edcb8e;touch-action:pan-y}
 .look-setting output{font-variant-numeric:tabular-nums}
@@ -74,7 +74,7 @@
 <circle cx="35" cy="11" r="4" fill="#f2cfad"/><path d="M32 12q3 4 7-1l-1 6-5 1z" fill="#fff5e8"/><path d="M29 10q0-8 10-7l3 7z" fill="#bd283d"/><path d="M30 9h11" stroke="#fff5e8" stroke-width="2"/><circle cx="41" cy="4" r="2" fill="#fff5e8"/>
 </svg>
 <div id="pipe-labels" aria-hidden="true"></div>
-<div class="notice" id="notice" role="status" data-ui="notice"></div>
+<div class="op-notice" id="notice" role="status" data-ui="notice"></div>
 <div id="floor-banner" class="floor-banner" role="status" aria-atomic="true" hidden>
   <span class="floor-symbol" id="floor-symbol" aria-hidden="true"></span>
   <strong class="floor-word" id="floor-word"></strong><span class="floor-detail" id="floor-detail"></span>
@@ -87,7 +87,7 @@
   <button type="button" class="touch-menu" id="touch-menu">Menu</button>
 </div>
 <div class="overlay" id="overlay">
-<section class="panel">
+<section class="op-panel">
 <h2 id="overlay-title">Sort the ornaments</h2>
 <p id="objective">Throw each ornament into its matching center pipe. Earn 25 points per ornament and a bonus for clearing the arena before time runs out.</p>
 <p id="control-help">WASD to move. Mouse to aim. Hold left click to grab and release to throw. Shift to run. Q to turn around. Esc to pause.</p>
