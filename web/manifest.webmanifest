@@ -1,0 +1,17 @@
+{
+  "name": "XG26 · A Christmas Storybook of Games",
+  "short_name": "XG26",
+  "description": "A Christmas storybook of ragebait mini-games.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#102c24",
+  "theme_color": "#102c24",
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

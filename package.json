@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "serve": "python3 -m http.server 8080 --directory web",
-    "deploy": "wrangler deploy",
+    "icons": "node scripts/make-icons.mjs",
+    "dev": "node scripts/make-icons.mjs && wrangler dev",
+    "serve": "node scripts/make-icons.mjs && python3 -m http.server 8080 --directory web",
+    "deploy": "node scripts/make-icons.mjs && wrangler deploy",
     "test": "node --test tests/*.test.mjs"
   },
   "devDependencies": {

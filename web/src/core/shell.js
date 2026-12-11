@@ -558,6 +558,39 @@ function renderSettings() {
   $('#set-unc').checked = !!s.unc;
   $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
+  renderFullscreen();
+}
+
+// Full screen: real full screen where the browser has it; on iPhone Safari
+// (no page full screen) the Add to Home Screen steps. See src/fullscreen.js.
+function renderFullscreen() {
+  const FS = window.XG26FS, box = $('#fs-actions'), steps = $('#fs-steps');
+  if (!FS || !box) return;
+  box.replaceChildren();
+  const mode = FS.mode();
+  if (mode === 'standalone') {
+    const note = document.createElement('p'); note.className = 'small';
+    note.textContent = 'Full screen: on. You opened XG26 from your Home Screen.';
+    box.append(note); steps.hidden = true; return;
+  }
+  const button = (text, action, onclick) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'button secondary'; b.dataset.action = action; b.textContent = text; b.onclick = onclick;
+    box.append(b); return b;
+  };
+  if (mode === 'api') {
+    const b = button(FS.label(), 'fullscreen', () => FS.toggle().then(() => { b.textContent = FS.label(); }));
+    document.addEventListener('fullscreenchange', () => { b.textContent = FS.label(); });
+  }
+  if (mode === 'homescreen' || FS.ios || FS.android) {
+    button(mode === 'homescreen' ? 'Full screen: Add to Home Screen' : 'Add to Home Screen (stays full screen)', 'homescreen', () => {
+      $('#fs-why').textContent = mode === 'homescreen'
+        ? 'Safari on iPhone cannot make a web page full screen. Added to your Home Screen, XG26 opens like an app, with no browser bars.'
+        : 'Full screen ends each time the page changes. Added to your Home Screen, XG26 stays full screen.';
+      $('#fs-list').replaceChildren(...FS.steps().map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+      steps.hidden = !steps.hidden;
+    });
+  }
 }
 
 // ---------- navigation ----------

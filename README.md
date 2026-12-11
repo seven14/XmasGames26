@@ -70,6 +70,14 @@ There is no build step, and `npm run serve` is enough to play the whole book. Ad
 `?unlockall` to the storybook URL to open every chapter while testing, and
 `?decay=0..1` to a game's own URL to see it at any point in the decay.
 
+**Full screen:** the Menu in every game and the storybook's Settings have a
+Full screen button. Android and desktop get real full screen. iPhone Safari
+cannot make a page full screen, so there the button shows the Add to Home
+Screen steps; opened from the Home Screen icon, XG26 runs with no browser
+bars (`web/manifest.webmanifest` and `web/src/fullscreen.js`). The icon is
+drawn in code (`web/src/core/icon.js`) by `npm run icons`, which `serve`,
+`dev` and the deploy run first; the PNGs in `web/icons/` are not committed.
+
 **Desktop controls:** WASD or the arrow keys to move, mouse to aim, drag or
 click; Esc opens each game's Menu, which pauses. Each game's How to play card
 lists its own keys.
