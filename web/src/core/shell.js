@@ -92,6 +92,8 @@ function renderHeader() {
 function applyDecay() {
   const look = profileFor(chapterDecay(state.chapter));
   applyToDocument(look);
+  // Wear and tear between the polished and cardboard tiers (src/wear.js).
+  document.querySelectorAll('.view.panel').forEach(el => window.XG26Wear?.apply(el, look.decay, 'book:' + el.id));
   return look;
 }
 

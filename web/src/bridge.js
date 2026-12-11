@@ -56,12 +56,14 @@
   var script = document.currentScript;
   var slangUrl = script && script.src ? new URL('slang.js', script.src).href : null;
   var gameId = (script && script.dataset.game) || 'unknown';
-  // Full screen and Add to Home Screen help (src/fullscreen.js), shared with the storybook.
-  if (!window.XG26FS && script && script.src) {
-    var fsScript = document.createElement('script');
-    fsScript.src = new URL('fullscreen.js', script.src).href;
-    (document.head || document.documentElement).appendChild(fsScript);
-  }
+  // Shared with the storybook: full screen and Add to Home Screen help
+  // (src/fullscreen.js), and wear and tear on cards (src/wear.js).
+  ['fullscreen.js', 'wear.js'].forEach(function (file) {
+    if (!script || !script.src) return;
+    var tag = document.createElement('script');
+    tag.src = new URL(file, script.src).href;
+    (document.head || document.documentElement).appendChild(tag);
+  });
   var caps = {
     // Mirrors web/src/core/games.js; the server enforces its own copy too.
     'orientation': [10, 0],
@@ -401,6 +403,7 @@
     // Decay tiers: the frame devolves with the book, but stays usable.
     ':host([data-tier="1"]) .bar .title { font-family: Arial, sans-serif }',
     ':host([data-tier="2"]) .card { box-shadow: none; transform: rotate(-.3deg) }',
+    ':host([data-tier="1"]) .card, :host([data-tier="2"]) .card { background: color-mix(in srgb, #d9b98a calc(clamp(0, (var(--decay) - .2) / .45, 1) * 100%), var(--paper)) }',
     ':host([data-tier="2"]) .btn { border-radius: 0; font-family: Arial, sans-serif }',
     ':host([data-tier="3"]) .card, :host([data-tier="4"]) .card { background: #d9b98a; border: 2px solid #684a2c; box-shadow: none }',
     ':host([data-tier="3"]) .bar, :host([data-tier="4"]) .bar { background: #6e5233; border-bottom-color: #4b331c; color: #fff4dd }',
@@ -435,6 +438,7 @@
     var started = false;
 
     var host = el('div', { 'data-ui': 'frame', 'data-tier': String(context.tier) });
+    host.style.setProperty('--decay', String(context.decay));
     if (settings.reduceMotion) host.dataset.motion = 'reduce';
     var shadow = host.attachShadow({ mode: 'open' });
     shadow.append(el('style', { text: FRAME_CSS }));
@@ -467,6 +471,7 @@
       card.setAttribute('aria-modal', 'true');
       var heading = card.querySelector('h2');
       if (heading) { heading.id = heading.id || 'xg26-h-' + Math.random().toString(36).slice(2, 7); card.setAttribute('aria-labelledby', heading.id); }
+      if (window.XG26Wear) window.XG26Wear.apply(card, context.decay, gameId + ':' + (card.getAttribute('data-ui') || 'card'));
       var first = card.querySelector('[data-autofocus]') || card.querySelector('button, input');
       if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 0);
     }
