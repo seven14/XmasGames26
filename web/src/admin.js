@@ -1,0 +1,122 @@
+// Admin console: monitor use and stop abuse. Talks to /api/admin/* with a
+// bearer token. Everything user-supplied is rendered as text, never HTML.
+
+const $ = s => document.querySelector(s);
+const API = new URL('api/admin/', location.href.replace(/admin\.html.*$/, '')).href;
+let token = sessionStorage.getItem('xg26.admin') || '';
+
+async function call(path, body) {
+  const res = await fetch(API + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (res.status === 401) { lock(); throw new Error('unauthorized'); }
+  return res.json();
+}
+
+const when = t => t ? new Date(t).toLocaleString() : '';
+function cell(tr, content) {
+  const td = document.createElement('td');
+  if (content instanceof Node) td.append(content); else td.textContent = content ?? '';
+  tr.append(td);
+  return td;
+}
+function table(el, headers, rows, render) {
+  el.replaceChildren();
+  const head = document.createElement('tr');
+  for (const h of headers) { const th = document.createElement('th'); th.textContent = h; head.append(th); }
+  el.append(head);
+  for (const row of rows) { const tr = document.createElement('tr'); render(tr, row); el.append(tr); }
+  if (!rows.length) { const tr = document.createElement('tr'); cell(tr, 'Nothing here.').colSpan = headers.length; el.append(tr); }
+}
+function button(label, onClick, cls = 'secondary') {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'button ' + cls; b.textContent = label;
+  b.onclick = async () => { b.disabled = true; try { await onClick(); } finally { b.disabled = false; } refresh(); };
+  return b;
+}
+function tag(text, good) {
+  const s = document.createElement('span');
+  s.className = 'tag ' + (good ? 'good' : 'bad');
+  s.textContent = text;
+  return s;
+}
+
+async function refresh() {
+  const data = await call('overview');
+  const stats = $('#stats');
+  stats.replaceChildren();
+  for (const [label, value] of [['Players', data.counts.players], ['Active 24 h', data.counts.activePlayers24h], ['Runs 24 h', data.counts.runs24h],
+    ['Rejected 24 h', data.counts.rejected24h], ['Open rooms', data.counts.openRooms], ['Banned', data.counts.banned]]) {
+    const d = document.createElement('div');
+    d.className = 'stat';
+    const b = document.createElement('b'); b.textContent = value;
+    d.append(b, label);
+    stats.append(d);
+  }
+  $('#scoresOpen').checked = data.settings.scoresOpen;
+  $('#roomsOpen').checked = data.settings.roomsOpen;
+  table($('#rooms'), ['Code', 'Players', 'Created', 'Last activity', ''], data.rooms, (tr, r) => {
+    cell(tr, r.code); cell(tr, r.players); cell(tr, when(r.created)); cell(tr, when(r.seen));
+    cell(tr, button('Close room', () => call(`rooms/${r.code}/close`, {}), 'danger'));
+  });
+  table($('#runs'), ['When', 'Player', 'Game', '★ Nice', '◆ Naughty', 'Status', ''], data.runs, (tr, r) => {
+    cell(tr, when(r.received)); cell(tr, r.name || r.player.slice(0, 8)); cell(tr, r.game); cell(tr, r.nice); cell(tr, r.naughty);
+    cell(tr, tag(r.status, r.status === 'ok'));
+    cell(tr, r.status === 'ok' ? button('Void', () => call(`runs/${r.id}/void`, {})) : '');
+  });
+  table($('#events'), ['When', 'Kind', 'Detail'], data.events, (tr, e) => { cell(tr, when(e.at)); cell(tr, e.kind); cell(tr, e.detail); });
+  await players();
+}
+
+async function players() {
+  const q = encodeURIComponent($('#search').value.trim());
+  const { players } = await call('players?q=' + q);
+  table($('#players'), ['Name', 'Id', '★', '◆', 'Runs', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
+    cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs); cell(tr, when(p.seen));
+    const state = document.createElement('span');
+    if (p.banned) state.append(tag('banned', false));
+    if (p.hidden) state.append(tag('hidden', false));
+    if (!p.banned && !p.hidden) state.append(tag('ok', true));
+    cell(tr, state);
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.style.marginTop = 0;
+    actions.append(
+      button(p.hidden ? 'Unhide' : 'Hide from lists', () => call(`players/${p.id}`, { hidden: !p.hidden })),
+      button(p.banned ? 'Unban' : 'Ban', () => call(`players/${p.id}`, { banned: !p.banned }), p.banned ? 'secondary' : 'danger'),
+      button('Rename', async () => {
+        const name = prompt('New display name', p.name);
+        if (name) await call(`players/${p.id}`, { name });
+      }),
+      button('Reset scores', async () => { if (confirm('Delete this player\'s scores?')) await call(`players/${p.id}`, { resetScores: true }); })
+    );
+    cell(tr, actions);
+  });
+}
+
+function lock() {
+  token = '';
+  sessionStorage.removeItem('xg26.admin');
+  $('#console').hidden = true;
+  $('#login').hidden = false;
+}
+
+$('#login').addEventListener('submit', async e => {
+  e.preventDefault();
+  token = $('#token').value.trim();
+  try {
+    await refresh();
+    sessionStorage.setItem('xg26.admin', token);
+    $('#login').hidden = true;
+    $('#console').hidden = false;
+  } catch (_) {
+    alert('That token was not accepted.');
+  }
+});
+$('#refresh').onclick = refresh;
+$('#logout').onclick = lock;
+$('#search').addEventListener('input', () => { clearTimeout(players.t); players.t = setTimeout(players, 300); });
+for (const key of ['scoresOpen', 'roomsOpen']) $('#' + key).onchange = e => call('settings', { [key]: e.target.checked });
+if (token) refresh().then(() => { $('#login').hidden = true; $('#console').hidden = false; }).catch(lock);

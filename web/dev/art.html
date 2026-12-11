@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>XG26 art sheet</title>
+<style>body{margin:0;background:#1b1418;color:#eee;font:14px system-ui}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import { Pen } from '../src/art/kit.js';
+import { SantaPuppet, EXPRESSIONS, dancePose } from '../src/art/santa.js';
+const c = document.getElementById('c');
+const decays = (new URLSearchParams(location.search).get('decays') || '0,0.5,0.95').split(',').map(Number);
+const W = 1200, H = 360 * decays.length + 20;
+c.width = W; c.height = H;
+const ctx = c.getContext('2d');
+const t = Number(new URLSearchParams(location.search).get('t') || 0.3);
+decays.forEach((d, row) => {
+  const pen = new Pen(ctx, d); pen.tick(t);
+  const santa = new SantaPuppet(pen);
+  EXPRESSIONS.forEach((e, i) => santa.head(80 + i * 150, 330 + row * 360, 0.26, e));
+  santa.draw({ x: 720, y: 30 + row * 360 + 500 * 0.2, scale: 0.2, phase: 0.2, effort: 1, expression: 'chase' });
+  santa.draw({ x: 880, y: 30 + row * 360 + 500 * 0.2, scale: 0.2, dance: dancePose(0, 0.6), expression: 'patrol' });
+  santa.draw({ x: 1060, y: 30 + row * 360 + 500 * 0.2, scale: 0.2, scaring: true, expression: 'scare' });
+  ctx.fillStyle = '#fff'; ctx.fillText('decay ' + d, 10, 20 + row * 360);
+});
+document.title = 'ready';
+</script></body></html>

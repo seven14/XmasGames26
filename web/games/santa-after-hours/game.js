@@ -1,0 +1,577 @@
+// Santa After Hours: nightmare sequence.
+// Ported from the hallway demo. Gameplay numbers follow the integration
+// prompt. Art and audio are procedural (src/art/santa.js, src/core/audio.js).
+//
+// GOAL: the Nightmare toll (chosen by Mr Steve). This plays straight after the
+// game it is paired with in the story. The points you just earned there are
+// the stake. Survive until dawn (45 s) to keep them; every catch, Santa takes
+// a quarter of the stake and you earn naughty points. Lose all four quarters
+// and you wake up early with nothing. The kept stake pays out as Santa After
+// Hours points, so the paired game's own score is never rewritten.
+//
+// You are stuck in the hallway: stand in Santa's sight too long and he
+// chases; while he chases you back away; crouch behind presents to break his
+// line of sight. Hide in one spot too long and he comes to check.
+
+import { Pen, PRESENT_STYLES, patternQuad } from '../../src/art/kit.js';
+import { SantaPuppet, EMOTES, dancePose } from '../../src/art/santa.js';
+import { XAudio } from '../../src/core/audio.js';
+import { XInput } from '../../src/core/input.js';
+import { profileFor } from '../../src/core/decay.js';
+
+const XG = window.XG26;
+const ctxInfo = XG?.context || { decay: Number(new URLSearchParams(location.search).get('decay')) || 0, displayName: 'Unregistered Elf', standalone: true };
+const look = profileFor(ctxInfo.decay);
+
+const GOAL = {
+  dawn: 45,             // seconds to survive
+  cut: 0.25,            // share of the stake Santa takes per catch
+  naughtyPerCatch: 150,
+  defaultStake: 1000,   // stake when played on its own
+  maxStake: 1500,       // this game's nice cap (games.js)
+  suspicious: 6         // seconds hidden in one spot before Santa checks
+};
+// ESCALATION. Santa After Hours is a penalty that can repeat. `level` is how
+// many times this player has had the nightmare (1 = first). Every repeat is
+// harder; the numbers flatten out at level 6 so it stays beatable with sprint.
+const level = Math.max(1, Math.floor(Number(ctxInfo.level ?? new URLSearchParams(location.search).get('level')) || 1));
+const L = Math.min(level, 6) - 1;   // 0..5
+const HARDER = {
+  dawn: 45,                             // the storyline promises 45 s every time
+  notice: Math.max(0.25, 0.6 - 0.07 * L),  // how fast he spots you
+  santaChase: Math.min(5.9, 4.95 + 0.2 * L), // chase speed (sprint is 6.2)
+  patrol: 1 + 0.15 * L,                  // patrol speed multiplier
+  cut: L >= 4 ? 0.5 : L >= 2 ? 0.34 : 0.25, // share of the stake per catch
+  suspicious: Math.max(2.5, 6 - 0.7 * L),   // seconds hidden before he checks
+  blackouts: L >= 2                      // the lamps start failing
+};
+GOAL.dawn = HARDER.dawn;
+GOAL.cut = HARDER.cut;
+GOAL.suspicious = HARDER.suspicious;
+
+const stake = Math.max(0, Math.min(GOAL.maxStake, Math.round(Number(ctxInfo.stake ?? GOAL.defaultStake)) || 0));
+const stakeFrom = ctxInfo.stakeFrom || null;
+
+// Numbers from the integration prompt.
+const N = {
+  patrolDepth: 5.7, notice: HARDER.notice, retreat: 4.35, santaChase: HARDER.santaChase, sprint: 6.2, crouchRetreat: 2.5,
+  catchDepth: 1.35, catchLateral: 0.58, coverSpacing: 7.4, coverHeight: 1.38, standEye: 1.65, crouchEye: 0.68,
+  scareLength: 1.05, catchGrace: 1.25, hallHalf: 3.4, ceiling: 3.4, near: 0.24, bay: 2.35
+};
+
+const $ = s => document.querySelector(s);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+const pen = new Pen(ctx, look);
+const puppet = new SantaPuppet(pen);
+const settings = (() => { try { return JSON.parse(localStorage.getItem('xg26.settings')) || {}; } catch (_) { return {}; } })();
+const audio = new XAudio({ decay: look.decay, muted: true, musicVolume: 0.3 });
+const input = new XInput({ target: canvas });
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+// The shared Settings can also ask for reduced motion (bridge sets html[data-reduce-motion]).
+const reducedMotion = { get matches() { return motionQuery.matches || 'reduceMotion' in document.documentElement.dataset; } };
+// With the bridge, the shared frame draws the intro, menu and results cards.
+const framed = typeof XG?.frame === 'function';
+const coarse = matchMedia('(any-pointer: coarse)');
+
+let width = 0, height = 0;
+let running = false, started = false, finished = false;
+let time = 0, previous, runTime = 0;
+let effectsOn = false;
+const S = {};
+function reset() {
+  Object.assign(S, {
+    player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
+    facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
+    sightTime: -1.5 /* a moment for your eyes to adjust */, catchGrace: 0, scareAge: -1,  hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
+    emote: null, nextEmote: 4, emoteIndex: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
+  });
+  runTime = 0;
+  finished = false;
+  XG?.newRun();
+}
+reset();
+
+function delay() { return 5 + Math.random() * 9; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const toward = (v, t, step) => v + clamp(t - v, -step, step);
+
+// ---------- projection and scene ----------
+const focal = () => Math.min(width * 0.92, height * 0.97);
+const horizonY = () => height * 0.44;
+function project(x, y, z) {
+  const s = focal() / Math.max(N.near, z - S.player.z);
+  return [width * 0.5 + (x - S.player.x) * s, horizonY() + (S.eye - y) * s];
+}
+function quad(points) { return points.map(p => project(...p)); }
+function fillQuad(q, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  q.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.closePath();
+  ctx.fill();
+  if (look.tier >= 3) { ctx.strokeStyle = '#000'; ctx.lineWidth = look.tier; ctx.stroke(); }
+}
+
+function hallway() {
+  ctx.fillStyle = '#151015';
+  ctx.fillRect(0, 0, width, height);
+  const first = Math.floor((S.player.z + N.near) / N.bay);
+  for (let bay = first + 20; bay >= first; bay--) {
+    const z0 = Math.max(S.player.z + N.near, bay * N.bay), z1 = (bay + 1) * N.bay;
+    const L = -N.hallHalf, R = N.hallHalf;
+    const fog = clamp(1 - (z0 - S.player.z) / 48, 0, 1);
+    const alt = bay % 2 === 0;
+    const tone = (r, g, b) => `rgb(${Math.round(19 + r * fog)} ${Math.round(14 + g * fog)} ${Math.round(18 + b * fog)})`;
+    fillQuad(quad([[L, 0, z0], [R, 0, z0], [R, 0, z1], [L, 0, z1]]), tone(alt ? 39 : 33, 19, 13));
+    fillQuad(quad([[L, N.ceiling, z0], [R, N.ceiling, z0], [R, N.ceiling, z1], [L, N.ceiling, z1]]), tone(11, 7, 8));
+    for (const w of [L, R]) {
+      fillQuad(quad([[w, 0, z0], [w, 0, z1], [w, N.ceiling, z1], [w, N.ceiling, z0]]), tone(alt ? 43 : 33, 16, 21));
+      fillQuad(quad([[w, 0, z0], [w, 0, z1], [w, 0.29, z1], [w, 0.29, z0]]), tone(25, 12, 10));
+      fillQuad(quad([[w, 0.29, z0], [w, 0.29, z1], [w, 0.34, z1], [w, 0.34, z0]]), tone(65, 36, 26));
+    }
+    if (look.detail > 0.5) for (const seam of [-2.2, -1.1, 0, 1.1, 2.2]) {
+      fillQuad(quad([[seam, 0, z0], [seam + 0.018, 0, z0], [seam + 0.018, 0, z1], [seam, 0, z1]]), tone(10, 6, 4));
+    }
+    const lampZ = bay * N.bay + 0.7;
+    if (lampZ > S.player.z + N.near) {
+      const [x, y] = project(0, N.ceiling - 0.12, lampZ);
+      const r = Math.min(30, 0.075 * focal() / (lampZ - S.player.z));
+      ctx.fillStyle = alt ? '#f5b86f' : '#c04942';
+      if (look.shading) { ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = r * 2; }
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 1.6, r, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  if (look.shading) {
+    const haze = ctx.createRadialGradient(width / 2, horizonY(), 1, width / 2, horizonY(), Math.max(width, height) * 0.68);
+    haze.addColorStop(0, '#100b1200');
+    haze.addColorStop(1, '#100b1265');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, width, height);
+  }
+}
+
+function cover() {
+  const first = Math.max(0, Math.ceil((-2.7 - S.santa.z - 15) / N.coverSpacing));
+  const last = Math.floor((-2.7 - S.player.z + 0.96) / N.coverSpacing);
+  const boxes = [];
+  for (let i = first; i <= last; i++) {
+    const x = i % 2 === 0 ? -1.45 : 1.45;
+    const z = -2.7 - i * N.coverSpacing;
+    boxes.push({ left: x - 0.92, right: x + 0.92, near: z - 0.56, far: z + 0.56, style: PRESENT_STYLES[i % PRESENT_STYLES.length] });
+  }
+  return boxes;
+}
+
+function blocksSight(box) {
+  let enter = 0, exit = 1;
+  const axes = [[S.player.x, S.santa.x, box.left, box.right], [S.player.z, S.santa.z, box.near, box.far], [S.eye, 1.95, 0, N.coverHeight]];
+  for (const [from, to, min, max] of axes) {
+    const d = to - from;
+    if (Math.abs(d) < 1e-5) { if (from < min || from > max) return false; continue; }
+    const a = (min - from) / d, b = (max - from) / d;
+    enter = Math.max(enter, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (enter > exit) return false;
+  }
+  return true;
+}
+const blockedAt = (x, z, boxes, r) => boxes.find(b => x > b.left - r && x < b.right + r && z > b.near - r && z < b.far + r);
+
+function drawPresent(box) {
+  const { left, right, far, style } = box;
+  const near = Math.max(box.near, S.player.z + N.near);
+  if (far <= near) return;
+  const h = N.coverHeight, c = (left + right) / 2;
+  fillQuad(quad([[left, h, near], [right, h, near], [right, h, far], [left, h, far]]), style.top);
+  fillQuad(quad([[c - 0.15, h, near], [c + 0.15, h, near], [c + 0.15, h, far], [c - 0.15, h, far]]), style.ribbon);
+  if (S.player.x < left || S.player.x > right) {
+    const side = S.player.x < left ? left : right;
+    fillQuad(quad([[side, 0, near], [side, 0, far], [side, h, far], [side, h, near]]), style.side);
+  }
+  const front = quad([[left, 0, near], [right, 0, near], [right, h, near], [left, h, near]]);
+  fillQuad(front, style.body);
+  if (look.detail > 0.3) patternQuad(ctx, front, style.pattern, '#ffffff40');
+  fillQuad(quad([[c - 0.15, 0, near], [c + 0.15, 0, near], [c + 0.15, h, near], [c - 0.15, h, near]]), style.ribbon);
+  fillQuad(quad([[left, h * 0.62, near], [right, h * 0.62, near], [right, h * 0.75, near], [left, h * 0.75, near]]), style.ribbon);
+}
+
+function expression() {
+  if (S.scareAge >= 0) return 'scare';
+  if (!focusActive() || S.hidden) return 'patrol';
+  return S.sightTime < N.notice ? 'alert' : 'chase';
+}
+
+function render() {
+  pen.tick(time);
+  hallway();
+  const boxes = cover();
+  for (const b of boxes) if (b.near >= S.santa.z) drawPresent(b);
+  const depth = Math.max(N.near, S.santa.z - S.player.z);
+  const [x, ground] = project(S.santa.x, 0, S.santa.z);
+  const scale = (focal() / depth) * 2.5 / 1510;
+  ctx.fillStyle = '#0008';
+  ctx.beginPath();
+  ctx.ellipse(x, ground, scale * 290, scale * 33, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const dancing = S.emote && S.scareAge < 0 && (!focusActive() || S.hidden);
+  const pose = dancing ? dancePose(S.emote.index, time - S.emote.start) : null;
+  puppet.draw({
+    x, y: ground - 1023 * scale, scale, phase: S.stride, effort: S.effort, facing: S.facing,
+    look: clamp((S.player.x - S.santa.x) * 0.11, -0.26, 0.26) * S.facing,
+    expression: expression(), dance: pose, blink: time % 4.2 < 0.12
+  });
+  $('#emote-name').hidden = !dancing;
+  if (dancing) $('#emote-name').textContent = EMOTES[S.emote.index];
+  for (const b of boxes) if (b.near < S.santa.z) drawPresent(b);
+  $('#hidden-chip').hidden = !S.hidden || S.scareAge >= 0;
+  if (HARDER.blackouts && running) {
+    // Failing lamps: short flickers, and the odd full second of dark.
+    const t = time * (0.8 + L * 0.15);
+    const flicker = Math.sin(t * 7.3) * Math.sin(t * 2.1) > 0.82 ? 0.75 : 0;
+    const out = (time % (14 - L)) < 0.9 + L * 0.15 ? 0.93 : 0;
+    const dark = Math.max(flicker, out);
+    if (dark) { ctx.fillStyle = `rgba(6,3,6,${dark})`; ctx.fillRect(0, 0, width, height); }
+  }
+  if (S.scareAge >= 0) {
+    const fade = clamp((N.scareLength - S.scareAge) / 0.25, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = '#180b10df';
+    ctx.fillRect(0, 0, width, height);
+    const zoom = reducedMotion.matches ? 1 : 0.72 + 0.28 * Math.min(S.scareAge / 0.14, 1);
+    const close = Math.min(width / 365, height / 510) * zoom;
+    puppet.draw({ x: width / 2, y: height * 0.41 + 242 * close, scale: close, scaring: true, expression: 'scare' });
+    ctx.restore();
+  }
+  const left = Math.max(0, GOAL.dawn - runTime);
+  $('#door-fill').style.width = (Math.min(1, runTime / GOAL.dawn) * 100).toFixed(1) + '%';
+  $('#door-text').textContent = `☀ Dawn in ${Math.ceil(left)} s`;
+  $('#strikes').textContent = `Toll: ★ ${kept()} of ${stake} kept`;
+  $('#level-chip').textContent = `Nightmare #${level}`;
+}
+
+// ---------- simulation ----------
+let focus = null; // lateral target 0..1 or null when the player is "not in the hallway"
+function focusActive() { return focus !== null; }
+
+function updateFocus() {
+  if (!input.pointer && !input.tilt && !input.held('left') && !input.held('right')) { focus = focus ?? 0.5; return; }
+  const tilt = settings.tilt !== false && input.tilt;
+  if (input.pointer && (input.pointer.type !== 'touch' || input.pointer.down)) focus = input.pointer.x;
+  else if (tilt) focus = clamp(0.5 + input.tilt.roll / 50, 0, 1);
+  else if (input.held('left') || input.held('right')) focus = clamp((focus ?? 0.5) + (input.held('right') ? 0.02 : -0.02), 0, 1);
+  else if (!input.pointer || input.pointer.type !== 'touch') {
+    if (!input.pointer) focus = null;
+  }
+}
+
+function step(dt) {
+  S.catchGrace = Math.max(0, S.catchGrace - dt);
+  const crouching = input.held('crouch') || S.crouchToggle;
+  const sprinting = input.held('sprint') || S.sprintToggle;
+  const boxes = cover();
+  S.eye = toward(S.eye, crouching ? N.crouchEye : N.standEye, dt * 6);
+  const lateral = focus === null ? S.player.x : (focus - 0.5) * 4.6;
+  const nx = toward(S.player.x, lateral, dt * (crouching ? 2.3 : 3.7));
+  if (!blockedAt(nx, S.player.z, boxes, 0.18)) S.player.x = nx;
+  const wasChasing = S.sightTime >= N.notice;
+  S.hidden = boxes.some(blocksSight);
+  if (S.hidden) { S.sightTime = 0; S.hiddenTime += dt; }
+  else if (focus === null) { S.hiddenTime = 0; if ($('#random').checked) S.budget -= dt; }
+  else { S.hiddenTime = 0; S.sightTime += dt; }
+  const checking = S.hiddenTime > GOAL.suspicious;
+  const chasing = focus !== null && S.sightTime >= N.notice;
+  if (chasing && !wasChasing && effectsOn) audio.cue('laugh', Math.min(1, 0.5 + look.decay * 0.3 + L * 0.1));
+  if (!wasChasing && S.sightTime > 0 && S.sightTime - dt <= 0 && effectsOn) audio.tone('sawtooth', 65.4, 0, 0.55, 0.12, { cutoff: 490, bus: audio.musicBus, glideTo: 62 });
+  const speed = crouching ? N.crouchRetreat : sprinting ? N.sprint : N.retreat;
+  S.retreatSpeed = toward(S.retreatSpeed, chasing ? speed : 0, dt * 8);
+  const nz = S.player.z - S.retreatSpeed * dt;
+  if (!blockedAt(S.player.x, nz, boxes, 0.18)) S.player.z = nz;
+  else S.retreatSpeed = 0;
+
+  if (S.emote && ((focus !== null && !S.hidden) || time - S.emote.start >= 2.5)) {
+    S.emote = null;
+    S.nextEmote = time + 7 + Math.random() * 4;
+  }
+  if (!S.emote && focus === null && time >= S.nextEmote && !reducedMotion.matches) startEmote();
+
+  const ox = S.santa.x, oz = S.santa.z;
+  if (chasing) {
+    const nsz = toward(S.santa.z, S.player.z + N.catchDepth, dt * N.santaChase);
+    const obstacle = blockedAt(S.santa.x, nsz, boxes, 0.26);
+    const tx = obstacle ? (S.santa.x < (obstacle.left + obstacle.right) / 2 ? obstacle.left - 0.32 : obstacle.right + 0.32) : S.player.x;
+    const nsx = toward(S.santa.x, tx, dt * 2.8);
+    if (!blockedAt(nsx, S.santa.z, boxes, 0.26)) S.santa.x = nsx;
+    if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
+  } else if (!S.emote && (focus === null || S.hidden)) {
+    if (Math.abs(S.patrolTarget - S.santa.x) < 0.04) S.patrolTarget = -S.patrolTarget;
+    // Hiding too long: Santa walks over to check behind the presents.
+    const nsx = toward(S.santa.x, checking ? S.player.x + (S.player.x < 0 ? 1.6 : -1.6) : S.patrolTarget, dt * (checking ? 2 : 1.22) * HARDER.patrol);
+    const nsz = toward(S.santa.z, S.player.z + (checking ? 2.2 : N.patrolDepth), dt * (checking ? 2.4 : 1.5) * HARDER.patrol);
+    if (!blockedAt(nsx, S.santa.z, boxes, 0.26)) S.santa.x = nsx; else S.patrolTarget = -S.patrolTarget;
+    if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
+  }
+  const dx = S.santa.x - ox;
+  if (Math.abs(dx) > 0.012) S.facing = Math.sign(dx);
+  const travel = Math.hypot(dx, S.santa.z - oz);
+  S.stride = (S.stride + travel / (chasing ? 1.6 : 0.78)) % 1;
+  S.effort = toward(S.effort, travel > 1e-4 ? 1 : 0, dt * 7);
+
+  const caught = chasing && S.santa.z - S.player.z <= N.catchDepth + 0.04 && Math.abs(S.santa.x - S.player.x) < N.catchLateral;
+  if (S.catchGrace === 0 && (caught || (focus === null && !S.hidden && S.budget <= 0))) {
+    S.scareAge = 0;
+    S.emote = null;
+    S.nextEmote = time + 6;
+    if (caught) S.catches++;
+    if (effectsOn) audio.cue('sting');
+    navigator.vibrate?.(caught ? [80, 40, 160] : 60);
+  }
+  if (runTime >= GOAL.dawn && S.scareAge < 0) finish(true);
+}
+
+function startEmote() {
+  S.emote = { index: S.emoteIndex, start: time };
+  S.emoteIndex = (S.emoteIndex + 1) % EMOTES.length;
+}
+
+function updateMusic() {
+  if (!audio.ctx) return;
+  const mood = S.scareAge >= 0 ? 'scare' : !focusActive() || S.hidden ? 'patrol' : S.sightTime < N.notice ? 'alert' : 'chase';
+  if (mood !== S.mood) {
+    S.mood = mood;
+    if (mood === 'patrol') audio.music.play('patrol');
+    if (mood === 'chase') audio.music.play('chase');
+    if (mood === 'scare') audio.music.stop();
+  }
+  if (mood === 'chase') {
+    const pressure = clamp((4.4 - (S.santa.z - S.player.z)) / (4.4 - N.catchDepth), 0, 1);
+    audio.setMusicVolume(Number($('#music').value) / 100 * (0.7 + 0.8 * pressure ** 1.45));
+  }
+}
+
+function tick(now) {
+  const dt = previous === undefined ? 0 : Math.min((now - previous) / 1000, 0.06);
+  previous = now;
+  if (running && !document.hidden) {
+    time += dt;
+    runTime += dt;
+    updateFocus();
+    if (S.scareAge >= 0) {
+      S.scareAge += dt;
+      if (S.scareAge >= N.scareLength) {
+        S.scareAge = -1;
+        S.budget = delay();
+        S.catchGrace = N.catchGrace;
+        S.sightTime = 0;
+        S.retreatSpeed = 0;
+        S.santa.z = S.player.z + N.patrolDepth;
+        if (input.pointer?.type === 'touch') { input.pointer = null; focus = null; }
+        if (kept() <= 0) finish(false);
+      }
+    } else {
+      step(dt);
+    }
+    updateMusic();
+  }
+  render();
+  requestAnimationFrame(tick);
+}
+
+// ---------- results ----------
+function kept() {
+  return Math.max(0, Math.round(stake * (1 - GOAL.cut * S.catches)));
+}
+
+function score(survived) {
+  return {
+    nice: kept(),
+    naughty: Math.min(600, S.catches * GOAL.naughtyPerCatch),
+    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, seconds: Math.round(runTime) }
+  };
+}
+
+function finish(reachedBed) {
+  if (finished) return;
+  finished = true;
+  const result = score(reachedBed);
+  setRunning(false);
+  if (framed) {
+    XG.end({
+      ...result,
+      title: reachedBed ? 'Morning' : 'You woke up screaming',
+      summary: reachedBed
+        ? (S.catches ? `The sun came up. Santa kept ${stake - result.nice} of your points as a souvenir.` : 'The sun came up and Santa never laid a mitten on you. You keep everything.')
+        : 'Santa took the lot. It was only a dream. Probably.',
+      lines: [['Points kept', `${result.nice} of ${stake}`], ['Caught', `${S.catches} times`], ['Nightmare', `#${level}`]]
+    });
+    if (reachedBed && effectsOn) audio.cue('success');
+    return;
+  }
+  XG?.end(result);
+  audio.music.stop();
+  if (reachedBed && effectsOn) audio.cue('success');
+  $('#title').textContent = reachedBed ? 'Morning' : 'You woke up screaming';
+  $('#pitch').textContent = reachedBed
+    ? (S.catches ? `The sun came up. Santa kept ${stake - result.nice} of your points as a souvenir.` : 'The sun came up and Santa never laid a mitten on you. You keep everything.')
+    : 'Santa took the lot. It was only a dream. Probably.';
+  const r = $('#result');
+  r.hidden = false;
+  r.innerHTML = '';
+  for (const [label, value] of [['★ Points kept', `${result.nice} of ${stake}`], ['◆ Naughty points', result.naughty], ['Caught', `${S.catches} times`]]) {
+    const line = document.createElement('div');
+    line.className = 'result-line';
+    line.textContent = `${label}: ${value}`;
+    r.append(line);
+  }
+  $('#primary').textContent = 'Play again';
+  $('#book').hidden = !XG;
+}
+
+// ---------- UI ----------
+function setRunning(value) {
+  running = value;
+  input.reset();
+  S.crouchToggle = false;
+  S.sprintToggle = false;
+  $('#crouch').setAttribute('aria-pressed', 'false');
+  $('#sprint').setAttribute('aria-pressed', 'false');
+  if (!framed) $('#overlay').hidden = value;
+  $('#controls').hidden = !value;
+  $('#pause').hidden = framed;
+  $('#sprint').hidden = !coarse.matches;
+  $('#crouch').hidden = !coarse.matches;
+  if (!value) audio.music.stop();
+  S.mood = null;
+}
+
+$('#primary').addEventListener('click', () => {
+  audio.unlock();                // inside the gesture, for iOS
+  input.requestSensors();        // inside the gesture, for iOS
+  if (finished || !started) {
+    if (finished) reset();
+    $('#result').hidden = true;
+    $('#title').textContent = 'Santa After Hours';
+  }
+  started = true;
+  $('#primary').textContent = 'Resume';
+  setRunning(true);
+});
+$('#book').addEventListener('click', () => XG?.returnToBook());
+$('#pause').addEventListener('click', () => setRunning(false));
+$('#emote').addEventListener('click', () => {
+  if (running && S.scareAge < 0 && (focus === null || S.hidden)) startEmote();
+});
+$('#sound').addEventListener('click', () => {
+  audio.unlock();
+  effectsOn = !effectsOn;
+  audio.setMuted(!effectsOn && Number($('#music').value) === 0);
+  audio.fx && audio.fx.gain.setTargetAtTime(effectsOn ? 0.45 : 0, audio.now, 0.02);
+  $('#sound').textContent = effectsOn ? 'Effects on' : 'Effects off';
+  $('#sound').setAttribute('aria-pressed', String(effectsOn));
+  XG?.setMuted(!effectsOn);
+});
+$('#music').addEventListener('input', () => {
+  audio.unlock();
+  audio.setMuted(false);
+  audio.setMusicVolume(Number($('#music').value) / 100);
+});
+for (const [id, key] of [['#crouch', 'crouchToggle'], ['#sprint', 'sprintToggle']]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    S[key] = !S[key];
+    b.setAttribute('aria-pressed', String(S[key]));
+  });
+}
+input.on('pause', () => {});
+window.addEventListener('keydown', e => {
+  if (framed) { if (e.code === 'KeyP' && running) XG.pause(); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') { if (running) setRunning(false); }
+});
+document.addEventListener('visibilitychange', () => { if (!framed && document.hidden && running) setRunning(false); });
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  width = r.width; height = r.height;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+
+// Context from the storybook
+$('#name-chip').textContent = '👤 ' + (ctxInfo.displayName || 'Unregistered Elf');
+$('#kicker').textContent = level > 1 ? `Nightmare #${level} · it gets worse` : 'XG26 · Nightmare sequence';
+$('#toll-line').textContent = stakeFrom
+  ? `At stake: ★ ${stake} nice points from ${stakeFrom}.`
+  : `At stake: ★ ${stake} nice points (practice toll).`;
+if (ctxInfo.nightmare && level === 1) $('#kicker').textContent = 'That night…';
+$('#howto').textContent = $('#howto').textContent
+  .replace('45 seconds', `${GOAL.dawn} seconds`)
+  .replace('a quarter of your points', GOAL.cut >= 0.5 ? 'half of your points' : GOAL.cut > 0.3 ? 'a third of your points' : 'a quarter of your points');
+audio.fx = null;
+audio.setMuted(false);
+new ResizeObserver(resize).observe(canvas);
+resize();
+requestAnimationFrame(tick);
+// effects start off (as in the demo); music starts at 30% once a tap unlocks audio
+const origUnlock = audio.unlock.bind(audio);
+audio.unlock = () => {
+  const ok = origUnlock();
+  if (ok && audio.fx && !effectsOn) audio.fx.gain.value = 0;
+  if (ok && framed) audio.setMusicVolume(XG.context.settings.muted ? 0 : XG.context.settings.musicVolume ?? 0.3);
+  return ok;
+};
+// ---------- shared frame ----------
+if (framed) {
+  $('#overlay').hidden = true;
+  const st = ctxInfo.settings || {};
+  effectsOn = !st.muted;
+  const musicLevel = () => (XG.context.settings.muted ? 0 : XG.context.settings.musicVolume ?? 0.3);
+  const applySound = () => {
+    const s = XG.context.settings;
+    effectsOn = !s.muted;
+    audio.setMuted(!!s.muted);
+    audio.setMusicVolume(musicLevel());
+    audio.fx && audio.fx.gain.setTargetAtTime(effectsOn ? 0.45 : 0, audio.now, 0.02);
+  };
+  XG.on('settings', applySound);
+  const cutWords = GOAL.cut >= 0.5 ? 'half' : GOAL.cut > 0.3 ? 'a third' : 'a quarter';
+  XG.frame({
+    title: 'Santa After Hours',
+    offset: false,                  // #stage sits below the bar via --xg-frame-h
+    pitch: level > 1 ? `Nightmare #${level}. It gets worse every time.` : 'You fell asleep with your points under the pillow. Santa wants a toll.',
+    notes: [$('#toll-line').textContent, 'Contains sudden close-ups and sound. Sound and motion are in Menu, Settings.'],
+    options: [{ id: 'random', label: 'Random scares', checked: false }],
+    replay: !ctxInfo.nightmare || ctxInfo.reason === 'practice',
+    howTo: {
+      steps: [
+        `Survive until dawn: ${GOAL.dawn} seconds.`,
+        'If Santa sees you for too long he gives chase and you back away.',
+        'Step sideways and crouch behind presents to break his line of sight.',
+        "Don't hide in one spot too long. He comes to check.",
+        `Every catch, Santa takes ${cutWords} of your points.`
+      ],
+      phone: 'Drag to move, or tilt if allowed. Sprint and Crouch buttons on the right.',
+      desktop: 'Mouse to steer, Shift to sprint, C to crouch, Esc for Menu.'
+    },
+    onStart: ({ options }) => {
+      audio.unlock();               // inside the gesture, for iOS
+      input.requestSensors();       // inside the gesture, for iOS
+      applySound();
+      $('#random').checked = !!options.random;
+      if (finished) reset();
+      finished = false;
+      started = true;
+      setRunning(true);
+    },
+    onPause: () => setRunning(false),
+    onResume: () => { audio.unlock(); setRunning(true); },
+    onRestart: () => { reset(); finished = false; }
+  });
+}
+window.__sah = { S, GOAL, HARDER, level, kept, finish, setFocus: v => { focus = v; } }; // QA hooks

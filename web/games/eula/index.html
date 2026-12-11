@@ -1,0 +1,1126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=yes, viewport-fit=cover">
+<meta name="theme-color" content="#102c24">
+<title>Yuletide Compliance | Device Calibration Suite</title>
+<!-- XG26 bridge: optional. The game runs standalone if this file is missing. -->
+<script src="../../src/bridge.js" data-game="eula"></script>
+<style>
+* { box-sizing: border-box }
+html, body { margin: 0; min-height: 100%; overscroll-behavior: none }
+body { background: #102c24; color: #f8edd6; font: 17px/1.5 Georgia, serif }
+button, input { touch-action: manipulation }
+button { cursor: pointer }
+button:focus-visible, input:focus-visible { outline: 3px solid #c47628; outline-offset: 4px }
+[hidden] { display: none !important }
+#suite {
+  --theme-stage: 1; --ink: #242e25; --paper: #fbf3df; --edge: #ab8349;
+  min-height: 100vh; min-height: 100dvh;
+  padding: max(18px, env(safe-area-inset-top)) max(15px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(15px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 10%, #265443, #102c24 65%, #091c17);
+  filter: brightness(var(--brightness, 1));
+}
+#suite::before {
+  content: "❄"; position: fixed; top: 22px; right: 5%; font-size: clamp(65px, 18vw, 210px);
+  color: #fff1; line-height: 1; pointer-events: none
+}
+.shell { max-width: 720px; margin: 0 auto; position: relative }
+.mast { display: flex; align-items: center; gap: 14px; padding: 8px 0 14px; border-bottom: 1px solid var(--edge) }
+.seal {
+  flex: none; display: grid; place-items: center; width: 56px; height: 56px; border: 3px double #e3bf77;
+  border-radius: 50%; color: #e3bf77; font-size: 29px;
+}
+.mast strong { display: block; max-width: 39ch; line-height: 1.2 }
+.overline, .phase, .status small {
+  font: 700 .69rem/1.4 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .1em
+}
+.overline { color: #efcc88 }
+.toolbar { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 12px 0 }
+.status { display: inline-flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; padding: 5px 9px;
+  background: #641f2e; color: #fff3d9; border: 1px solid #c08f56; font-size: .85rem }
+.status[data-level="2"], .status[data-level="3"] { background: #883721 }
+.status[data-level="4"] { background: #1f4e8c }
+/* Colorblind-safe: the badge state is carried by an icon and words, not hue */
+.status[data-level="1"] strong::before, .status[data-level="2"] strong::before, .status[data-level="3"] strong::before { content: "⚠ " }
+.status[data-level="4"] strong::before { content: "✓ " }
+.panel { color: var(--ink); background: var(--paper); position: relative;
+  border: 4px double var(--edge); padding: clamp(18px, 5vw, 37px); box-shadow: 0 9px 34px #0006 }
+.phase { color: #6b3726; margin: 0 0 7px }
+h1, h2 { line-height: 1.08; margin: 0 0 14px; font-weight: normal }
+h1 { font-size: clamp(1.7rem, 6vw, 3rem) }
+h2 { font-size: clamp(1.5rem, 5vw, 2.45rem) }
+p { margin: 0 0 14px }
+p:last-child { margin-bottom: 0 }
+.rule { border: 0; border-top: 1px solid var(--edge); margin: 16px 0 }
+.small { font-size: .88rem }
+.footer { margin: 14px 0 0; color: inherit }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px }
+.button { background: #173c31; color: #fff1d6; border: 1px solid #b58c51; padding: 10px 15px;
+  min-height: 44px; font: 700 .79rem/1.3 ui-monospace, monospace; letter-spacing: .025em }
+.button.secondary { background: #f8efd9; color: #263127 }
+.sound { flex: none; min-height: 44px; background: transparent; color: inherit; border: 1px solid currentColor }
+.readout { display: flex; justify-content: space-between; gap: 12px; font-weight: bold }
+.slider { margin: 12px 0 }
+.slider input { display: block; width: 100%; height: 44px; margin: 0; accent-color: #6f2634 }
+.slider input[data-inverted="true"] { direction: rtl }
+.slider input { touch-action: pan-y pinch-zoom }
+.slider-tools { display: flex; flex-wrap: wrap; gap: 7px }
+.slider-tools button { min-height: 44px; padding-inline: 12px }
+.notice { background: #fae1a2; color: #42291f; padding: 9px 12px; margin-bottom: 12px }
+.optical { min-height: 42px; max-height: 105px; overflow: hidden; border: 1px dotted #97774d; padding: 5px }
+.micro { font-size: calc(5px / var(--zoom, 1)); overflow-wrap: anywhere }
+.micro.balloon { font-size: 300px }
+.tiny { font-size: 9px; padding: 4px 6px; min-height: 24px }
+.arena { height: clamp(165px, 33dvh, 210px); position: relative; overflow: hidden;
+  border: 1px solid #827348; background: repeating-linear-gradient(135deg,#e2eeed,#e2eeed 20px,#d9e7e6 21px,#e2eeed 22px) }
+.ice-paper { position: absolute; top: 50%; left: 50%; width: min(78%, 320px); padding: 8px;
+  margin: 0; transform: translate(-50%, -50%) translate(var(--x, 0px), var(--y, 0px));
+  border: 1px solid #436259; background: #fcfaf0; font-size: .88rem }
+.ice-paper.frosted span { filter: blur(2px) }
+progress { display: block; width: 100%; accent-color: #285844; margin: 8px 0 }
+.row { display: flex; gap: 8px; align-items: center; min-height: 44px }
+.row input { width: 23px; height: 23px; flex: none; accent-color: #274d3c }
+.runway { position: relative; height: 123px; border: 1px dashed #584333; overflow: hidden }
+.runner { position: absolute; top: 4px; left: 7px; width: min(225px, 95%); font-size: .86rem;
+  transition: transform .22s ease-out; transform: translate(var(--run-x, 0px), var(--run-y, 0px)) }
+[data-stage="2"] .mast { font-family: Arial, sans-serif; padding-left: 5px; animation: fluorescent 5s infinite }
+[data-stage="2"] .panel { margin-left: 5px; margin-right: 1px }
+@keyframes fluorescent { 0%, 87%, 93%, 100% { opacity: 1 } 88%, 94% { opacity: .74 } }
+[data-stage="3"] .panel, [data-stage="4"] .panel, [data-stage="5"] .panel { box-shadow: none }
+[data-stage="3"] .button { all: revert; min-height: 44px; touch-action: manipulation; cursor: pointer }
+[data-stage="3"] .notice { position: relative; width: fit-content; margin-top: 12px; transform: rotate(-1.5deg) }
+[data-stage="3"] .notice::before, .taped::after, [data-stage="4"] .panel::before {
+  content: ""; position: absolute; width: 66px; height: 17px; top: -9px; left: 26px;
+  background: #e7d5a5b8; transform: rotate(-7deg); pointer-events: none
+}
+#suite[data-stage="4"], #suite[data-stage="5"] {
+  --ink: #261910; --paper: #d5ae79; --edge: #684a2c; color: #261910;
+  background-color: #b68c5e;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.2' filter='url(%23n)'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(90deg,#c6a274 0px,#c6a274 5px,#b38a5c 7px,#c6a274 11px)
+}
+[data-stage="4"] .overline, [data-stage="5"] .overline, [data-stage="4"] .seal, [data-stage="5"] .seal { color: #392715 }
+[data-stage="4"] .seal, [data-stage="5"] .seal { border-color: #392715 }
+[data-stage="4"] .panel {
+  background-image: linear-gradient(90deg,#837e75,#f5f3e9,#787670),linear-gradient(90deg,#837e75,#f5f3e9,#787670),
+    linear-gradient(90deg,#837e75,#f5f3e9,#787670),linear-gradient(90deg,#837e75,#f5f3e9,#787670);
+  background-size: 16px 4px; background-repeat: no-repeat;
+  background-position: top 6px left 6px, top 6px right 6px, bottom 6px left 6px, bottom 6px right 6px
+}
+.taped { position: relative }
+.taped::after, [data-stage="4"] .panel::before {
+  background: repeating-linear-gradient(0deg,#7d8284,#adb0b0 3px,#929799 4px);
+  clip-path: polygon(0 0,98% 4%,95% 20%,100% 33%,95% 53%,100% 73%,95% 83%,100% 100%,1% 98%,5% 80%,0 60%,5% 40%,0 20%);
+}
+[data-stage="5"] { font-family: "Comic Sans MS", "Bradley Hand", cursive }
+[data-stage="5"] .panel { background: #d9b98a; border: 0;
+  clip-path: polygon(0 2%,12% 0,22% 2%,35% 0,52% 2%,66% 0,79% 2%,90% 0,100% 2%,100% 98%,83% 100%,72% 98%,61% 100%,42% 98%,25% 100%,16% 98%,0 100%) }
+[data-stage="5"] .row { width: fit-content; padding-inline: 6px; background: #a4a19a; transform: rotate(-2deg) }
+[data-stage="5"] .row input { transform: rotate(9deg) }
+.sticky { display: block; width: fit-content; background: #ffeb79; padding: 8px 13px; margin: 8px 0 14px; transform: rotate(2deg) }
+dialog { width: min(440px, calc(100% - 32px)); color: #2a2119; background: #fff0cd; border: 4px double #8f543c; padding: 22px }
+dialog::backdrop { background: #1c1513c9 }
+.jolt { animation: jolt .27s both }
+@keyframes jolt { 20%,60% { transform: translate(-5px,2px) rotate(-.4deg) } 40%,80% { transform: translate(5px,-2px) rotate(.4deg) } }
+.certificate { margin: 0; text-align: center; color: #233c30; background: #fffaeb;
+  border: 7px double #a88443; padding: clamp(20px, 6vw, 50px); clip-path: none }
+.certificate h2 { margin-block: 12px; font-size: clamp(1.8rem, 7vw, 3.4rem) }
+.certificate .seal { margin: auto; color: #8a6228; border-color: #8a6228 }
+.certificate .actions { justify-content: center }
+.signing-form { margin: 18px auto 0; max-width: 440px; text-align: left; border-top: 1px solid #b49863; padding-top: 14px }
+.signing-field { display: block; margin-bottom: 10px; font-weight: bold }
+.signing-field input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px;
+  border: 1px solid #8d7654; background: #fffdf6; color: #233c30; font: 1rem system-ui, sans-serif }
+.signing-form .actions { justify-content: flex-start; margin-bottom: 12px }
+.signed-name { overflow-wrap: anywhere; font-size: 1.3rem }
+.filing-protest { overflow-wrap: anywhere }
+@media print { .certificate:has(.signing-form) { display: none !important } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+@media print {
+  @page { margin: 14mm }
+  body, #suite { background: white !important; color: black; padding: 0 !important; filter: none !important }
+  #suite::before, .mast, .toolbar, .footer, .certificate .actions, dialog { display: none !important }
+  .certificate { break-inside: avoid; color: black; background: white }
+}
+</style>
+</head>
+<body>
+<div id="suite" data-stage="1">
+  <div class="shell" id="shell">
+    <header class="mast">
+      <span class="seal" aria-hidden="true">❄</span>
+      <div><span class="overline">Office of Seasonal Device Assurance</span>
+        <strong>North Pole Department of Yuletide Compliance &amp; Naughty-List Adjudication</strong></div>
+    </header>
+    <div class="toolbar">
+      <div class="status" id="status" data-level="0" role="status">
+        <small>Provisional Naughty List Status</small><strong id="status-text">Under Review</strong>
+      </div>
+      <button class="sound" id="sound" type="button" aria-pressed="false">Mute audio</button>
+    </div>
+    <main id="content">
+      <section class="panel" aria-labelledby="landing-title">
+        <p class="phase">Form NP–25 · Revision 7 · Mandatory intake</p>
+        <h1 id="landing-title">End User License Agreement</h1>
+        <p>Device Telemetry Calibration Suite</p>
+        <hr class="rule">
+        <p>Elves will assess your device against five seasonal standards. Under Annex M, Mari Lwyd may compel binding arbitration in verse. Belsnickel reserves the right to inspect any sweets entered into evidence.</p>
+        <p class="small">The audit can use phone tilt and synthesize error sounds. Sensor readings stay on this device. Manual controls are available.</p>
+        <button class="button" id="initiate" type="button">INITIATE COMPLIANCE AUDIT</button>
+      </section>
+    </main>
+    <p class="footer small">NP–25 · Fictional holiday audit · No telemetry is transmitted.</p>
+  </div>
+</div>
+<dialog id="ruling" aria-labelledby="ruling-title" aria-describedby="ruling-copy">
+  <h2 id="ruling-title">Adverse Determination</h2>
+  <p id="ruling-copy"></p>
+  <p id="bypass-notice" class="notice" hidden>Temporary default settings will apply until proper calibration can be achieved.</p>
+  <div class="actions">
+    <button type="button" class="button" autofocus>ACKNOWLEDGE RULING</button>
+    <button type="button" class="button secondary" id="ruling-bypass" hidden>BYPASS STEP</button>
+  </div>
+</dialog>
+<script>
+'use strict';
+
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const element = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+};
+
+class ProceduralAudio {
+  constructor() {
+    this.context = null;
+    this.muted = false;
+  }
+
+  unlock() {
+    // Call directly from the initiating gesture, before awaiting sensor permission.
+    try {
+      if (!this.context) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        this.context = new AudioContextClass();
+        this.master = this.context.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.45;
+        this.master.connect(this.context.destination);
+      }
+      this.context.resume().catch(() => {});
+    } catch (_) {
+      // Gameplay remains available on devices without Web Audio.
+    }
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.master) this.master.gain.setTargetAtTime(muted ? 0 : 0.45, this.context.currentTime, 0.025);
+  }
+
+  get ready() {
+    return this.context && this.master && this.context.state === 'running' && !this.muted;
+  }
+
+  tone(type, frequency, offset, duration, volume, cutoff) {
+    if (!this.ready) return;
+    const context = this.context;
+    const start = context.currentTime + offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    if (cutoff) {
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = cutoff;
+      oscillator.connect(filter).connect(gain);
+    } else {
+      oscillator.connect(gain);
+    }
+    gain.connect(this.master);
+    oscillator.start(start);
+    oscillator.stop(start + duration);
+  }
+
+  playBuzzer(failCount = 1) {
+    const pitch = Math.min(2, 1 + (failCount - 1) * 0.12);
+    this.tone('sawtooth', 110 * pitch, 0, 0.34, 0.24, 650);
+    this.tone('sawtooth', 116 * pitch, 0, 0.34, 0.2, 650);
+  }
+
+  playFakeSystemAlert() {
+    for (const [offset, frequency] of [[0, 880], [0.18, 659], [0.36, 880], [0.54, 659]]) {
+      this.tone('sine', frequency, offset, 0.14, 0.38);
+      this.tone('triangle', frequency * 2, offset, 0.12, 0.11);
+    }
+  }
+
+  playDeceptiveSuccess() {
+    [523.25, 659.25, 783.99].forEach((frequency, index) => {
+      this.tone('triangle', frequency, index * 0.1, 0.13, 0.23);
+    });
+    this.tone('sine', 130, 0.29, 0.21, 0.33);
+  }
+
+  updateTiltDrone(dangerRatio) {
+    if (!this.ready) return;
+    const now = this.context.currentTime;
+    if (!this.drone) {
+      this.drone = this.context.createOscillator();
+      this.droneGain = this.context.createGain();
+      this.droneGain.gain.value = 0;
+      this.drone.connect(this.droneGain).connect(this.master);
+      this.drone.start();
+    }
+    this.drone.frequency.setTargetAtTime(60 + 160 * dangerRatio, now, 0.09);
+    this.droneGain.gain.setTargetAtTime(0.025 + 0.13 * dangerRatio, now, 0.08);
+  }
+
+  stopTiltDrone() {
+    if (!this.drone) return;
+    const now = this.context.currentTime;
+    this.droneGain.gain.setTargetAtTime(0, now, 0.025);
+    this.drone.stop(now + 0.12);
+    this.drone = null;
+  }
+
+  playSliderStatic() {
+    if (!this.ready) return;
+    const context = this.context;
+    const now = context.currentTime;
+    if (now - (this.lastStatic ?? -1) < 0.025) return;
+    this.lastStatic = now;
+    const buffer = context.createBuffer(1, Math.floor(context.sampleRate * 0.02), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    gain.gain.value = 0.14;
+    source.connect(gain).connect(this.master);
+    source.start();
+  }
+}
+
+class SensorBridge extends EventTarget {
+  constructor() {
+    super();
+    this.media = window.matchMedia('(orientation: landscape)');
+    this.viewport = window.visualViewport;
+    this.permission = 'idle';
+    this.tilt = null;
+    this.previous = null;
+    this.lastShake = -1000;
+    this.media.addEventListener('change', () => {
+      this.tilt = null;
+      this.previous = null;
+      this.dispatchEvent(new Event('rotation'));
+    });
+    this.viewport?.addEventListener('resize', () => this.dispatchEvent(new Event('zoom')));
+  }
+
+  get landscape() { return this.media.matches; }
+  get zoom() { return this.viewport?.scale || 1; }
+
+  requestFromGesture() {
+    if (this.permission !== 'idle') return;
+    this.permission = 'pending';
+    const orientation = window.DeviceOrientationEvent;
+    try {
+      const permission = typeof orientation?.requestPermission === 'function'
+        ? orientation.requestPermission()
+        : Promise.resolve(orientation ? 'granted' : 'unavailable');
+      Promise.resolve(permission).then(result => this.activate(result), () => this.activate('denied'));
+    } catch (_) {
+      this.activate('denied');
+    }
+  }
+
+  activate(permission) {
+    this.permission = permission;
+    if (permission !== 'granted') return;
+    window.addEventListener('deviceorientation', ({ beta, gamma }) => {
+      if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+      const now = performance.now();
+      const previous = this.previous;
+      this.previous = { beta, gamma, time: now };
+      const betaDelta = previous ? ((beta - previous.beta + 540) % 360) - 180 : 0;
+      if (previous && now - previous.time < 220 && now - this.lastShake > 650 &&
+          Math.hypot(betaDelta, gamma - previous.gamma) > 12) {
+        this.lastShake = now;
+        this.dispatchEvent(new Event('shake'));
+      }
+      const landscapeAngle = window.screen.orientation?.angle ?? window.orientation ?? 90;
+      const direction = landscapeAngle === 270 || landscapeAngle === -90 ? -1 : 1;
+      const pitch = this.landscape ? -gamma * direction : beta;
+      const roll = this.landscape ? beta * direction : gamma;
+      const old = this.tilt;
+      this.tilt = {
+        pitch: old ? old.pitch * 0.76 + pitch * 0.24 : pitch,
+        roll: old ? old.roll * 0.76 + roll * 0.24 : roll,
+        time: now
+      };
+    }, { passive: true });
+  }
+}
+
+class CardboardDegradation {
+  constructor(container) { this.container = container; }
+
+  apply(stage) {
+    const normalized = clamp(stage, 1, 5);
+    this.container.dataset.stage = normalized;
+    this.container.style.setProperty('--theme-stage', normalized);
+    this.container.style.removeProperty('--brightness');
+  }
+}
+
+class HostileUIComponents {
+  static button(title, onClick, extraClass = '') {
+    const button = element('button', 'button ' + extraClass, title);
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  static checkbox(title) {
+    const label = element('label', 'row');
+    const input = element('input');
+    input.type = 'checkbox';
+    const caption = element('span', '', title);
+    label.append(input, caption);
+    return { label, input, caption };
+  }
+
+  static brokenSlider({ id, title, initial, skip, assisted, onTick }) {
+    const container = element('div', 'slider');
+    const heading = element('div', 'readout');
+    const label = element('label', '', title);
+    label.htmlFor = id;
+    const output = element('output');
+    output.htmlFor = id;
+    output.setAttribute('aria-live', 'off');
+    heading.append(label, output);
+
+    const range = element('input');
+    range.type = 'range';
+    range.id = id;
+    range.min = 0;
+    range.max = 100;
+    range.value = initial;
+    range.dataset.inverted = String(!assisted);
+    let value = initial;
+
+    const setValue = (next, snap) => {
+      const candidate = clamp(next, 0, 100);
+      const updated = snap && !assisted && candidate === skip ? skip + (candidate >= value ? 1 : -1) : candidate;
+      range.value = updated;
+      range.setAttribute('aria-valuetext', updated + ' percent');
+      output.value = updated + '%';
+      if (updated !== value) {
+        value = updated;
+        onTick();
+      }
+    };
+
+    const trims = element('div', 'slider-tools');
+    for (const [delta, caption] of [[-1, '−1% trim'], [1, '+1% trim']]) {
+      const trim = element('button', '', caption);
+      trim.type = 'button';
+      trim.setAttribute('aria-label', title + ' ' + caption);
+      trim.addEventListener('click', () => setValue(value + delta, false));
+      trims.append(trim);
+    }
+    range.addEventListener('input', () => setValue(range.valueAsNumber, true));
+    setValue(initial, false);
+    container.append(heading, range, trims);
+    return { container, value: () => value };
+  }
+
+  static antiZoomBlock(copy, sensors, signal) {
+    const frame = element('div', 'optical');
+    const text = element('p', 'micro', copy);
+    let previous = sensors.zoom;
+    let balloon = false;
+    const update = () => {
+      const scale = sensors.zoom;
+      if (scale < previous - 0.012) balloon = true;
+      if (scale > previous + 0.012) balloon = false;
+      text.style.setProperty('--zoom', Math.max(0.25, scale));
+      text.classList.toggle('balloon', balloon);
+      previous = scale;
+    };
+    frame.append(text);
+    sensors.addEventListener('zoom', update, { signal });
+    update();
+    return frame;
+  }
+
+  static tiltContainer(copy) {
+    const arena = element('div', 'arena');
+    const paper = element('p', 'ice-paper frosted');
+    paper.append(element('span', '', copy));
+    arena.append(paper);
+    return { arena, paper };
+  }
+
+  static runawayCheckbox(row, runway, escapes, onDodge) {
+    row.label.classList.add('runner');
+    let farSide = false;
+    let dodgedPointer = null;
+    let movedAt = -1000;
+    row.label.addEventListener('click', event => {
+      if (event.detail > 0 && performance.now() - movedAt < 390 &&
+          (event.pointerId === dodgedPointer || event.pointerId === undefined)) event.preventDefault();
+    });
+    const dodge = event => {
+      if (!escapes || row.input.checked || !event.isPrimary || row.input.disabled) return;
+      event.preventDefault();
+      dodgedPointer = event.pointerId;
+      movedAt = performance.now();
+      escapes--;
+      farSide = !farSide;
+      const x = farSide ? Math.max(0, runway.clientWidth - row.label.offsetWidth - 14) : 0;
+      const y = farSide ? Math.max(0, runway.clientHeight - row.label.offsetHeight - 9) : 0;
+      row.label.style.setProperty('--run-x', x + 'px');
+      row.label.style.setProperty('--run-y', y + 'px');
+      onDodge();
+    };
+    row.label.addEventListener('pointerdown', dodge);
+    runway.append(row.label);
+  }
+
+  static confirmationModal(dialog, message, onClose) {
+    dialog.querySelector('p').textContent = message;
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.addEventListener('close', onClose, { once: true });
+    dialog.showModal();
+  }
+}
+
+class CertificateSignature {
+  static profileKey = 'xg26.playerProfile';
+
+  static filedName(username) {
+    const characters = Array.from(username);
+    for (let i = characters.length - 2; i >= 0; i--) {
+      const first = characters[i];
+      const second = characters[i + 1];
+      if (first !== second && /\p{L}/u.test(first) && /\p{L}/u.test(second)) {
+        [characters[i], characters[i + 1]] = [second, first];
+        return characters.join('');
+      }
+    }
+    return username + '-e';
+  }
+
+  static randomPin() {
+    const sample = new Uint16Array(1);
+    do {
+      window.crypto.getRandomValues(sample);
+    } while (sample[0] >= 60000);
+    return String(sample[0] % 10000).padStart(4, '0');
+  }
+
+  constructor(onSigned) {
+    const form = element('form', 'signing-form');
+    this.form = form;
+    const field = (title, name, attributes) => {
+      const label = element('label', 'signing-field', title);
+      const input = element('input');
+      input.name = name;
+      input.required = true;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      for (const [key, value] of Object.entries(attributes)) input.setAttribute(key, value);
+      label.append(input);
+      form.append(label);
+      return input;
+    };
+    form.append(element('p', 'phase', 'Recipient signature required'));
+    const username = field('Chosen username', 'username', { maxlength: '32', autocapitalize: 'none' });
+    const initials = field('Initials', 'initials', { maxlength: '8', autocapitalize: 'characters' });
+    const pin = field('Four-digit game PIN', 'pin', { inputmode: 'numeric', maxlength: '4', pattern: '[0-9]{4}' });
+    const pinHelp = element('p', 'small', 'Use a made-up game PIN. It stays in this form and is omitted from the certificate.');
+    pinHelp.id = 'game-pin-help';
+    pin.setAttribute('aria-describedby', pinHelp.id);
+    form.append(pinHelp, HostileUIComponents.button('GENERATE RANDOM PIN', () => {
+      pin.value = CertificateSignature.randomPin();
+      pin.focus();
+    }, 'secondary'));
+
+    const protest = element('div', 'filing-protest');
+    protest.hidden = true;
+    const ruling = element('p', 'notice');
+    ruling.setAttribute('role', 'status');
+    const options = element('div', 'actions');
+    protest.append(ruling, options);
+    const submit = element('button', 'button', 'SIGN CERTIFICATE');
+    submit.type = 'submit';
+    const controls = element('div', 'actions');
+    controls.append(submit);
+    form.append(protest, controls);
+    let firstChoice;
+    let approved;
+
+    for (const input of [username, initials]) {
+      input.addEventListener('input', () => input.setCustomValidity(''));
+    }
+    const selectName = chosen => {
+      approved = chosen;
+      username.value = chosen;
+      username.setCustomValidity('');
+      ruling.textContent = 'Name released for filing: ' + chosen + '.';
+      submit.focus();
+    };
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const chosen = username.value.trim();
+      const marks = initials.value.trim();
+      if (!chosen || !/^\p{L}[\p{L} .-]*$/u.test(marks)) {
+        const input = chosen ? initials : username;
+        input.setCustomValidity(chosen ? 'Enter your initials using letters.' : 'Enter a username.');
+        input.reportValidity();
+        return;
+      }
+      if (!firstChoice) {
+        firstChoice = chosen;
+        protest.hidden = false;
+        ruling.textContent = '“' + chosen + '” is unavailable. The following usernames are free under the Emergency Alias Allocation Act.';
+        const alternatives = [
+          'GravyGoblinOnProbation', 'SleighParkingWarCriminal', 'UnlicensedHamOracle',
+          'TaxEvadingNutcracker', 'MistletoeCeaseAndDesist', 'GrandmasForbiddenPickle'
+        ].filter(name => name.toLowerCase() !== chosen.toLowerCase()).slice(0, 3);
+        for (const name of alternatives) {
+          options.append(HostileUIComponents.button(name, () => selectName(name), 'secondary'));
+        }
+        const appeal = HostileUIComponents.button('FILE APPEAL: KEEP MY NAME', () => selectName(firstChoice), 'secondary');
+        options.append(appeal);
+        appeal.focus();
+        return;
+      }
+      if (chosen === firstChoice && approved !== chosen) {
+        ruling.textContent = 'This name still requires an appeal. Select “Keep My Name” to release it.';
+        options.lastElementChild.focus();
+        return;
+      }
+      const profile = { username: chosen, initials: marks.toUpperCase(), futureDisplayName: CertificateSignature.filedName(chosen) };
+      // Other XG26 pages on the same origin can read this profile for display.
+      // The PIN is used only for this signing form and is never persisted.
+      try {
+        window.localStorage.setItem(CertificateSignature.profileKey, JSON.stringify(profile));
+      } catch (_) {
+        // Printing and signing remain available when storage is disabled.
+      }
+      pin.value = '';
+      onSigned(profile);
+    });
+  }
+}
+
+class ComplianceAudit {
+  constructor() {
+    this.suite = document.querySelector('#suite');
+    this.shell = document.querySelector('#shell');
+    this.content = document.querySelector('#content');
+    this.status = document.querySelector('#status');
+    this.statusText = document.querySelector('#status-text');
+    this.dialog = document.querySelector('#ruling');
+    this.audio = new ProceduralAudio();
+    this.sensors = new SensorBridge();
+    this.theme = new CardboardDegradation(this.suite);
+    this.failures = [0, 0, 0, 0, 0, 0];
+    this.totalFailures = 0;
+    this.bypassed = new Set();
+    this.stage = 0;
+    const sound = document.querySelector('#sound');
+    sound.addEventListener('click', () => {
+      const muted = !this.audio.muted;
+      this.audio.setMuted(muted);
+      if (!muted && this.stage) this.audio.unlock();
+      sound.textContent = muted ? 'Unmute audio' : 'Mute audio';
+      sound.setAttribute('aria-pressed', String(muted));
+    });
+    document.querySelector('#initiate').addEventListener('click', () => {
+      this.audio.unlock();
+      this.sensors.requestFromGesture();
+      this.show(1);
+    }, { once: true });
+    // iOS can interrupt audio while the native permission prompt is presented.
+    this.content.addEventListener('click', () => {
+      if (this.stage && this.audio.context?.state !== 'running') this.audio.unlock();
+    }, { capture: true });
+  }
+
+  show(stage) {
+    this.cleanup?.();
+    this.stageScope?.abort();
+    this.stageScope = new AbortController();
+    this.cleanup = null;
+    this.stage = stage;
+    this.theme.apply(stage);
+    const titles = [
+      '', 'Acoustic & Luminance Calibration', 'Orientation & Optical Legibility Audit',
+      'Gyroscopic Hearth-Stability Check', 'Double & Triple Verification', 'Final Signature'
+    ];
+    const panel = element('section', 'panel');
+    const heading = element('h2', '', titles[stage]);
+    heading.tabIndex = -1;
+    panel.append(element('p', 'phase', 'Calibration step ' + stage + ' of 5'), heading);
+    this.content.replaceChildren(panel);
+    [null, this.sliders, this.optical, this.tilt, this.verify, this.signature][stage].call(this, panel);
+    if (this.failures[stage] >= 3) {
+      const fallback = element('div');
+      fallback.append(
+        element('p', 'notice', 'Temporary default settings will apply until proper calibration can be achieved.'),
+        HostileUIComponents.button('BYPASS STEP', () => this.bypass(stage), 'secondary')
+      );
+      panel.append(element('hr', 'rule'), fallback);
+    }
+    window.scrollTo(0, 0);
+    heading.focus({ preventScroll: true });
+  }
+
+  actions(panel, ...buttons) {
+    const actions = element('div', 'actions');
+    actions.append(...buttons);
+    panel.append(actions);
+  }
+
+  jolt() {
+    this.shell.classList.remove('jolt');
+    void this.shell.offsetWidth;
+    this.shell.classList.add('jolt');
+  }
+
+  fail(reason) {
+    if (this.dialog.open) return;
+    const failedStage = this.stage;
+    this.failures[failedStage]++;
+    this.totalFailures++;
+    const level = Math.min(3, this.totalFailures);
+    this.status.dataset.level = level;
+    this.statusText.textContent = ['Under Review', 'Flagged for Review', 'Naughty List Referral', 'Coal Allocation Pending'][level];
+    this.audio.playBuzzer(this.totalFailures);
+    this.jolt();
+    this.show(Math.max(1, failedStage - 1));
+    const amendment = failedStage === 1 ? ' Step 1 has been reopened.' :
+      ' Return to Step ' + (failedStage - 1) + '. Prior filings remain on record.';
+    const canBypass = this.failures[failedStage] >= 3;
+    const bypassButton = this.dialog.querySelector('#ruling-bypass');
+    this.dialog.querySelector('#bypass-notice').hidden = !canBypass;
+    bypassButton.hidden = !canBypass;
+    bypassButton.onclick = () => {
+      this.dialog.close();
+      this.bypass(failedStage);
+    };
+    HostileUIComponents.confirmationModal(this.dialog, reason + amendment, () => {
+      this.content.querySelector('h2')?.focus({ preventScroll: true });
+    });
+  }
+
+  passStep() {
+    this.bypassed.delete(this.stage);
+    this.show(this.stage + 1);
+  }
+
+  bypass(stage) {
+    this.bypassed.add(stage);
+    if (stage === 1) {
+      this.acoustic = 42;
+      this.luminance = 73;
+    }
+    if (stage < 5) {
+      this.show(stage + 1);
+      return;
+    }
+    this.show(5);
+    const panel = this.content.querySelector('section');
+    this.fakeReset(panel);
+  }
+
+  sliders(panel) {
+    const assisted = this.failures[1] >= 2;
+    panel.append(element('p', '', 'Enter the two prescribed values exactly. Under Stekkjastaur’s calibration memorandum, thumb-derived readings may be rounded at the Department’s discretion.'));
+    let acoustic, luminance;
+    const tick = () => {
+      this.audio.playSliderStatic();
+      const total = acoustic.value() + luminance.value();
+      this.suite.style.setProperty('--brightness', Math.max(0.55, 1 - total * 0.0022));
+    };
+    acoustic = HostileUIComponents.brokenSlider({
+      id: 'acoustic', title: 'Sleigh-Bell Acoustic Resonance · 42%', initial: this.acoustic ?? 35, skip: 42, assisted, onTick: tick
+    });
+    luminance = HostileUIComponents.brokenSlider({
+      id: 'luminance', title: 'Yule Log Luminance · 73%', initial: this.luminance ?? 66, skip: 73, assisted, onTick: tick
+    });
+    panel.append(acoustic.container, luminance.container);
+    this.actions(panel, HostileUIComponents.button('FILE CALIBRATION', () => {
+      this.acoustic = acoustic.value();
+      this.luminance = luminance.value();
+      if (this.acoustic === 42 && this.luminance === 73) this.passStep();
+      else this.fail('One or more readings deviate from the prescribed values. Belsnickel has impounded the calibration confectionery.');
+    }));
+  }
+
+  optical(panel) {
+    const signal = this.stageScope.signal;
+    const banner = element('p', 'notice');
+    banner.setAttribute('role', 'status');
+    const read = HostileUIComponents.button('I Have Read This', () => {
+      if (performance.now() <= validUntil) {
+        this.passStep();
+      } else {
+        this.fail('Article 4 acknowledges assent only during rotation. Gluggagægir observed a stationary thumb.');
+      }
+    }, 'tiny');
+    let validUntil = -1;
+    let timeout;
+    const demand = () => 'Required display orientation: ' + (this.sensors.landscape ? 'Portrait.' : 'Landscape.');
+    const openWindow = (manual = false) => {
+      window.clearTimeout(timeout);
+      const duration = this.failures[2] >= 2 ? 5000 : this.failures[2] ? 3500 : 2300;
+      validUntil = performance.now() + duration;
+      banner.textContent = demand() + (manual ? ' Manual rotation logged. Acknowledge now.' : ' Orientation amended. Acknowledge now.');
+      timeout = window.setTimeout(() => { banner.textContent = demand(); }, duration);
+    };
+    banner.textContent = demand();
+    this.cleanup = () => window.clearTimeout(timeout);
+    this.sensors.addEventListener('rotation', () => openWindow(), { signal });
+    panel.append(banner, HostileUIComponents.antiZoomBlock(
+      'Article 4, Section B (Gluggagægir Window-Peeping Waiver). The undersigned consents to strictly seasonal observation of window-adjacent confectionery. An increase in apparent magnification shall impose a proportionate reduction in the Department’s obligation to provide readable type. Mari Lwyd may settle all disputed readings by binding verse arbitration.',
+      this.sensors, signal
+    ));
+    this.actions(panel, read, HostileUIComponents.button('SIMULATE ROTATION', () => openWindow(true), 'secondary'));
+    panel.append(element('p', 'small', 'Acknowledge during the orientation change. Use simulated rotation if your display is locked.'));
+  }
+
+  tilt(panel) {
+    const signal = this.stageScope.signal;
+    const assisted = this.failures[3] >= 2;
+    const notice = element('p', 'notice', 'Contaminated ink. Shake phone to de-ice.');
+    const { arena, paper } = HostileUIComponents.tiltContainer(
+      'Article 9. Frau Perchta reserves abdominal inspection for material non-compliance. Keep this clause centered until the seal cures.'
+    );
+    const progress = element('progress');
+    progress.max = 100;
+    progress.value = 0;
+    progress.setAttribute('aria-label', 'Hearth seal stability');
+    const reading = element('p', 'small', 'Target 35° forward with the sides level.');
+    const manual = element('label', 'slider small', 'Manual tilt angle');
+    const dial = element('input');
+    dial.type = 'range';
+    dial.min = -60;
+    dial.max = 80;
+    dial.value = 0;
+    manual.append(dial);
+    manual.hidden = true;
+    let manualMode = false;
+    let active = false;
+    let start = 0;
+    let currentTime = 0;
+    let x = 0, y = 0, vx = 0, vy = 0;
+    let stability = 0;
+    let frame;
+    let lastFrame = 0;
+    let lastReading = 0;
+
+    const deIce = (impulse = false) => {
+      const fresh = !active;
+      if (fresh) {
+        x = 0;
+        y = 0;
+        stability = 0;
+        start = performance.now();
+      }
+      active = true;
+      paper.classList.remove('frosted');
+      notice.textContent = 'Hold at 35° until the hearth seal cures.';
+      if (impulse) {
+        vx += x > 0 ? 65 : -65;
+        vy -= 36;
+        this.audio.playSliderStatic();
+        this.jolt();
+      }
+    };
+
+    panel.append(notice, arena, progress, reading, manual);
+    const mode = HostileUIComponents.button('USE MANUAL TILT', () => {
+      manualMode = !manualMode;
+      manual.hidden = !manualMode;
+      mode.textContent = manualMode ? 'USE PHONE TILT' : 'USE MANUAL TILT';
+      if (manualMode) dial.focus();
+    }, 'secondary');
+    this.actions(panel, HostileUIComponents.button('DE-ICE MANUALLY', () => deIce()), mode);
+    this.sensors.addEventListener('shake', () => { if (!manualMode) deIce(true); }, { signal });
+
+    const animate = now => {
+      const elapsed = Math.min(0.035, (now - (lastFrame || now)) / 1000);
+      lastFrame = now;
+      const sample = this.sensors.tilt;
+      // Orientation events may stop arriving while a physical device is still.
+      const live = manualMode || Boolean(sample);
+      const pitch = manualMode ? dial.valueAsNumber : (sample?.pitch ?? 0);
+      const roll = manualMode ? 0 : (sample?.roll ?? 0);
+      if (now - lastReading > 100) {
+        lastReading = now;
+        reading.textContent = live
+          ? 'Pitch ' + Math.round(pitch) + '° · Side tilt ' + Math.round(roll) + '° · Target 35° / 0°'
+          : 'Waiting for phone tilt. Use manual tilt if sensor readings are unavailable.';
+      }
+      if (active && live && !document.hidden) {
+        const error = pitch - 35;
+        const steady = Math.abs(error) <= (assisted ? 17 : 9) && Math.abs(roll) <= (assisted ? 16 : 9);
+        const force = assisted ? 1.7 : 3.4;
+        const grace = now - start < (assisted ? 2700 : 1450);
+        const friction = Math.exp(-elapsed * (steady ? 5 : 2.1));
+        vx = (vx + (steady ? -x * 13 : clamp(roll, -60, 60) * force) * elapsed) * friction;
+        vy = (vy + (steady ? -y * 13 : clamp(error, -60, 60) * force) * elapsed) * friction;
+        x += vx * elapsed;
+        y += vy * elapsed;
+        const limitX = (arena.clientWidth + paper.offsetWidth) / 2;
+        const limitY = (arena.clientHeight + paper.offsetHeight) / 2;
+        if (grace) {
+          x = clamp(x, -limitX * 0.52, limitX * 0.52);
+          y = clamp(y, -limitY * 0.52, limitY * 0.52);
+        }
+        const danger = Math.max(Math.abs(x) / limitX, Math.abs(y) / limitY);
+        this.audio.updateTiltDrone(clamp(danger, 0, 1));
+        paper.style.setProperty('--x', x + 'px');
+        paper.style.setProperty('--y', y + 'px');
+        stability = clamp(stability + elapsed * (steady && danger < 0.45 ? 1 : -1.4), 0, 1.45);
+        progress.value = stability / 1.45 * 100;
+        if (stability >= 1.45) {
+          this.passStep();
+          return;
+        }
+        if (!grace && (danger >= 1 || currentTime >= (assisted ? 23 : 15))) {
+          this.fail('Hearth-stability evidence escaped its jurisdiction. Père Fouettard has been notified of aggressive device velocity.');
+          return;
+        }
+        currentTime += elapsed;
+      } else {
+        this.audio.stopTiltDrone();
+      }
+      frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    this.cleanup = () => {
+      cancelAnimationFrame(frame);
+      this.audio.stopTiltDrone();
+    };
+  }
+
+  verify(panel) {
+    const one = HostileUIComponents.checkbox('Confirm Compliance — I agree');
+    const two = HostileUIComponents.checkbox('Double-Confirm Compliance');
+    const three = HostileUIComponents.checkbox('Triple-Confirm Under Penalty of Gryla’s Cauldron');
+    const runway = element('div', 'runway');
+    panel.append(element('p', '', 'Certifications must be entered in numeric order. Any clause amended after acceptance must be struck from the record before filing.'));
+    two.input.disabled = true;
+    three.input.disabled = true;
+    let amended = false;
+
+    const updateSequence = () => {
+      if (amended) return;
+      two.input.disabled = !one.input.checked;
+      if (two.input.disabled) two.input.checked = false;
+      three.input.disabled = !two.input.checked;
+    };
+    one.input.addEventListener('change', updateSequence);
+    two.input.addEventListener('change', updateSequence);
+    three.input.addEventListener('change', () => {
+      if (amended || !three.input.checked) return;
+      amended = true;
+      one.caption.textContent = 'Confirm Compliance — I do NOT agree';
+    });
+
+    HostileUIComponents.runawayCheckbox(three, runway, this.failures[4] >= 2 ? 1 : 3, () => this.audio.playSliderStatic());
+    panel.append(one.label, two.label, runway);
+    this.actions(panel, HostileUIComponents.button('FILE VERIFICATIONS', () => {
+      if (amended && !one.input.checked && two.input.checked && three.input.checked) this.passStep();
+      else this.fail('The filed certifications are mutually inadmissible. Gryla’s office requires unanimous agreement with the latest wording, including any withdrawals.');
+    }));
+  }
+
+  signature(panel) {
+    const signature = HostileUIComponents.checkbox('I authorize delivery by birch rod.');
+    const note = element('strong', 'sticky', 'TODO: finish coding this before Dec 25');
+    panel.append(note, element('p', '', 'Annex K delegates final signature to Krampus by birch-rod arbitration. Initial the delivery clause and submit for adjudication.'), signature.label);
+    const submit = HostileUIComponents.button('SUBMIT TO KRAMPUS', () => {
+      if (!signature.input.checked) {
+        this.fail('Signature rejected. Krampus requires the birch-rod delivery authorization to bear your initials.');
+        return;
+      }
+      this.bypassed.delete(5);
+      this.fakeReset(panel);
+    }, 'taped');
+    this.actions(panel, submit);
+  }
+
+  fakeReset(panel) {
+    if (this.cleanup) return;
+    panel.querySelectorAll('button, input').forEach(control => { control.disabled = true; });
+    this.jolt();
+    this.audio.playFakeSystemAlert();
+    const alert = element('p', 'notice', 'CRITICAL TELEMETRY FAILURE: WIPING PROGRESS...');
+    alert.setAttribute('role', 'status');
+    const progress = element('progress');
+    progress.max = 100;
+    progress.value = 0;
+    progress.setAttribute('aria-label', 'Telemetry wipe progress');
+    const number = element('p', 'small', '0%');
+    panel.append(alert, progress, number);
+    alert.scrollIntoView({ block: 'nearest' });
+    const start = performance.now();
+    let frame, finish;
+    const count = now => {
+      const elapsed = now - start;
+      progress.value = Math.min(99, Math.floor(elapsed / 30));
+      number.textContent = progress.value + '%';
+      if (elapsed < 3000) {
+        frame = requestAnimationFrame(count);
+        return;
+      }
+      alert.textContent = 'Just kidding. Merry Christmas.';
+      this.audio.playDeceptiveSuccess();
+      finish = window.setTimeout(() => this.certificate(), 1400);
+    };
+    frame = requestAnimationFrame(count);
+    this.cleanup = () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(finish);
+    };
+  }
+
+  // XG26 scoring. Nice points reward a clean audit; naughty points count
+  // adverse rulings and bypasses. Caps match web/src/core/games.js.
+  reportCompletion(profile) {
+    if (!window.XG26) return null;
+    const clearance = this.bypassed.size ? 'provisional' : 'certified';
+    const bypassedSteps = Array.from(this.bypassed).sort((a, b) => a - b);
+    const base = clearance === 'certified' ? 1000 : 600;
+    const nice = Math.max(100, base - 60 * this.totalFailures - 100 * bypassedSteps.length);
+    const naughty = Math.min(1000, 50 * this.totalFailures + 150 * bypassedSteps.length);
+    const failed = this.totalFailures;
+    return window.XG26.end({
+      nice, naughty,
+      title: clearance === 'certified' ? 'Compliance certified' : 'Provisional clearance',
+      summary: 'Your certificate is on file. The Department thanks you for your patience, which was noted.',
+      lines: [
+        ['Clearance', clearance === 'certified' ? 'Certified' : 'Provisional'],
+        ['Adverse rulings', String(failed)],
+        ['Steps bypassed', bypassedSteps.length ? bypassedSteps.join(', ') : 'None']
+      ],
+      details: {
+        gameId: 'xg26-eula', clearance, totalFailures: this.totalFailures, bypassedSteps,
+        username: profile.username, initials: profile.initials, futureDisplayName: profile.futureDisplayName
+      }
+    });
+  }
+
+  certificate() {
+    this.cleanup?.();
+    this.stageScope.abort();
+    this.status.dataset.level = 4;
+    this.statusText.textContent = this.bypassed.size ? 'Provisional Clearance' : 'Compliance Certified';
+    const certificate = element('section', 'certificate');
+    const seal = element('span', 'seal', '❄');
+    seal.setAttribute('aria-hidden', 'true');
+    const heading = element('h2', '', 'Certificate of Compliance');
+    heading.tabIndex = -1;
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date());
+    const count = this.totalFailures;
+    certificate.append(
+      seal, heading,
+      element('p', 'phase', 'North Pole Department of Yuletide Compliance & Naughty-List Adjudication'),
+      element('p', '', this.bypassed.size
+        ? 'The bearer has completed the audit with provisional clearance. Temporary default settings will apply until proper calibration can be achieved.'
+        : 'The bearer has completed all five calibration checks. Provisional coal allocation is hereby withdrawn.'),
+      element('p', 'small', 'Issued ' + date + ' · ' + count + (count === 1 ? ' adverse ruling' : ' adverse rulings') + ' on record'),
+      element('p', '', 'Countersigned: Krampus, Office of Final Adjudication')
+    );
+    const print = HostileUIComponents.button('PRINT CERTIFICATE', () => window.print());
+    print.hidden = true;
+    const storybook = HostileUIComponents.button('CONTINUE TO THE STORYBOOK', () => window.XG26.returnToBook());
+    storybook.hidden = true;
+    const signature = new CertificateSignature(profile => {
+      const signed = element('div');
+      const name = element('p', 'signed-name', 'Signed by ' + profile.username + ' · ' + profile.initials);
+      name.tabIndex = -1;
+      signed.append(name, element('p', 'small',
+        'Interdepartmental filing note: Future XG26 games may display your username as “' + profile.futureDisplayName + '”.'));
+      signature.form.replaceWith(signed);
+      print.hidden = false;
+      // XG26 host completion: exactly one signal per signed run, after the
+      // certificate is updated. No PIN or sensor data goes in the payload.
+      const record = this.reportCompletion(profile);
+      if (record) {
+        signed.append(element('p', 'small',
+          'Filed with the storybook: ' + record.nice + ' nice points, ' + record.naughty + ' naughty points.'));
+        storybook.hidden = !!window.XG26.frame;   // the shared results card has Continue
+      }
+      name.focus();
+    });
+    certificate.append(signature.form);
+    this.actions(certificate,
+      storybook,
+      print,
+      HostileUIComponents.button('REOPEN AUDIT', () => this.reopen(), 'secondary')
+    );
+    this.content.replaceChildren(certificate);
+    window.scrollTo(0, 0);
+    heading.focus({ preventScroll: true });
+  }
+
+  reopen() {
+    this.failures.fill(0);
+    this.bypassed.clear();
+    window.XG26?.newRun();
+    this.totalFailures = 0;
+    this.acoustic = undefined;
+    this.luminance = undefined;
+    this.status.dataset.level = 0;
+    this.statusText.textContent = 'Under Review';
+    this.show(1);
+  }
+}
+
+const audit = new ComplianceAudit();
+
+// Shared XG26 frame: top bar, honest menu and the results card. The audit is
+// its own opening, so there is no intro card.
+window.XG26?.frame?.({
+  title: 'End User License Agreement',
+  intro: false,
+  howTo: {
+    steps: [
+      'Read each calibration notice and do what it asks.',
+      'Five steps: sound and light, orientation and legibility, a steady hand, verification, and your signature.',
+      'A failed step is recorded as an adverse ruling and sends you back a step. After three failures you may bypass it for provisional clearance.',
+      'Sign the certificate to file your name with the storybook.'
+    ],
+    phone: 'Tap, tilt and zoom when a step asks.',
+    desktop: 'Mouse and keyboard. Steps that need a phone sensor have a manual way through.'
+  },
+  onRestart: () => audit.reopen()
+});
+// Sound lives in the shared Menu, Settings: hide the demo's own toggle and follow the shared setting.
+if (window.XG26?.frame) {
+  document.querySelector('#sound').hidden = true;
+  audit.audio.setMuted(!!window.XG26.context.settings.muted);
+  window.XG26.on('mute', muted => { audit.audio.setMuted(muted); if (!muted && audit.stage) audit.audio.unlock(); });
+}
+</script>
+</body>
+</html>

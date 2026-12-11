@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>XG26 · Elf Oversight Console</title>
+<link rel="stylesheet" href="css/theme.css">
+<style>
+  body.xg26 { font-size: 15px }
+  .wrap { max-width: 1100px; margin: 0 auto }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 }
+  .stat { background: var(--paper); color: var(--ink); padding: 10px; border: 1px solid var(--edge) }
+  .stat b { display: block; font: 700 1.6rem/1.1 var(--mono) }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; background: var(--paper); color: var(--ink) }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px dotted var(--edge); vertical-align: top }
+  td .button { min-height: 34px; padding: 4px 8px; font-size: .7rem }
+  section { margin: 18px 0 }
+  h2 { margin: 0 0 6px }
+  .scroll { overflow-x: auto }
+  .tag { font: 700 .7rem var(--mono); padding: 2px 5px; border: 1px solid currentColor }
+  .tag.bad::before { content: "⚠ " }
+  .tag.good::before { content: "✓ " }
+  .toggles { display: flex; gap: 14px; flex-wrap: wrap }
+  .toggles label { display: flex; gap: 6px; align-items: center; min-height: 44px }
+  #login input { font: 1rem var(--mono); padding: 8px; min-height: 44px; width: min(340px, 100%) }
+</style>
+</head>
+<body class="xg26">
+<div class="wrap">
+  <p class="overline">North Pole Department of Yuletide Compliance</p>
+  <h1>Elf Oversight Console</h1>
+  <form id="login" class="panel">
+    <label for="token">Admin token</label><br>
+    <input id="token" type="password" autocomplete="current-password">
+    <button class="button" type="submit">Open the console</button>
+    <p class="small">The token is the ADMIN_TOKEN secret on the Worker. It is kept in this tab only.</p>
+  </form>
+  <div id="console" hidden>
+    <div class="actions"><button class="button secondary" id="refresh" type="button">Refresh</button>
+      <button class="button secondary" id="logout" type="button">Lock console</button></div>
+    <div class="grid" id="stats"></div>
+    <section class="panel">
+      <h2>Kill switches</h2>
+      <div class="toggles">
+        <label><input type="checkbox" id="scoresOpen"> Accept new scores</label>
+        <label><input type="checkbox" id="roomsOpen"> Allow new multiplayer rooms</label>
+      </div>
+    </section>
+    <section><h2>Open rooms</h2><div class="scroll"><table id="rooms"></table></div></section>
+    <section><h2>Players</h2>
+      <input id="search" placeholder="Search name or id" style="min-height:40px;padding:6px;margin-bottom:6px">
+      <div class="scroll"><table id="players"></table></div></section>
+    <section><h2>Recent runs</h2><div class="scroll"><table id="runs"></table></div></section>
+    <section><h2>Event log</h2><div class="scroll"><table id="events"></table></div></section>
+  </div>
+</div>
+<script type="module" src="src/admin.js"></script>
+</body>
+</html>

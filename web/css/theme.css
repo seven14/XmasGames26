@@ -1,0 +1,145 @@
+/* XG26 shared theme, lifted from the EULA game's stationery and its
+ * "budget cuts" degradation. Pages set html[data-decay-tier="0..4"]
+ * (via decay.js or bridge.js) and the same markup devolves:
+ *   0 stationery · 1 flicker · 2 budget · 3 cardboard · 4 crayon
+ *
+ * Colorblind rule: never use red vs green alone. Every status pairs color
+ * with an icon and words (.verdict, .badge, .ok/.bad all carry text).
+ */
+:root {
+  --evergreen: #102c24; --evergreen-2: #265443; --pine: #173c31;
+  --burgundy: #641f2e; --brick: #883721; --gold: #e3bf77; --gold-2: #c08f56;
+  --paper: #fbf3df; --ink: #242e25; --edge: #ab8349; --cream: #f8edd6;
+  --nice: #1f4e8c;  /* blue, never green, for "nice" */
+  --naughty: #2b2320; /* coal, never red, for "naughty" */
+  --focus: #f0a030;
+  --serif: Georgia, "Times New Roman", serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --hand: "Comic Sans MS", "Chalkboard SE", "Bradley Hand", cursive;
+  --decay: 0;
+
+  /* --xg-* design tokens: games use these instead of literal colours and
+     sizes, so every game shares one type scale and the decay dial can
+     restyle all of them at once. Gameplay category colours stay the game's. */
+  --xg-font-title: var(--serif);
+  --xg-font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --xg-font-mono: var(--mono);
+  --xg-font-hand: var(--hand);
+  --xg-ink: var(--ink);
+  --xg-paper: var(--paper);
+  --xg-scene: var(--evergreen);
+  --xg-scene-2: var(--evergreen-2);
+  --xg-accent: var(--gold);
+  --xg-accent-2: var(--gold-2);
+  --xg-edge: var(--edge);
+  --xg-nice: var(--nice);
+  --xg-naughty: var(--naughty);
+  --xg-focus: var(--focus);
+  --xg-radius: 4px;
+  --xg-gap: 8px;
+  --xg-pad: clamp(14px, 4vw, 24px);
+  --xg-text-s: 14px;    /* captions, hints */
+  --xg-text-m: 16px;    /* body */
+  --xg-text-l: 20px;    /* HUD numbers */
+  --xg-title: clamp(26px, 7vw, 36px);
+  --xg-tap: 44px;       /* minimum touch target */
+  --xg-frame-h: 0px;    /* height of the shared top bar; bridge.js sets it */
+}
+* { box-sizing: border-box }
+html, body { margin: 0; min-height: 100% }
+body.xg26 {
+  background: radial-gradient(ellipse at 50% 10%, var(--evergreen-2), var(--evergreen) 65%, #091c17) fixed;
+  color: var(--cream); font: 17px/1.5 var(--serif);
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+           max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important }
+button, input, select { font: inherit; touch-action: manipulation }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px }
+
+.overline, .phase { font: 700 .69rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .1em }
+.overline { color: #efcc88 }
+.phase { color: #6b3726; margin: 0 0 7px }
+
+.panel {
+  color: var(--ink); background: var(--paper); position: relative;
+  border: 4px double var(--edge); padding: clamp(16px, 5vw, 34px); box-shadow: 0 9px 34px #0006
+}
+.panel h1, .panel h2 { line-height: 1.1; margin: 0 0 12px; font-weight: normal }
+.rule { border: 0; border-top: 1px solid var(--edge); margin: 16px 0 }
+.small { font-size: .88rem }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
+
+.button {
+  background: var(--pine); color: #fff1d6; border: 1px solid #b58c51; padding: 10px 15px;
+  min-height: 44px; font: 700 .8rem/1.3 var(--mono); letter-spacing: .025em; cursor: pointer
+}
+.button.secondary { background: #f8efd9; color: #263127 }
+.button.danger { background: var(--naughty); color: #ffe9c4 }
+.button:disabled { opacity: .5; cursor: not-allowed }
+.notice { background: #fae1a2; color: #42291f; padding: 9px 12px; margin: 0 0 12px }
+.sticky { display: block; width: fit-content; background: #ffeb79; color: #3a2d10; padding: 8px 13px;
+  margin: 8px 0 14px; transform: rotate(2deg); font-family: var(--hand) }
+.seal { flex: none; display: inline-grid; place-items: center; width: 52px; height: 52px;
+  border: 3px double var(--gold); border-radius: 50%; color: var(--gold); font-size: 27px }
+
+/* Status badges always carry an icon and a word */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--gold-2);
+  font: 700 .75rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em }
+.verdict-nice { background: var(--nice); color: #fff }
+.verdict-nice::before { content: "★"; color: #ffd76a }
+.verdict-naughty { background: var(--naughty); color: #ffe3b0 }
+.verdict-naughty::before { content: "◆"; color: #9a948f } /* a lump of coal */
+.locked::before { content: "🔒 " }
+
+dialog.ruling { width: min(440px, calc(100% - 32px)); color: #2a2119; background: #fff0cd;
+  border: 4px double #8f543c; padding: 22px }
+dialog.ruling::backdrop { background: #1c1513c9 }
+
+.jolt { animation: xg26-jolt .27s both }
+@keyframes xg26-jolt { 20%,60% { transform: translate(-5px,2px) rotate(-.4deg) } 40%,80% { transform: translate(5px,-2px) rotate(.4deg) } }
+
+/* ---------- Tier 1: flicker ---------- */
+[data-decay-tier="1"] .overline, [data-decay-tier="1"] .masthead { font-family: Arial, sans-serif; animation: xg26-flicker 5s infinite }
+[data-decay-tier="1"] .panel { margin-left: 4px; margin-right: -2px }
+@keyframes xg26-flicker { 0%, 87%, 93%, 100% { opacity: 1 } 88%, 94% { opacity: .72 } }
+
+/* ---------- Tier 2: budget cuts ---------- */
+[data-decay-tier="2"] .button { all: revert; min-height: 44px; cursor: pointer; touch-action: manipulation }
+[data-decay-tier="2"] .panel { box-shadow: none; transform: rotate(-.3deg) }
+[data-decay-tier="2"] .notice { position: relative; width: fit-content; transform: rotate(-1.5deg) }
+[data-decay-tier="2"] .notice::before, .taped::after {
+  content: ""; position: absolute; width: 66px; height: 17px; top: -9px; left: 26px;
+  background: #e7d5a5b8; transform: rotate(-7deg); pointer-events: none
+}
+.taped { position: relative }
+
+/* ---------- Tier 3: cardboard ---------- */
+[data-decay-tier="3"] body.xg26, [data-decay-tier="4"] body.xg26 {
+  --ink: #261910; --paper: #d5ae79; --edge: #684a2c; color: #261910;
+  background: repeating-linear-gradient(90deg,#c6a274 0px,#c6a274 5px,#b38a5c 7px,#c6a274 11px);
+}
+[data-decay-tier="3"] .overline, [data-decay-tier="4"] .overline { color: #392715 }
+[data-decay-tier="3"] .panel { box-shadow: none; border-style: solid; border-width: 2px;
+  background-image: linear-gradient(90deg,#837e75,#f5f3e9,#787670),linear-gradient(90deg,#837e75,#f5f3e9,#787670);
+  background-size: 16px 4px; background-repeat: no-repeat; background-position: top 6px left 6px, top 6px right 6px }
+[data-decay-tier="3"] .panel::before { content: ""; position: absolute; width: 70px; height: 18px; top: -9px; left: 30px;
+  background: repeating-linear-gradient(0deg,#7d8284,#adb0b0 3px,#929799 4px); transform: rotate(-6deg);
+  clip-path: polygon(0 0,98% 4%,95% 20%,100% 33%,95% 53%,100% 73%,95% 83%,100% 100%,1% 98%,5% 80%,0 60%,5% 40%,0 20%) }
+[data-decay-tier="3"] .button { all: revert; min-height: 44px; cursor: pointer }
+
+/* ---------- Tier 4: crayon ---------- */
+[data-decay-tier="4"] body.xg26 { font-family: var(--hand) }
+[data-decay-tier="4"] .panel { background: #d9b98a; border: 0; box-shadow: none;
+  clip-path: polygon(0 2%,12% 0,22% 2%,35% 0,52% 2%,66% 0,79% 2%,90% 0,100% 2%,100% 98%,83% 100%,72% 98%,61% 100%,42% 98%,25% 100%,16% 98%,0 100%) }
+[data-decay-tier="4"] .button { all: revert; min-height: 44px; cursor: pointer; font-family: var(--hand); transform: rotate(-1.5deg) }
+[data-decay-tier="4"] h1, [data-decay-tier="4"] h2 { font-family: var(--hand) }
+[data-decay-tier="3"], [data-decay-tier="4"] { --xg-paper: #d9b98a; --xg-ink: #261910; --xg-edge: #684a2c; --xg-radius: 0 }
+[data-decay-tier="4"] { --xg-font-title: var(--hand); --xg-font-body: var(--hand) }
+
+/* Lift: low-polish demos get the shared baseline chrome */
+[data-lift="on"] body { font-family: var(--serif) }
+
+html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce-motion] *::after { animation: none !important; transition: none !important }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }

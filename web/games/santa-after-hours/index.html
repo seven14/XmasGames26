@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#100e10">
+<title>Santa After Hours · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="santa-after-hours"></script>
+<style>
+  body { margin: 0; background: #100e10; color: #f3e4ce; font: 15px/1.4 system-ui, sans-serif; overflow: hidden;
+    height: 100vh; height: 100dvh; user-select: none; -webkit-user-select: none }
+  #stage { position: fixed; inset: 0; top: var(--xg-frame-h, 0px) }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none }
+  .hud { position: absolute; pointer-events: none; font: 700 13px/1.2 system-ui, sans-serif }
+  .chip { display: inline-flex; gap: 6px; align-items: center; background: #1c1418e6; border: 1px solid #745447;
+    border-radius: 6px; padding: 6px 10px }
+  #top { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between }
+  #hidden-chip { background: #12233a; border-color: #7da0d8 }
+  #hidden-chip::before { content: "◐" }
+  #strikes::before { content: "⚖ " }
+  #door { position: absolute; left: 10px; right: 10px; bottom: max(12px, env(safe-area-inset-bottom)); pointer-events: none }
+  #door .bar { height: 10px; background: #2a1d20; border: 1px solid #745447; border-radius: 6px; overflow: hidden; margin-top: 4px }
+  #door .fill { height: 100%; width: 0; background: repeating-linear-gradient(45deg, #e3bf77 0 8px, #b8913f 8px 16px) }
+  #emote-name { position: absolute; top: 50px; right: 10px }
+  #controls { position: absolute; right: 10px; bottom: 52px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end }
+  #controls button, #menu button { min-height: 48px; min-width: 48px; border-radius: 8px; border: 1px solid #795346;
+    background: #2e2021; color: inherit; font: 700 14px system-ui; padding: 8px 14px; touch-action: none }
+  #crouch[aria-pressed="true"] { background: #4b3a20; border-color: #e3bf77 }
+  #overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #100a0bcc; padding: 18px; overflow: auto }
+  #menu { max-width: 460px; width: 100%; text-align: center; background: #1c1418; border: 1px solid #745447; border-radius: 10px; padding: 18px }
+  #menu h1 { font: 700 clamp(28px, 8vw, 44px)/1 Georgia, serif; margin: 0 0 10px; letter-spacing: -.03em }
+  #menu p { margin: 8px 0 }
+  #menu .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px }
+  #menu label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px }
+  #primary { background: #a92829 !important; border-color: #e37763 !important; padding-inline: 22px !important }
+  .result-line { font: 700 15px/1.6 ui-monospace, monospace }
+  [data-decay-tier="3"] #menu, [data-decay-tier="4"] #menu { font-family: "Comic Sans MS", "Chalkboard SE", cursive; transform: rotate(-1deg) }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas aria-label="A dark Christmas hallway. Santa is roaming."></canvas>
+  <div class="hud" id="top">
+    <span class="chip" id="hidden-chip" hidden>Hidden</span>
+    <span class="chip" id="strikes">Toll</span>
+    <span class="chip" id="level-chip">Nightmare #1</span>
+    <span class="chip" id="name-chip"></span>
+  </div>
+  <span class="hud chip" id="emote-name" role="status" hidden></span>
+  <div class="hud" id="door">
+    <span class="chip" id="door-text">☀ Dawn in 45 s</span>
+    <div class="bar"><div class="fill" id="door-fill"></div></div>
+  </div>
+  <div id="controls" hidden>
+    <button id="pause" type="button" aria-label="Pause">❚❚</button>
+    <button id="emote" type="button">Santa emote</button>
+    <button id="sprint" type="button" aria-pressed="false">Sprint</button>
+    <button id="crouch" type="button" aria-pressed="false">Crouch</button>
+  </div>
+  <div id="overlay">
+    <div id="menu">
+      <p class="overline" id="kicker">XG26 · Nightmare sequence</p>
+      <h1 id="title">Santa After Hours</h1>
+      <p id="pitch">You fell asleep with your points under the pillow. Santa wants a toll.</p>
+      <p class="small" id="toll-line"></p>
+      <p class="small" id="howto">Survive until dawn (45 seconds). If Santa sees you for too long he gives chase and you back away. Step sideways and crouch behind presents to break his line of sight, but don't hide in one spot too long. Every catch, he takes a quarter of your points.</p>
+      <p class="small">Desktop: mouse to steer, <kbd>Shift</kbd> sprint, <kbd>C</kbd> crouch, <kbd>P</kbd> pause. Phone: drag, or tilt if allowed.</p>
+      <div id="result" hidden></div>
+      <div class="row">
+        <button id="primary" type="button">Start</button>
+        <button id="book" type="button" hidden>Back to the storybook</button>
+      </div>
+      <div class="row small">
+        <button id="sound" type="button" aria-pressed="false">Effects off</button>
+        <label>Music <input id="music" type="range" min="0" max="100" value="30"></label>
+        <label><input id="random" type="checkbox"> Random scares</label>
+      </div>
+      <p class="small">Contains sudden close-ups and optional sound.</p>
+    </div>
+  </div>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

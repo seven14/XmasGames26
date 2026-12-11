@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#183c34">
+<title>Cookie Cutter Court · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="cookie-cutter"></script>
+<!--
+  Cookie Cutter Court, ported from the uploaded demo (Cookie_Cutter_Court.html)
+  and its integration prompt. Gameplay numbers and scoring follow the prompt.
+  Changes for XG26: the shared frame owns start, difficulty, pause, exit and
+  results; the timer pauses with the Menu; the cutter designer lives in
+  src/art/cookie.js and the saved cookie is shared with Orientation; colour
+  never carries meaning alone (start pin, stretch line, verdict stamps, clock).
+-->
+<style>
+  body { margin: 0; background: var(--xg-scene, #183c34); color: #fff5df; font: var(--xg-text-m, 16px)/1.4 var(--xg-font-body, system-ui, sans-serif);
+    background-image: repeating-linear-gradient(135deg, #ffffff04 0 2px, transparent 2px 12px) }
+  main { width: min(100%, 460px); margin: auto; padding: 8px 16px 24px }
+  header { text-align: center; margin-bottom: 10px }
+  header h1 { font: 900 clamp(26px, 7.5vw, 38px)/1 var(--xg-font-title); margin: 4px 0; letter-spacing: -.03em }
+  header p { margin: 0; color: #e7c48c; font: 700 11px/1.4 var(--xg-font-mono); letter-spacing: .14em; text-transform: uppercase }
+  .ticket { background: #fff1d7; color: #39281d; border-radius: 12px 12px 0 0; padding: 10px 14px; border-bottom: 2px dashed #d0a877;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 9px }
+  .ticket > div:first-child { flex: 1; min-width: 106px }
+  .ticket small { display: block; text-transform: uppercase; letter-spacing: .11em; font: 700 10px/1.4 var(--xg-font-mono); color: #78533d }
+  #cookie { font: bold 20px var(--xg-font-title) }
+  #count, #clock, #points { font: 800 14px/1 var(--xg-font-mono); font-variant-numeric: tabular-nums; white-space: nowrap }
+  #clock { background: #eed6af; border-radius: 7px; padding: 6px 8px; border: 2px solid transparent }
+  /* Last ten seconds: icon, words and a dashed border, not just a colour change */
+  #clock.urgent { background: var(--xg-naughty); color: #ffe3b0; border: 2px dashed #ffd76a }
+  .bench { background: #f9e5c3; color: #422915; border-radius: 0 0 13px 13px; padding: 10px; box-shadow: 0 9px 0 #102b25 }
+  canvas { display: block; width: 100%; height: min(340px, 50dvh, calc(100vw - 52px)); border-radius: 8px; touch-action: none; background: #ead0a5 }
+  #hint { margin: 9px 2px; min-height: 40px; font-size: var(--xg-text-s); line-height: 1.35 }
+  #actions { display: flex; flex-wrap: wrap; gap: 7px }
+  #actions button { min-height: var(--xg-tap, 44px); padding: 8px; border: 1px solid #b58c51; border-radius: 8px; font: 700 14px/1.2 var(--xg-font-mono); cursor: pointer;
+    background: #e7c997; color: #422915; flex: 1 }
+  #actions button.primary { background: var(--pine); color: #fff1d6; flex: 2 }
+  #actions button:focus-visible { outline: 3px solid var(--xg-focus); outline-offset: 2px }
+  #actions button:active { transform: translateY(1px) }
+  #feedback { margin: 14px 2px 0; color: #f0d1a0; font-size: var(--xg-text-s); min-height: 20px }
+  .settings { display: flex; gap: 10px; align-items: center; margin: 0 0 10px }
+  .settings label { font-size: 13px; font-weight: 800 }
+  .settings select { min-height: 44px; flex: 1; min-width: 0; border: 1px solid #bc9263; border-radius: 8px; background: #fff1d7; color: #422915; padding: 6px; font: 700 16px system-ui }
+  [data-decay-tier="3"] .ticket, [data-decay-tier="4"] .ticket { border-radius: 0; transform: rotate(-.5deg) }
+  [data-decay-tier="4"] header h1, [data-decay-tier="4"] #cookie { font-family: var(--xg-font-hand) }
+</style>
+</head>
+<body class="xg26-game">
+<main data-ui="playfield">
+  <header data-ui="title"><p>North Pole Bake-Off</p><h1>Cookie Cutter Court</h1></header>
+  <div class="ticket" data-ui="order-ticket">
+    <div><small id="label" data-ui="stage-label">Order ticket</small><span id="cookie" data-ui="cookie-name">Reindeer</span></div>
+    <div id="count" data-ui="progress">0 / 4</div>
+    <div id="points" data-ui="score" aria-label="Score">0 pts</div>
+    <div id="clock" data-ui="timer">1:35</div>
+  </div>
+  <section class="bench">
+    <canvas id="board" data-ui="board" aria-label="Cookie tracing board"></canvas>
+    <p id="hint" data-ui="instructions" aria-live="polite"></p>
+    <div id="settings" class="settings" data-ui="settings" hidden>
+      <label for="level">Difficulty</label>
+      <select id="level" data-ui="difficulty">
+        <option value="gentle">Dough Not Panic</option>
+        <option value="normal" selected>In Crumbtempt</option>
+        <option value="hard">No Crumbs for Appeals</option>
+      </select>
+    </div>
+    <div id="actions" data-ui="actions"></div>
+  </section>
+  <p id="feedback" data-ui="feedback" aria-live="polite"></p>
+</main>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
