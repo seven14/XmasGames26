@@ -3,7 +3,7 @@
 // level setter and pause/resume for the shared Menu (marked XG26).
 
 import { Pen, Snow } from '../../src/art/kit.js';
-import { SantaPuppet, dancePose, RIG } from '../../src/art/santa.js';
+import { SantaPuppet, dancePose, routineMove, EMOTES, RIG } from '../../src/art/santa.js';
 import { profileFor } from '../../src/core/decay.js';
 import { GAMES } from '../../src/core/games.js';
 
@@ -405,7 +405,7 @@ function resize() {
 new ResizeObserver(resize).observe(canvas);
 resize();
 
-const rig = { flashAlpha: 0, hue: 0, dropped: false };
+const rig = { flashAlpha: 0, hue: 0, dropped: false, move: -1 };
 const status = document.getElementById('playback-status');
 let captionTimer = 0;
 function caption(text, ms = 1400) {
@@ -503,7 +503,7 @@ function render(now) {
   // instead of shrinking under them.
   const wide = width > height * 1.25;
   const scale = wide ? Math.min(width * 0.3 / 900, height * 0.72 / RIG.height) : Math.min(width / 1500, height * 0.36 / RIG.height);
-  const x = wide ? width * 0.15 : width / 2;
+  const x = wide ? width * 0.19 : width / 2;
   const floorY = height * 0.97;
   // The decay jitter and outlines are screen sizes; on a small Santa they
   // swamp the drawing, so they shrink with him (full strength from ~300 px).
@@ -512,7 +512,13 @@ function render(now) {
   ctx.fillStyle = `hsla(${rig.hue}, 80%, 55%, 0.22)`;
   ctx.beginPath(); ctx.ellipse(x, floorY - 6, Math.min(width * (wide ? 0.14 : 0.32), 160), 18, 0, 0, Math.PI * 2); ctx.fill();
   pen.tick(now / 1000);
-  santa.draw({ x, y: floorY - RIG.groundOffset * scale, scale, dance: dancePose(0, age), expression: 'patrol', shades: true });
+  // The same moves Santa uses as emotes in Santa After Hours, a new one every few bars.
+  const move = routineMove(age);
+  if (playing && !calm && move !== rig.move) {
+    if (rig.move >= 0 && status.textContent === '') caption(`Santa: ${EMOTES[move]}`, 1800);
+    rig.move = move;
+  }
+  santa.draw({ x, y: floorY - RIG.groundOffset * scale, scale, dance: dancePose(move, age), expression: 'patrol', shades: true });
   requestAnimationFrame(render);
 }
 requestAnimationFrame(render);
@@ -527,7 +533,7 @@ async function roll() {
     track.stop();                 // never two soundtracks
     applyLevel();
     await track.start();
-    playing = true; paused = false; rig.dropped = false;
+    playing = true; paused = false; rig.dropped = false; rig.move = -1;
     Object.assign(rig, { flashAlpha: 0, hue: 0 });
     resetReel();
     scene.dataset.state = 'playing';
