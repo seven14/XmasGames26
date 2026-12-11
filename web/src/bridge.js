@@ -23,8 +23,10 @@
  *                chip. Every emit is also a window event 'xg26:<name>'.
  *   newRun()     start a fresh run (replay) so end() can fire again
  *   returnToBook()  go back to the storybook
+ *   handoff(id, path)  play another game, then come back to this page; its
+ *                result is context.handedBack (Orientation → EULA → Orientation)
  *   on(name, fn) events: 'mute' (boolean), 'music' (0..1), 'motion'
- *                (reduce: boolean), 'tilt' (boolean), 'settings' (object),
+ *                (reduce: boolean), 'tilt' (boolean), 'unc' (boolean), 'settings' (object),
  *                'pause', 'resume', 'end' (record)
  *   setMuted(b)  share the mute setting with the rest of the collection
  *
@@ -37,8 +39,10 @@
  *     difficulties: [{ id, label }], difficulty,   optional picker
  *     options: [{ id, label, checked }],      optional checkboxes on the intro
  *     howTo: { steps: [string], desktop, phone, example(ctx, w, h) },
+ *     firstRunHowTo: true,  false = How to play only from the menu, never before the first run
  *     intro: true,          false = the game has its own opening (EULA)
  *     replay: true,         false hides Play again on the results card
+ *     results: true,        false skips the results card (a scene with no score)
  *     offset: true,         false = the game handles var(--xg-frame-h) itself
  *     onStart({ difficulty, options }), onPause(), onResume(), onRestart()
  *   }
@@ -50,18 +54,21 @@
 (function () {
   'use strict';
   var script = document.currentScript;
+  var slangUrl = script && script.src ? new URL('slang.js', script.src).href : null;
   var gameId = (script && script.dataset.game) || 'unknown';
   var caps = {
     // Mirrors web/src/core/games.js; the server enforces its own copy too.
+    'orientation': [0, 0],
+    'credits': [0, 0],
     'eula': [1000, 1000],
     'cookie-cutter': [1000, 600],
     'santa-after-hours': [1500, 600]
   };
-  var polish = { 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
-  var titles = { 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
+  var polish = { 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
+  var titles = { 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
-  var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true };
+  var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true, unc: false };
 
   function read(key) {
     try { var raw = localStorage.getItem(key); return raw == null ? null : JSON.parse(raw); }
@@ -83,6 +90,17 @@
 
   var params = new URLSearchParams(location.search);
   var launch = read('xg26.launch');
+  // Coming back from a handoff (Orientation sent the player to the EULA):
+  // pick up the other game's result and put this game's own launch back.
+  var handedBack = null;
+  if (launch && launch.handoffFrom === gameId && launch.gameId !== gameId) {
+    var last = read('xg26.lastResult');
+    handedBack = last && last.launchId === launch.id ? last : { gameId: launch.gameId, quit: true };
+    var parent = read('xg26.launchParent');
+    launch = parent && parent.gameId === gameId ? parent : null;
+    if (launch) write('xg26.launch', launch); else try { localStorage.removeItem('xg26.launch'); } catch (_) {}
+    try { localStorage.removeItem('xg26.launchParent'); } catch (_) {}
+  }
   var fresh = launch && launch.gameId === gameId && Date.now() - (launch.at || 0) < 6 * 3600 * 1000;
   var decay = fresh ? Number(launch.decay) : Number(params.get('decay'));
   if (!isFinite(decay)) decay = 0;
@@ -118,6 +136,7 @@
     reason: fresh ? launch.reason || null : null,                          // 'penalty' | 'pairing' | 'practice'
     stakeFrom: fresh ? launch.stakeFrom || null : null,
     quitPenalty: !!(fresh && launch.quitPenalty),   // leaving mid-run would start the nightmare
+    handedBack: handedBack,   // the result of a game this one handed off to, once, on return
     muted: !!settings.muted,
     settings: settings,
     profile: profile,
@@ -153,6 +172,16 @@
   }
 
   var frame = null;   // set by XG26.frame()
+
+  function loadSlang(done) {
+    if (Array.isArray(window.XG26_SLANG)) { done(window.XG26_SLANG); return; }
+    if (!slangUrl) { done(null); return; }
+    var tag = document.createElement('script');
+    tag.src = slangUrl;
+    tag.onload = function () { done(Array.isArray(window.XG26_SLANG) ? window.XG26_SLANG : null); };
+    tag.onerror = function () { done(null); };
+    document.head.append(tag);
+  }
 
   var XG26 = {
     version: 2,
@@ -203,6 +232,16 @@
       fire('end', record);
       return record;
     },
+    // Send the player to another game and bring them back here afterwards.
+    // The other game's result arrives as context.handedBack on return.
+    handoff: function (targetId, path) {
+      if (fresh) write('xg26.launchParent', launch);
+      write('xg26.launch', {
+        id: runId(), gameId: targetId, chapterId: context.chapterId, decay: decay, handoffFrom: gameId,
+        returnUrl: location.href.split('#')[0], at: Date.now()
+      });
+      location.href = new URL(path, location.href).href;
+    },
     returnToBook: function () {
       var url = fresh && launch.returnUrl ? launch.returnUrl : new URL('../../', location.href).href;
       location.href = url;
@@ -213,6 +252,11 @@
       return frame.api;
     },
     pause: function () { if (frame) frame.openMenu(); },
+    // Story-style text with [[slang|plain]] marks, resolved for the current Unc setting.
+    words: function (text) {
+      return String(text == null ? '' : text).replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, function (_, slang, plain) { return settings.unc ? plain : slang; });
+    },
+    loadSlang: loadSlang,
     resume: function () { if (frame) frame.closeMenu(); }
   };
   window.XG26 = XG26;
@@ -272,6 +316,8 @@
     '.seg label:has(input:checked)::before { content: "✓" }',
     '.seg label:has(input:focus-visible) { outline: 3px solid var(--focus) }',
     'ol.steps { margin: 6px 0; padding-left: 1.4em } ol.steps li { margin: 6px 0 }',
+    'dl.slang { margin: 8px 0; max-height: 52vh; overflow: auto } dl.slang dt { font: 700 17px/1.3 var(--serif); margin-top: 10px }',
+    'dl.slang dd { margin: 2px 0 0; font-size: 15px } dl.slang em { color: #5a4636 }',
     'dl.keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 6px 0; font-size: 14px }',
     'dl.keys dt { font: 700 11px/1.8 var(--mono); text-transform: uppercase; color: #6b3726 } dl.keys dd { margin: 0 }',
     'canvas.example { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; background: #fff9ea; border: 1px solid var(--edge); margin: 8px 0 }',
@@ -436,7 +482,7 @@
 
     // ---- start / pause ----
     function start() {
-      if (opts.howTo && !tutorials[gameId]) { howToCard(true, begin); return; }
+      if (opts.howTo && opts.firstRunHowTo !== false && !tutorials[gameId]) { howToCard(true, begin); return; }
       begin();
     }
     function begin() {
@@ -463,7 +509,8 @@
       card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: phase === 'paused' ? 'Paused' : 'Menu' }));
       var resume = el('button', { type: 'button', class: 'btn', 'data-action': 'resume', 'data-autofocus': true, text: phase === 'paused' ? 'Resume' : 'Close menu', on: { click: closeMenu } });
       var how = opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, menuCard); } } }) : null;
-      card.append(el('div', { class: 'actions stack' }, [resume, how]));
+      var dict = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'slang', text: 'Slang dictionary', on: { click: function () { slangCard(menuCard); } } });
+      card.append(el('div', { class: 'actions stack' }, [resume, how, dict]));
 
       card.append(el('h3', { text: 'Settings' }));
       var music = el('input', { type: 'range', min: 0, max: 100, step: 5, 'data-action': 'setting-musicVolume', 'aria-label': 'Music volume' });
@@ -473,7 +520,8 @@
         settingRow('sound', 'Sound on', checkbox('muted', 'mute', true)),
         el('div', { class: 'row' }, [el('label', { for: 'xg26-set-music', text: 'Music volume' }), (music.id = 'xg26-set-music', music)]),
         settingRow('motion', 'Reduce motion and flashing', checkbox('reduceMotion', 'motion')),
-        settingRow('tilt', 'Use phone tilt where this game supports it', checkbox('tilt', 'tilt'))
+        settingRow('tilt', 'Use phone tilt where this game supports it', checkbox('tilt', 'tilt')),
+        settingRow('unc', 'Unc mode: plain words instead of slang', checkbox('unc', 'unc'))
       );
       // Settings also change the frame's own motion.
       card.addEventListener('change', function () { if (settings.reduceMotion) host.dataset.motion = 'reduce'; else delete host.dataset.motion; });
@@ -482,6 +530,26 @@
       var exit = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'exit', text: 'Exit to the storybook', on: { click: exitAsk } });
       card.append(el('div', { class: 'actions' }, [exit]));
       show(card);
+    }
+
+    // Slang dictionary: every term in src/slang.js and what it means in Unc mode.
+    function slangCard(back) {
+      var card = el('section', { class: 'card', 'data-ui': 'slang' });
+      card.append(el('p', { class: 'kicker', text: 'For the Uncs' }), el('h2', { text: 'Slang dictionary' }));
+      var body = el('div', { 'data-ui': 'slang-list' }, [el('p', { class: 'small', text: 'Loading…' })]);
+      card.append(body, el('div', { class: 'actions' }, [
+        el('button', { type: 'button', class: 'btn', 'data-action': 'slang-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
+      ]));
+      show(card);
+      loadSlang(function (list) {
+        if (!list) { body.replaceChildren(el('p', { class: 'small', text: 'The dictionary could not load. Try again from the storybook.' })); return; }
+        body.replaceChildren(el('p', { class: 'small', text: 'Turn on Unc mode in Settings and the story uses the plain words instead.' }),
+          el('dl', { class: 'slang' }, list.slice().sort(function (a, b) { return a.term.localeCompare(b.term); }).reduce(function (out, w) {
+            out.push(el('dt', { text: w.term }));
+            out.push(el('dd', {}, [document.createTextNode(w.unc), w.example ? el('em', { text: ' “' + w.example + '”' }) : null]));
+            return out;
+          }, [])));
+      });
     }
 
     // Honest exit: say plainly what leaving costs before it happens.
@@ -533,6 +601,7 @@
     // ---- results ----
     var lastResults = null;
     function results(record, result) {
+      if (opts.results === false) { phase = 'ended'; return; }   // the game shows its own ending (Credits)
       lastResults = [record, result];
       phase = 'ended';
       menuOpen = false;

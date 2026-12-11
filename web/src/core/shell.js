@@ -2,7 +2,7 @@
 // dial for the chapter on screen, launches games by page navigation and
 // collects their results when the player comes back.
 
-import { STORY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine } from './story.js';
+import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, progress, saveProgress, settings, saveSettings } from './store.js';
@@ -11,6 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
+import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -99,7 +100,24 @@ function applyDecay() {
 let lastResultInfo = null;
 
 // Story text can say {name}: the player's (mangled) name from the EULA, as text.
-function fillName(text) { return String(text || '').replaceAll('{name}', displayName()); }
+// [[slang|plain]] shows the slang, or the plain words in Unc mode.
+function fillName(text) {
+  const unc = !!settings().unc;
+  return String(text || '').replaceAll('{name}', displayName())
+    .replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, (_, slang, plain) => unc ? plain : slang);
+}
+
+function openSlang() {
+  const list = $('#slang-list');
+  list.replaceChildren();
+  [...(window.XG26_SLANG || [])].sort((a, b) => a.term.localeCompare(b.term)).forEach(w => {
+    const dt = document.createElement('dt'); dt.textContent = w.term;
+    const dd = document.createElement('dd'); dd.textContent = w.unc;
+    if (w.example) { const em = document.createElement('em'); em.textContent = ` “${w.example}”`; dd.append(em); }
+    list.append(dt, dd);
+  });
+  $('#slang-dialog').showModal();
+}
 
 function renderStory() {
   const chapter = STORY[state.chapter];
@@ -119,7 +137,7 @@ function renderStory() {
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
-    para.textContent = fillName(chapter.pages[state.page]);
+    para.textContent = fillName(pageText(chapter.pages[state.page]));
     text.append(para);
   }
   const g = game(chapter.game);
@@ -127,14 +145,15 @@ function renderStory() {
   const nightmareOffer = !!pending && onLast;
   const segue = $('#chapter-segue');
   segue.hidden = !(unlocked && onLast);
-  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares) : fillName(chapter.segue);
+  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares, chapter) : fillName(chapter.segue);
   const res = $('#chapter-result');
   res.hidden = !(lastResultInfo && lastResultInfo.chapter === chapter && onLast);
   if (!res.hidden) {
     const r = lastResultInfo.result;
     res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
       : lastResultInfo.practice ? 'That was practice. The book did not count it.'
-      : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`;
+      : [game(r.gameId)?.maxNice === 0 ? '' : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`,
+        lastResultInfo.ending].filter(Boolean).join(' ');
   }
   const play = $('#play');
   const nm = nightmareOffer ? game(pending.game) : null;
@@ -187,10 +206,29 @@ function nightmareLaunch(gameId, chapter) {
   };
 }
 
-function nightmareSegue(pending, count) {
-  const why = { quit: 'Nobody quits on Christmas Eve. ', failed: 'That did not go well. ', 'low score': 'That was not your best work. ',
-    naughty: 'The naughty points were piling up. ' }[pending.reason] || '';
-  return why + nightmareLine(count + 1);
+// The interrupt: what Santa saw (by the game that sent you), else why,
+// then the visit's line and its segue.
+function nightmareSegue(pending, count, chapter) {
+  const why = { quit: 'Nobody quits on Christmas Eve.', failed: 'That did not go well.', 'low score': 'That was not your best work.',
+    naughty: 'The naughty points were piling up.' }[pending.reason] || '';
+  const saw = PENALTY.saw[chapter?.game] || why;
+  const { line, segue } = nightmareLine(count + 1);
+  return fillName([saw, line, segue].filter(Boolean).join(' '));
+}
+
+// A page can be { nice, naughty }: pick by the player's current verdict.
+function pageText(page) {
+  return page && typeof page === 'object' ? page[totals().verdict] ?? page.nice : page;
+}
+
+// One ending line for a finished run, picked once and kept for re-renders.
+function endingFor(result, chapter) {
+  const endings = result.gameId === chapter.game ? chapter.endings : GAME_ENDINGS[result.gameId];
+  const line = endingLine(result, game(result.gameId), endings);
+  if (!line) return '';
+  const d = result.details || {};
+  return fillName(line.replaceAll('{cut}', String(d.cut ?? 0)).replaceAll('{catches}', String(d.catches ?? 0))
+    .replaceAll('{visits}', String(progress().nightmares || 1)));
 }
 
 // ---------- illustration ----------
@@ -462,6 +500,7 @@ function renderSettings() {
   $('#set-muted').checked = !!s.muted;
   $('#set-tilt').checked = s.tilt !== false;
   $('#set-motion').checked = !!s.reduceMotion;
+  $('#set-unc').checked = !!s.unc;
   $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
 }
@@ -531,6 +570,9 @@ function wire() {
   $('#set-muted').onchange = e => { saveSettings({ muted: e.target.checked }); audio.setMuted(e.target.checked); };
   $('#set-tilt').onchange = e => saveSettings({ tilt: e.target.checked });
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
+  $('#set-unc').onchange = e => saveSettings({ unc: e.target.checked });
+  $('#open-slang').onclick = openSlang;
+  $('#slang-ok').onclick = () => $('#slang-dialog').close();
   $('#set-music').onchange = e => { saveSettings({ musicVolume: Number(e.target.value) / 100 }); audio.setMusicVolume(Number(e.target.value) / 100); };
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });
   $('#reset-progress').onclick = () => {
@@ -553,7 +595,10 @@ function init() {
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   wire();
   const absorbed = absorbResult();
-  if (absorbed?.chapter) lastResultInfo = absorbed;
+  if (absorbed?.chapter) {
+    lastResultInfo = absorbed;
+    if (absorbed.result && !absorbed.quit && !absorbed.practice) absorbed.ending = endingFor(absorbed.result, absorbed.chapter);
+  }
   const fromQuery = chapterIndex(params.get('chapter'));
   if (!absorbed?.chapter && fromQuery >= 0) state.chapter = fromQuery;
   if (!absorbed?.chapter && fromQuery < 0) {

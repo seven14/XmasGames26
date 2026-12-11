@@ -28,6 +28,26 @@ export const GAMES = {
     sensors: ['orientation', 'zoom', 'shake'],
     nativePolish: 0.9
   },
+  'orientation': {
+    id: 'orientation',
+    title: 'Welcome Orientation',
+    path: 'games/orientation/',
+    maxNice: 0,         // a welcome, not a contest: builds the cookie and ornament
+    maxNaughty: 0,
+    multiplayer: 'none',
+    sensors: [],
+    nativePolish: 0.95
+  },
+  'credits': {
+    id: 'credits',
+    title: "Santa's Dubstep Credits",
+    path: 'games/credits/',
+    maxNice: 0,
+    maxNaughty: 0,
+    multiplayer: 'none',
+    sensors: [],
+    nativePolish: 0.8
+  },
   'cookie-cutter': {
     id: 'cookie-cutter',
     title: 'Cookie Cutter Court',

@@ -7,7 +7,7 @@ export const KEYS = {
   device: 'xg26.device',         // random id used for the online leaderboard
   progress: 'xg26.progress',     // { completed: {chapterId: true}, best: {gameId: result} }
   outbox: 'xg26.outbox',         // results waiting to be sent to the leaderboard
-  settings: 'xg26.settings',     // { muted, musicVolume, reduceMotion, online, tilt }
+  settings: 'xg26.settings',     // { muted, musicVolume, reduceMotion, online, tilt, unc }
   launch: 'xg26.launch',         // context handed to a game page by the storybook
   result: 'xg26.lastResult'      // most recent finished run, read by the storybook on return
 };
@@ -77,7 +77,7 @@ export function deviceId() {
 }
 
 export function settings() {
-  return { muted: false, musicVolume: 0.3, reduceMotion: false, online: true, tilt: true, ...read(KEYS.settings, {}) };
+  return { muted: false, musicVolume: 0.3, reduceMotion: false, online: true, tilt: true, unc: false, ...read(KEYS.settings, {}) };
 }
 
 export function saveSettings(patch) {

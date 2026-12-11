@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d14">
+<title>Santa's Dubstep Credits · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="credits"></script>
+<!--
+  Santa's Dubstep Credits, ported from the uploaded demo (dub-credits.html)
+  and its integration prompt. The track is the demo's procedural Web Audio
+  engine, unchanged in timing (140 BPM, 160 sixteenths, drop at step 96).
+  For XG26: Santa is the shared puppet in party shades, the credits are real
+  text in the DOM, the shared frame owns start, pause and exit, and
+  reduced motion gives a still Santa and a readable credits list.
+-->
+<style>
+  html, body { height: 100% }
+  body { margin: 0; background: #0b0d14; color: #fff4dd; font: 16px/1.4 var(--xg-font-body); overflow: hidden; user-select: none; -webkit-user-select: none }
+  [data-xg26-scene="dub-credits"] { position: fixed; inset: 0; top: var(--xg-frame-h, 0px) }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
+  .reel { position: absolute; inset: 0 0 38% 0; overflow: hidden; text-align: center;
+    -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent) }
+  .reel ol { list-style: none; margin: 0; padding: 0 16px; will-change: transform }
+  .reel li { margin: 0 0 6px; text-shadow: 0 2px 6px #000 }
+  .reel .role { margin-top: 22px; font: 700 13px/1.4 var(--xg-font-mono); letter-spacing: .14em; text-transform: uppercase; color: #ffd76a }
+  .reel .name { font: 20px/1.3 var(--xg-font-title) }
+  .reel .big { margin-top: 26px; font: 700 clamp(24px, 7vw, 34px)/1.15 var(--xg-font-title); color: #fff }
+  /* Reduced motion: the list stands still and scrolls by hand */
+  .still .reel { overflow: auto; -webkit-mask-image: none; mask-image: none; inset: 0 0 34% 0; padding-top: 16px; user-select: text; -webkit-user-select: text }
+  .status { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px;
+    background: #0b0d14d9; border: 1px solid #ffd76a; font: 700 13px/1.3 var(--xg-font-mono); letter-spacing: .06em; white-space: nowrap }
+  .status:empty { display: none }
+  .exit { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+    min-height: var(--xg-tap); padding: 10px 18px; border: 1px solid #ffd76a; border-radius: 4px; background: #173c31; color: #fff1d6;
+    font: 700 14px/1.2 var(--xg-font-mono); cursor: pointer }
+  .exit:focus-visible { outline: 3px solid var(--xg-focus); outline-offset: 3px }
+  .fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px }
+  .fallback div { background: #0f131ee0; border: 2px solid #ffd76a; padding: 22px; max-width: 26rem; text-align: center }
+  .fallback button { min-height: 48px; padding: 10px 22px; font: 700 15px var(--xg-font-mono); cursor: pointer }
+</style>
+</head>
+<body>
+<div data-xg26-scene="dub-credits" data-state="idle" id="scene">
+  <canvas id="stage" data-ui="stage" aria-hidden="true"></canvas>
+  <div class="reel" data-ui="credits-reel"><ol id="credits" data-ui="credits" aria-label="Credits"></ol></div>
+  <p class="status" id="playback-status" data-ui="status" role="status" aria-live="polite"></p>
+  <button class="exit" id="exit" type="button" data-ui="exit" data-action="exit" hidden>Continue ▶</button>
+  <!-- Standalone opening card, used only when the XG26 bridge is missing -->
+  <div class="fallback" id="ui-overlay" data-ui="intro" hidden>
+    <div>
+      <h1 data-ui="title">Santa's Dubstep Credits</h1>
+      <p>Procedural Web Audio and a beat-synced Santa.</p>
+      <button id="start-btn" type="button" data-ui="start" data-action="start">▶ Roll credits</button>
+      <button id="stop-btn" type="button" data-ui="stop" data-action="stop" hidden>■ Stop</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

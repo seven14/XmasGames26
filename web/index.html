@@ -124,6 +124,8 @@
       <label class="row">Music volume <input type="range" id="set-music" min="0" max="100" step="5"></label>
       <label class="row"><input type="checkbox" id="set-tilt"> Use phone tilt where a game supports it</label>
       <label class="row"><input type="checkbox" id="set-online"> Send my scores to the online lists</label>
+      <label class="row"><input type="checkbox" id="set-unc"> Unc mode: plain words instead of slang</label>
+      <div class="actions"><button type="button" class="button secondary" id="open-slang" data-action="slang">Slang dictionary</button></div>
       <hr class="rule">
       <p class="small">Your name comes from the End User License Agreement certificate. Names are shown as text only. No email, no account.</p>
       <div class="actions">
@@ -133,6 +135,13 @@
   </main>
   <p class="footer small" id="footer">XG26 · Fictional holiday nonsense · Works offline.</p>
 </div>
+<dialog class="ruling slang-dialog" id="slang-dialog" aria-labelledby="slang-title">
+  <p class="phase">For the Uncs</p>
+  <h2 id="slang-title">Slang dictionary</h2>
+  <p class="small">Turn on Unc mode in Settings and the story uses the plain words instead.</p>
+  <dl id="slang-list" data-ui="slang-list"></dl>
+  <div class="actions"><button class="button" type="button" id="slang-ok">Back</button></div>
+</dialog>
 <dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button" type="button" id="toast-ok">OK</button></div></dialog>
 <script type="module" src="src/core/shell.js"></script>
 </body>

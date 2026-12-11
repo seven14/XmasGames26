@@ -1023,7 +1023,7 @@ class ComplianceAudit {
         ['Steps bypassed', bypassedSteps.length ? bypassedSteps.join(', ') : 'None']
       ],
       details: {
-        gameId: 'xg26-eula', clearance, totalFailures: this.totalFailures, bypassedSteps,
+        gameId: 'xg26-eula', clearance, ending: clearance, totalFailures: this.totalFailures, bypassedSteps,
         username: profile.username, initials: profile.initials, futureDisplayName: profile.futureDisplayName
       }
     });
