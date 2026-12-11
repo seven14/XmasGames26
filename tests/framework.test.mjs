@@ -163,3 +163,20 @@ test('the mangled name slips a little differently each chapter, and stays put on
   }
   assert.notEqual(driftName('Mr. Setve', 4, 0.4), driftName('Mr. Steev', 4, 0.4), 'a new filed name brings a new set');
 });
+
+test('a save code carries the name, chapters and points to another browser', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const { exportSave, importSave, read, KEYS, write } = await import('../web/src/core/store.js');
+  write(KEYS.profile, { username: 'Steven', initials: 'SO', futureDisplayName: 'Steevn' });
+  write(KEYS.progress, { completed: { terms: true, 'stave-1': true }, total: { nice: 1200, naughty: 50 } });
+  const code = exportSave();
+  assert.match(code, /^XG26-/);
+  store.clear();
+  for (const k of [KEYS.profile, KEYS.progress]) write(k, null);
+  assert.equal(importSave('not a code'), false);
+  assert.equal(importSave(code), true);
+  assert.equal(read(KEYS.profile).futureDisplayName, 'Steevn');
+  assert.equal(read(KEYS.progress).total.nice, 1200);
+  delete globalThis.localStorage;
+});
