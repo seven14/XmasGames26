@@ -5,7 +5,7 @@
 import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
-import { KEYS, read, write, remove, profile, displayName, chapterName, progress, saveProgress, settings, saveSettings } from './store.js';
+import { KEYS, read, write, remove, profile, displayName, chapterName, storageWorks, exportSave, importSave, progress, saveProgress, settings, saveSettings } from './store.js';
 import { XAudio } from './audio.js';
 import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
@@ -674,16 +674,41 @@ function wire() {
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });
   // Redo the EULA: a new certificate (and so a new name). Progress and points
   // stay; the run scores like any replay and comes back to this chapter.
-  $('#redo-eula').onclick = () => {
-    if (!confirm('Redo the End User License Agreement? You will sign a new certificate and get a new name. Your chapters and points stay.')) return;
-    launch('eula');
+  // Two presses instead of confirm(): some viewers (the preview) block dialogs.
+  const twoPress = (button, ask, act) => {
+    const label = button.textContent;
+    let armed = 0;
+    button.onclick = () => {
+      if (Date.now() - armed < 6000) { armed = 0; button.textContent = label; act(); return; }
+      armed = Date.now(); button.textContent = ask;
+      setTimeout(() => { if (armed && Date.now() - armed >= 6000) { armed = 0; button.textContent = label; } }, 6100);
+    };
   };
-  $('#reset-progress').onclick = () => {
-    if (!confirm('Start the book over? Your personal bests and chapter progress on this phone will be cleared.')) return;
+  twoPress($('#redo-eula'), 'Press again: new certificate and new name', () => launch('eula'));
+  // Save codes: carry progress between browsers, devices and sites.
+  const saveStatus = text => { $('#save-status').textContent = text; };
+  $('#save-copy').onclick = async () => {
+    const code = exportSave();
+    $('#save-code').value = code;
+    try { await navigator.clipboard.writeText(code); saveStatus('✓ Copied. Paste it into Settings on the other device or site.'); }
+    catch (_) { $('#save-code').select(); saveStatus('Your save code is in the box. Copy it from there.'); }
+  };
+  let loadArmed = false;
+  $('#save-load').onclick = () => {
+    const code = $('#save-code').value;
+    if (!code.trim()) { saveStatus('Paste a save code into the box first.'); return; }
+    // Two presses instead of confirm(), which some viewers block.
+    if (!loadArmed) { loadArmed = true; $('#save-load').textContent = 'Press again to replace this book'; saveStatus('Loading replaces the name, chapters and points in this browser.'); return; }
+    loadArmed = false; $('#save-load').textContent = 'Load this save code';
+    if (!importSave(code)) { saveStatus('✗ That is not a save code this book can read.'); return; }
+    saveStatus('✓ Loaded. Opening your book…');
+    setTimeout(() => location.replace(location.pathname), 400);
+  };
+  twoPress($('#reset-progress'), 'Press again: clear chapters and bests here', () => {
     remove(KEYS.progress);
     state.chapter = 0; state.page = 0;
     show('story');
-  };
+  });
   window.addEventListener('online', () => net.flushOutbox().catch(() => {}));
 }
 
@@ -693,6 +718,7 @@ function applyMotion() {
 }
 
 function init() {
+  $('#no-storage').hidden = storageWorks();
   applyMotion();
   // Coming back with the browser's Back button can restore a frozen page: reload to pick up the result.
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

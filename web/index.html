@@ -47,6 +47,7 @@
       <h1 id="chapter-title"></h1>
       <div id="chapter-text"></div>
       <p class="segue" id="chapter-segue" hidden></p>
+      <div id="no-storage" class="notice" hidden role="note">⚠ This browser isn't keeping your progress: it will be gone when the page closes. Copy a save code from Settings first, or play in a regular browser tab.</div>
       <div id="chapter-result" class="notice" hidden></div>
       <div class="actions">
         <button type="button" class="button secondary" id="prev">◀ Back</button>
@@ -149,6 +150,19 @@
         <button type="button" class="button secondary" id="redo-eula" data-action="redo-eula">Redo the End User License Agreement</button>
       </div>
       <p class="small">Signs a new certificate, which gives you a new name. Your chapters and the points you already have stay. The new run scores like any replay.</p>
+      <hr class="rule">
+      <h3>Save code</h3>
+      <p class="small">Your progress lives in this browser only. To carry it to another phone, browser, the Home Screen icon or the preview, copy your save code here and load it there.</p>
+      <div class="actions">
+        <button type="button" class="button secondary" id="save-copy" data-action="save-copy">Copy my save code</button>
+      </div>
+      <label class="row stack" for="save-code">Save code
+        <textarea id="save-code" rows="3" spellcheck="false" autocomplete="off" placeholder="Paste a save code that starts with XG26-"></textarea>
+      </label>
+      <div class="actions">
+        <button type="button" class="button secondary" id="save-load" data-action="save-load">Load this save code</button>
+      </div>
+      <p class="small" id="save-status" role="status" aria-live="polite"></p>
       <div class="actions">
         <button type="button" class="button secondary" id="reset-progress">Start the book over</button>
       </div>

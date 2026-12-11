@@ -35,6 +35,41 @@ export function remove(key) {
   try { localStorage.removeItem(key); } catch (_) { /* ignore */ }
 }
 
+// Can this browser keep anything after the page closes? Some in-app
+// viewers block storage; then everything lives in memory only.
+export function storageWorks() {
+  try {
+    localStorage.setItem('xg26.probe', '1');
+    const ok = localStorage.getItem('xg26.probe') === '1';
+    localStorage.removeItem('xg26.probe');
+    return ok;
+  } catch (_) { return false; }
+}
+
+// Save codes carry one player's book between browsers, devices, the live
+// site and the preview: certificate (name), chapters and points, settings.
+const SAVED = ['profile', 'progress', 'settings'];
+export function exportSave() {
+  const data = { v: 1 };
+  for (const k of SAVED) { const v = read(KEYS[k]); if (v != null) data[k] = v; }
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return 'XG26-' + btoa(bin);
+}
+export function importSave(code) {
+  try {
+    const text = String(code || '').trim().replace(/^XG26-/i, '').replace(/\s+/g, '');
+    const bin = atob(text);
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    if (!data || data.v !== 1 || typeof data !== 'object') return false;
+    const ok = k => data[k] && typeof data[k] === 'object' && !Array.isArray(data[k]);
+    if (!SAVED.some(ok)) return false;
+    for (const k of SAVED) if (ok(k)) write(KEYS[k], data[k]);
+    return true;
+  } catch (_) { return false; }
+}
+
 // Mangles a name the way the EULA's filing clerk does: swap the last pair of
 // adjacent, different letters, or append "-e".
 export function filedName(username) {
