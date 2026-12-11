@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102c29">
+<title>Lost in the Tinsel · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="hidden-find"></script>
+<!--
+  Lost in the Tinsel (Ornament Hunt). Ported from the uploaded demo and its
+  integration prompt; boards, timers, scoring, lookalike decoys and the
+  colour-blind symbol tags follow the prompt. For XG26: the shared frame
+  owns start, difficulty, sound, pause and results; the ornament art lives in
+  src/art/ornament.js, and the hunt starts from the ornament the player made
+  in Orientation (changes are saved back). Hints cost 40 naughty and each
+  missed item 50.
+-->
+<style>
+:root{color-scheme:dark;--paper:#fff5df;--ink:#142923;--forest:#102c29;--gold:#f6cc80;--muted:#c2d4c8}
+*{box-sizing:border-box}body{margin:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;overscroll-behavior:none;background:var(--forest);color:var(--paper);font:15px var(--xg-font-body,system-ui)}
+[hidden]{display:none!important}
+button,select{font:inherit;min-height:44px;border:1px solid #ffffff38;border-radius:10px;color:inherit;background:#24443d;cursor:pointer}
+button{min-width:44px;padding:0 12px;font-weight:700}button:disabled{opacity:.55;cursor:default}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #fff1a6;outline-offset:2px}
+.primary{background:var(--gold);color:#251c13;border:0}
+#scene{position:fixed;left:0;right:0;bottom:0;top:var(--xg-frame-h,0px);display:block;width:100%;height:calc(100dvh - var(--xg-frame-h,0px));touch-action:none;cursor:grab}#scene:active{cursor:grabbing}
+.checklist,#toast{background:#102c29f5;border:1px solid #f6cc8066;box-shadow:0 5px 18px #0005;border-radius:14px}
+.checklist{position:fixed;top:calc(var(--xg-frame-h,0px) + 10px);left:max(10px,env(safe-area-inset-left));max-width:calc(100vw - 24px)}
+.checklist[open]{width:264px}
+summary{display:flex;align-items:center;gap:9px;min-height:44px;padding:7px 11px;cursor:pointer;font-weight:800;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);flex:none;margin-right:2px}
+.checklist[open] summary::before{transform:rotate(225deg);margin-left:2px}
+#clock,#points{color:var(--gold);font-variant-numeric:tabular-nums;white-space:nowrap}
+#clock{margin-left:auto}
+.checklist:not([open]) #points{display:none}
+.drawer-body{max-height:calc(100dvh - var(--xg-frame-h,0px) - 20px - max(10px,env(safe-area-inset-bottom)) - 46px);overflow:auto;overscroll-behavior:contain;padding:0 9px 9px}
+#modeName{display:block;color:var(--muted);font-size:.78rem;margin:0 2px 7px}
+.drawer-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:7px}
+.drawer-actions button{padding:0 5px}
+#progress{margin:11px 2px 6px;font-size:.84rem;color:var(--paper)}
+#targets{margin:0;padding:0;list-style:none;display:grid;gap:7px}
+#targets li{display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;column-gap:9px;background:#21443c;border-radius:9px;padding:4px 8px 4px 4px;font-size:.88rem}
+#targets canvas{width:104px;height:104px;grid-row:1 / 3;align-self:center;background:#15332d;border-radius:7px}
+#targets li span:first-of-type{align-self:end;font-weight:700}
+#targets li span:last-child{align-self:start;color:var(--muted);font-size:.78rem}
+#targets li.done span:last-child{color:#e4f5bf}
+#targets li.missed span:last-child{color:#fff0a1}
+#toast{position:fixed;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:10px 13px;width:max-content;max-width:calc(100% - 22px);text-align:center;pointer-events:none}
+.sheet{position:fixed;inset:var(--xg-frame-h,0px) 0 0 0;z-index:20;display:grid;place-items:center;background:#091d1bd8;padding:10px;overflow:auto}
+.sheet>div{border:1px solid #f6cc8077;border-radius:22px;color:var(--paper);background:#173630;box-shadow:0 22px 90px #000b;width:min(94vw,520px);max-height:100%;overflow:auto;overscroll-behavior:contain}
+.hero{padding:20px 21px 15px;background:radial-gradient(ellipse at 78% 5%,#386151,transparent 65%),#173630;border-bottom:1px solid #f6cc8040}
+.kicker{margin:0;color:var(--gold);font-size:.72rem;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+h1,h2{font-family:var(--xg-font-title,Georgia,serif);line-height:1;margin:7px 0 8px;font-size:clamp(2rem,8vw,3.35rem);font-weight:700}
+p{line-height:1.4;margin:0;color:var(--muted)}
+form,.finish{padding:14px 20px 18px}
+.designer{display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,2fr);gap:12px;align-items:center}
+.preview{min-width:0;text-align:center;background:radial-gradient(circle,#33584b,#142d28 72%);border:1px solid #f6cc8050;border-radius:14px;padding:4px}
+.preview canvas{width:min(100%,134px);height:auto;display:block;margin:auto}
+.preview span{display:block;color:var(--gold);font-size:.69rem;font-weight:700;padding-bottom:6px}
+.designer.drawing{grid-template-columns:minmax(0,1fr)}
+.drawing .options{grid-row:1}
+.drawing .preview canvas{width:min(100%,230px);touch-action:none;cursor:crosshair}
+.draw-tools{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.draw-tools p{font-size:.78rem;flex:1}
+.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+label{display:block;font-weight:700;font-size:.76rem}select{display:block;width:100%;margin-top:3px;padding:0 5px}
+.mode{margin-top:12px}.mode p{margin-top:6px;font-size:.84rem;min-height:2.35em}
+.start,.finish button{width:100%;margin-top:10px}.controls{font-size:.74rem;margin-top:9px;text-align:center}
+@media(max-width:365px){.designer{grid-template-columns:1fr 2.3fr;gap:7px}form,.hero{padding-left:11px;padding-right:11px}}
+</style>
+</head>
+<body class="xg26-game">
+<div data-minigame="ornament-hunt" data-ui="playfield">
+<canvas id="scene" data-slot="scene" aria-label="Holiday search scene. Drag to pan. Pinch or scroll to zoom. Tap to pick."></canvas>
+<details class="checklist" id="checklist" data-slot="drawer" hidden>
+  <summary data-action="drawer-toggle"><span>Hunt</span><span id="clock" role="timer" aria-label="Time remaining" data-slot="timer" data-ui="timer"></span><span id="points" data-slot="score" data-ui="score">0 pts</span></summary>
+  <div class="drawer-body">
+    <small id="modeName" data-slot="difficulty-label"></small>
+    <div class="drawer-actions" role="group" aria-label="Hunt controls">
+      <button id="hint" data-action="hint" style="grid-column:1 / -1">Hint</button>
+    </div>
+    <div class="drawer-actions" role="group" aria-label="Zoom controls">
+      <button id="out" data-action="zoom-out" aria-label="Zoom out">−</button><button id="fit" data-action="fit-board" aria-label="Fit entire scene">Fit</button><button id="in" data-action="zoom-in" aria-label="Zoom in">+</button>
+    </div>
+    <h2 id="progress" data-slot="find-progress">Find list</h2>
+    <ul id="targets" data-slot="find-list" aria-labelledby="progress"></ul>
+  </div>
+</details>
+<div id="toast" role="status" data-slot="feedback" data-ui="status" hidden></div>
+<section class="sheet" id="setup" data-slot="setup" aria-labelledby="title" hidden><div><div class="hero">
+  <p class="kicker">Before the clock starts</p><h1 id="title">Your ornament</h1>
+  <p>This is the one you made. Change it if you like, then find it on the North Pole’s overstuffed decorating table.</p>
+</div><form id="settings" data-slot="settings">
+  <div class="designer">
+    <div class="preview"><canvas id="preview" data-slot="ornament-preview" width="220" height="220" aria-label="Live ornament preview"></canvas><span>YOUR ORNAMENT</span></div>
+    <div class="options">
+      <label>Shape<select id="shape" data-slot="shape"></select></label><label>Color &amp; symbol<select id="color" data-slot="color"></select></label>
+      <label>Pattern<select id="pattern" data-slot="pattern"></select></label><label>Accent<select id="accent" data-slot="accent"></select></label>
+    </div>
+    <div id="drawTools" class="draw-tools" data-slot="drawing-tools" hidden>
+      <p id="drawHelp">Draw on the ornament with your finger or mouse.</p>
+      <button type="button" id="undoStroke" data-action="undo-stroke">Undo</button>
+      <button type="button" id="clearPattern" data-action="clear-pattern">Clear</button>
+    </div>
+  </div>
+  <div class="mode"><p id="modeInfo" data-slot="difficulty-description"></p><p id="scoringInfo" data-slot="scoring-rules"></p></div>
+  <button type="submit" id="startHunt" data-action="start" class="primary start">Start the hunt</button>
+  <p class="controls">Match ornaments by symbol as well as color. Drag to pan · Pinch or scroll to zoom.</p>
+</form></div></section>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
