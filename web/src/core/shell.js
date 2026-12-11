@@ -665,6 +665,12 @@ function wire() {
   $('#slang-ok').onclick = () => $('#slang-dialog').close();
   $('#set-music').onchange = e => { saveSettings({ musicVolume: Number(e.target.value) / 100 }); audio.setMusicVolume(Number(e.target.value) / 100); };
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });
+  // Redo the EULA: a new certificate (and so a new name). Progress and points
+  // stay; the run scores like any replay and comes back to this chapter.
+  $('#redo-eula').onclick = () => {
+    if (!confirm('Redo the End User License Agreement? You will sign a new certificate and get a new name. Your chapters and points stay.')) return;
+    launch('eula');
+  };
   $('#reset-progress').onclick = () => {
     if (!confirm('Start the book over? Your personal bests and chapter progress on this phone will be cleared.')) return;
     remove(KEYS.progress);
