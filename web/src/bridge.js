@@ -77,6 +77,8 @@
     room: fresh ? launch.room || null : null,
     nightmare: fresh ? launch.nightmare || null : null,
     stake: fresh && isFinite(launch.stake) ? Number(launch.stake) : null,   // nightmare toll
+    level: Math.max(1, Math.floor(Number(fresh ? launch.level : params.get('level')) || 1)),   // nightmare repeat, 1 = first
+    reason: fresh ? launch.reason || null : null,                          // 'penalty' | 'pairing' | 'practice'
     stakeFrom: fresh ? launch.stakeFrom || null : null,
     muted: !!settings.muted,
     profile: profile,
@@ -118,6 +120,7 @@
         runId: runId(),
         gameId: gameId,
         chapterId: context.chapterId,
+        launchId: fresh ? launch.id || null : null,
         nice: clamp(result && result.nice, 0, cap[0]),
         naughty: clamp(result && result.naughty, 0, cap[1]),
         details: result && typeof result.details === 'object' ? result.details : {},

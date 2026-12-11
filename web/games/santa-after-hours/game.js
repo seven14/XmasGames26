@@ -31,12 +31,30 @@ const GOAL = {
   maxStake: 1500,       // this game's nice cap (games.js)
   suspicious: 6         // seconds hidden in one spot before Santa checks
 };
+// ESCALATION. Santa After Hours is a penalty that can repeat. `level` is how
+// many times this player has had the nightmare (1 = first). Every repeat is
+// harder; the numbers flatten out at level 6 so it stays beatable with sprint.
+const level = Math.max(1, Math.floor(Number(ctxInfo.level ?? new URLSearchParams(location.search).get('level')) || 1));
+const L = Math.min(level, 6) - 1;   // 0..5
+const HARDER = {
+  dawn: 45,                             // the storyline promises 45 s every time
+  notice: Math.max(0.25, 0.6 - 0.07 * L),  // how fast he spots you
+  santaChase: Math.min(5.9, 4.95 + 0.2 * L), // chase speed (sprint is 6.2)
+  patrol: 1 + 0.15 * L,                  // patrol speed multiplier
+  cut: L >= 4 ? 0.5 : L >= 2 ? 0.34 : 0.25, // share of the stake per catch
+  suspicious: Math.max(2.5, 6 - 0.7 * L),   // seconds hidden before he checks
+  blackouts: L >= 2                      // the lamps start failing
+};
+GOAL.dawn = HARDER.dawn;
+GOAL.cut = HARDER.cut;
+GOAL.suspicious = HARDER.suspicious;
+
 const stake = Math.max(0, Math.min(GOAL.maxStake, Math.round(Number(ctxInfo.stake ?? GOAL.defaultStake)) || 0));
 const stakeFrom = ctxInfo.stakeFrom || null;
 
 // Numbers from the integration prompt.
 const N = {
-  patrolDepth: 5.7, notice: 0.60, retreat: 4.35, santaChase: 4.95, sprint: 6.2, crouchRetreat: 2.5,
+  patrolDepth: 5.7, notice: HARDER.notice, retreat: 4.35, santaChase: HARDER.santaChase, sprint: 6.2, crouchRetreat: 2.5,
   catchDepth: 1.35, catchLateral: 0.58, coverSpacing: 7.4, coverHeight: 1.38, standEye: 1.65, crouchEye: 0.68,
   scareLength: 1.05, catchGrace: 1.25, hallHalf: 3.4, ceiling: 3.4, near: 0.24, bay: 2.35
 };
@@ -61,7 +79,7 @@ function reset() {
   Object.assign(S, {
     player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
     facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
-    sightTime: 0, catchGrace: 0, scareAge: -1, hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
+    sightTime: -1.5 /* a moment for your eyes to adjust */, catchGrace: 0, scareAge: -1,  hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
     emote: null, nextEmote: 4, emoteIndex: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
   });
   runTime = 0;
@@ -206,6 +224,14 @@ function render() {
   if (dancing) $('#emote-name').textContent = EMOTES[S.emote.index];
   for (const b of boxes) if (b.near < S.santa.z) drawPresent(b);
   $('#hidden-chip').hidden = !S.hidden || S.scareAge >= 0;
+  if (HARDER.blackouts && running) {
+    // Failing lamps: short flickers, and the odd full second of dark.
+    const t = time * (0.8 + L * 0.15);
+    const flicker = Math.sin(t * 7.3) * Math.sin(t * 2.1) > 0.82 ? 0.75 : 0;
+    const out = (time % (14 - L)) < 0.9 + L * 0.15 ? 0.93 : 0;
+    const dark = Math.max(flicker, out);
+    if (dark) { ctx.fillStyle = `rgba(6,3,6,${dark})`; ctx.fillRect(0, 0, width, height); }
+  }
   if (S.scareAge >= 0) {
     const fade = clamp((N.scareLength - S.scareAge) / 0.25, 0, 1);
     ctx.save();
@@ -221,6 +247,7 @@ function render() {
   $('#door-fill').style.width = (Math.min(1, runTime / GOAL.dawn) * 100).toFixed(1) + '%';
   $('#door-text').textContent = `☀ Dawn in ${Math.ceil(left)} s`;
   $('#strikes').textContent = `Toll: ★ ${kept()} of ${stake} kept`;
+  $('#level-chip').textContent = `Nightmare #${level}`;
 }
 
 // ---------- simulation ----------
@@ -254,7 +281,7 @@ function step(dt) {
   else { S.hiddenTime = 0; S.sightTime += dt; }
   const checking = S.hiddenTime > GOAL.suspicious;
   const chasing = focus !== null && S.sightTime >= N.notice;
-  if (chasing && !wasChasing && effectsOn) audio.cue('laugh', 0.6 + look.decay * 0.4);
+  if (chasing && !wasChasing && effectsOn) audio.cue('laugh', Math.min(1, 0.5 + look.decay * 0.3 + L * 0.1));
   if (!wasChasing && S.sightTime > 0 && S.sightTime - dt <= 0 && effectsOn) audio.tone('sawtooth', 65.4, 0, 0.55, 0.12, { cutoff: 490, bus: audio.musicBus, glideTo: 62 });
   const speed = crouching ? N.crouchRetreat : sprinting ? N.sprint : N.retreat;
   S.retreatSpeed = toward(S.retreatSpeed, chasing ? speed : 0, dt * 8);
@@ -279,8 +306,8 @@ function step(dt) {
   } else if (!S.emote && (focus === null || S.hidden)) {
     if (Math.abs(S.patrolTarget - S.santa.x) < 0.04) S.patrolTarget = -S.patrolTarget;
     // Hiding too long: Santa walks over to check behind the presents.
-    const nsx = toward(S.santa.x, checking ? S.player.x + (S.player.x < 0 ? 1.6 : -1.6) : S.patrolTarget, dt * (checking ? 2 : 1.22));
-    const nsz = toward(S.santa.z, S.player.z + (checking ? 2.2 : N.patrolDepth), dt * (checking ? 2.4 : 1.5));
+    const nsx = toward(S.santa.x, checking ? S.player.x + (S.player.x < 0 ? 1.6 : -1.6) : S.patrolTarget, dt * (checking ? 2 : 1.22) * HARDER.patrol);
+    const nsz = toward(S.santa.z, S.player.z + (checking ? 2.2 : N.patrolDepth), dt * (checking ? 2.4 : 1.5) * HARDER.patrol);
     if (!blockedAt(nsx, S.santa.z, boxes, 0.26)) S.santa.x = nsx; else S.patrolTarget = -S.patrolTarget;
     if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
   }
@@ -359,7 +386,7 @@ function score(survived) {
   return {
     nice: kept(),
     naughty: Math.min(600, S.catches * GOAL.naughtyPerCatch),
-    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, catches: S.catches, seconds: Math.round(runTime) }
+    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, seconds: Math.round(runTime) }
   };
 }
 
@@ -460,12 +487,14 @@ function resize() {
 
 // Context from the storybook
 $('#name-chip').textContent = '👤 ' + (ctxInfo.displayName || 'Unregistered Elf');
+$('#kicker').textContent = level > 1 ? `Nightmare #${level} · it gets worse` : 'XG26 · Nightmare sequence';
 $('#toll-line').textContent = stakeFrom
   ? `At stake: ★ ${stake} nice points from ${stakeFrom}.`
   : `At stake: ★ ${stake} nice points (practice toll).`;
-if (ctxInfo.nightmare) {
-  $('#kicker').textContent = 'That night…';
-}
+if (ctxInfo.nightmare && level === 1) $('#kicker').textContent = 'That night…';
+$('#howto').textContent = $('#howto').textContent
+  .replace('45 seconds', `${GOAL.dawn} seconds`)
+  .replace('a quarter of your points', GOAL.cut >= 0.5 ? 'half of your points' : GOAL.cut > 0.3 ? 'a third of your points' : 'a quarter of your points');
 audio.fx = null;
 audio.setMuted(false);
 new ResizeObserver(resize).observe(canvas);
@@ -478,4 +507,4 @@ audio.unlock = () => {
   if (ok && audio.fx && !effectsOn) audio.fx.gain.value = 0;
   return ok;
 };
-window.__sah = { S, GOAL, kept, finish, setFocus: v => { focus = v; } }; // QA hooks
+window.__sah = { S, GOAL, HARDER, level, kept, finish, setFocus: v => { focus = v; } }; // QA hooks

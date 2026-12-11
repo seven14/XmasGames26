@@ -91,8 +91,12 @@ export function progress() {
   return {
     completed: raw && typeof raw.completed === 'object' ? raw.completed : {},
     best: raw && typeof raw.best === 'object' ? raw.best : {},
-    runs: Number.isFinite(raw?.runs) ? raw.runs : 0
+    runs: Number.isFinite(raw?.runs) ? raw.runs : 0,
+    nightmares: Number.isFinite(raw?.nightmares) ? raw.nightmares : 0,   // times the nightmare was played
+    naughtyTally: Number.isFinite(raw?.naughtyTally) ? raw.naughtyTally : 0, // running naughty total, all runs
+    penalized: raw?.penalized && typeof raw.penalized === 'object' ? raw.penalized : {},  // gameId -> true once it triggered the nightmare
+    pending: raw?.pending && typeof raw.pending === 'object' ? raw.pending : null  // { chapterId, game, reason, stake, stakeFrom }
   };
 }
 
-export function saveProgress(value) { write(KEYS.progress, value); }
+export function saveProgress(value) { write(KEYS.progress, { ...read(KEYS.progress, {}), ...value }); }

@@ -2,7 +2,7 @@
 // dial for the chapter on screen, launches games by page navigation and
 // collects their results when the player comes back.
 
-import { STORY, chapterDecay, chapterIndex, isUnlocked } from './story.js';
+import { STORY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, progress, saveProgress, settings, saveSettings } from './store.js';
@@ -20,7 +20,6 @@ const state = {
   view: 'story',
   chapter: 0,
   page: 0,
-  pendingNightmare: null,  // chapter index whose nightmare is on offer
   room: null,
   isHost: false
 };
@@ -29,22 +28,38 @@ const audio = new XAudio({ muted: settings().muted });
 
 // ---------- results coming back from a game ----------
 function absorbResult() {
-  const result = read(KEYS.result);
   const launch = read(KEYS.launch);
-  if (!result || !result.runId || read('xg26.absorbed') === result.runId) return null;
-  write('xg26.absorbed', result.runId);
-  const p = progress();
-  const index = chapterIndex(result.chapterId ?? launch?.chapterId);
-  if (index < 0) return { result };
-  const chapter = STORY[index];
-  if (result.gameId === chapter.game) {
-    p.completed[chapter.id] = true;
-    saveProgress(p);
-    if (chapter.nightmare) state.pendingNightmare = index;
+  if (!launch?.id || read('xg26.launchHandled') === launch.id) return null;
+  write('xg26.launchHandled', launch.id);
+  let result = read(KEYS.result);
+  if (!result || result.launchId !== launch.id) {
+    // Back in the book with no result for the last launch: the player quit.
+    if (Date.now() - (launch.at || 0) > 6 * 3600 * 1000) return null;
+    result = { gameId: launch.gameId, chapterId: launch.chapterId, quit: true, nice: 0, naughty: 0 };
   }
+  const p = progress();
+  const index = chapterIndex(result.chapterId ?? launch.chapterId);
+  if (index < 0) return null;
+  const chapter = STORY[index];
+  if (p.pending && result.gameId === p.pending.game && result.chapterId === p.pending.chapterId) {
+    // The nightmare was played to the end: count it, so the next one is harder.
+    // Quitting a nightmare leaves it pending.
+    if (!result.quit) { p.nightmares += 1; p.pending = null; }
+  } else if (result.gameId === chapter.game) {
+    if (!result.quit) p.completed[chapter.id] = true;
+    const before = p.naughtyTally;
+    p.naughtyTally += result.naughty || 0;
+    const due = nightmareFor(chapter, result, game(chapter.game), p, before);
+    if (due) {
+      if (due.reason !== 'pairing') p.penalized[result.gameId] = true;
+      // The toll stake is the points this run just earned.
+      p.pending = { chapterId: chapter.id, ...due, stake: result.nice || 0, stakeFrom: game(chapter.game)?.title || chapter.game };
+    }
+  }
+  saveProgress(p);
   state.chapter = index;
   state.page = chapter.pages.length; // land on the segue/result page
-  return { result, chapter };
+  return result.quit ? { chapter, quit: true } : { result, chapter };
 }
 
 // ---------- totals and verdict ----------
@@ -99,24 +114,25 @@ function renderStory() {
     text.append(para);
   }
   const g = game(chapter.game);
-  const nightmareOffer = state.pendingNightmare === state.chapter && onLast;
+  const pending = p.pending && p.pending.chapterId === chapter.id ? p.pending : null;
+  const nightmareOffer = !!pending && onLast;
   const segue = $('#chapter-segue');
   segue.hidden = !(unlocked && onLast);
-  segue.textContent = nightmareOffer ? 'That night, the hallway was very long and very dark…' : chapter.segue;
+  segue.textContent = nightmareOffer ? nightmareSegue(pending, p.nightmares) : chapter.segue;
   const res = $('#chapter-result');
   res.hidden = !(lastResultInfo && lastResultInfo.chapter === chapter && onLast);
   if (!res.hidden) {
     const r = lastResultInfo.result;
-    res.textContent = `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`;
+    res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
+      : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`;
   }
   const play = $('#play');
-  const nm = nightmareOffer ? game(chapter.nightmare) : null;
+  const nm = nightmareOffer ? game(pending.game) : null;
   play.hidden = !(unlocked && onLast && (g || nm));
   play.textContent = nm ? `Dream: ${nm.title}` : g ? (p.completed[chapter.id] ? `Play again: ${g.title}` : `Play: ${g.title}`) : '';
   play.dataset.game = nm ? nm.id : g ? g.id : '';
-  $('#skip-nightmare').hidden = !nightmareOffer;
   $('#prev').disabled = state.chapter === 0 && state.page === 0;
-  const canAdvance = !onLast || (state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]));
+  const canAdvance = !onLast || (!nightmareOffer && state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]));
   $('#next').hidden = !canAdvance;
   $('#next').textContent = onLast ? 'Next chapter ▶' : 'Turn the page ▶';
   if (onLast && !chapter.game && state.chapter < STORY.length - 1 && !p.completed[chapter.id]) {
@@ -132,12 +148,11 @@ function launch(gameId, { room = null } = {}) {
   if (!g) return;
   const chapter = STORY[state.chapter];
   write(KEYS.launch, {
+    id: Math.random().toString(36).slice(2) + Date.now().toString(36),
     gameId: g.id,
     chapterId: chapter.id,
     decay: chapterDecay(state.chapter),
-    nightmare: gameId === chapter.nightmare,
-    // Nightmare toll: the points just earned in the chapter's game are the stake.
-    ...(gameId === chapter.nightmare ? tollStake(chapter) : {}),
+    ...nightmareLaunch(gameId, chapter),
     room,
     returnUrl: location.href.split('?')[0] + '?chapter=' + encodeURIComponent(chapter.id),
     at: Date.now()
@@ -146,11 +161,24 @@ function launch(gameId, { room = null } = {}) {
   location.href = new URL(g.path, location.href).href;
 }
 
-function tollStake(chapter) {
-  const g = game(chapter.game);
-  const recent = lastResultInfo?.chapter === chapter && lastResultInfo.result.gameId === chapter.game ? lastResultInfo.result : null;
-  const nice = recent ? recent.nice : progress().best[chapter.game]?.nice ?? 0;
-  return { stake: nice, stakeFrom: g?.title || chapter.game };
+// Nightmare launch context: the toll stake and the repeat level (1 = first time).
+function nightmareLaunch(gameId, chapter) {
+  const p = progress();
+  const pending = p.pending && p.pending.chapterId === chapter.id && p.pending.game === gameId ? p.pending : null;
+  if (!pending && !game(gameId)?.nightmare) return { nightmare: false };
+  return {
+    nightmare: true,
+    reason: pending?.reason || 'practice',
+    level: p.nightmares + 1,
+    stake: pending ? pending.stake : p.best[chapter.game]?.nice ?? 0,
+    stakeFrom: pending ? pending.stakeFrom : game(chapter.game)?.title || null
+  };
+}
+
+function nightmareSegue(pending, count) {
+  const why = { quit: 'Nobody quits on Christmas Eve. ', failed: 'That did not go well. ', 'low score': 'That was not your best work. ',
+    naughty: 'The naughty points were piling up. ' }[pending.reason] || '';
+  return why + nightmareLine(count + 1);
 }
 
 // ---------- illustration ----------
@@ -447,7 +475,7 @@ function wire() {
     audio.unlock(); audio.cue('page');
     const chapter = STORY[state.chapter];
     if (state.page < chapter.pages.length) state.page++;
-    else if (state.chapter < STORY.length - 1) { state.chapter++; state.page = 0; state.pendingNightmare = null; lastResultInfo = null; }
+    else if (state.chapter < STORY.length - 1) { state.chapter++; state.page = 0; lastResultInfo = null; }
     renderStory();
   };
   $('#prev').onclick = () => {
@@ -457,7 +485,6 @@ function wire() {
     renderStory();
   };
   $('#play').onclick = () => launch($('#play').dataset.game);
-  $('#skip-nightmare').onclick = () => { state.pendingNightmare = null; renderStory(); };
   $('#host').onclick = async () => {
     audio.unlock();
     setRoomStatus('');
@@ -500,6 +527,8 @@ function wire() {
 }
 
 function init() {
+  // Coming back with the browser's Back button can restore a frozen page: reload to pick up the result.
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   wire();
   const absorbed = absorbResult();
   if (absorbed?.chapter) lastResultInfo = absorbed;

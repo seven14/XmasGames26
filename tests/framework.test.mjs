@@ -51,3 +51,20 @@ test('QR encoder sizes', () => {
   assert.equal(qrEncode('A', 'M').size, 21);
   assert.equal(qrEncode('https://xg26.example.workers.dev/?join=BCDF', 'Q').version, 4);
 });
+
+import { nightmareFor, PENALTY } from '../web/src/core/story.js';
+
+test('penalty nightmare triggers', () => {
+  const chapter = { id: 'c', game: 'eula' };
+  const g = GAMES.eula; // maxNice 1000
+  const run = (nice, naughty, extra = {}) => ({ gameId: 'eula', nice, naughty, ...extra });
+  assert.equal(nightmareFor(chapter, run(900, 0), g, {}, 0), null);
+  assert.equal(nightmareFor(chapter, run(300, 0), g, {}, 0).reason, 'low score');
+  assert.equal(nightmareFor(chapter, run(900, 0, { details: { failed: true } }), g, {}, 0).reason, 'failed');
+  assert.equal(nightmareFor(chapter, { gameId: 'eula', quit: true }, g, {}, 0).reason, 'quit');
+  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 80).reason, 'naughty');   // 80 -> 110 crosses 100
+  assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 110), null);             // 110 -> 140 does not
+  assert.equal(nightmareFor(chapter, run(100, 0), g, { penalized: { eula: true } }, 0), null, 'once per game');
+  assert.equal(nightmareFor({ ...chapter, penalty: false }, run(100, 0), g, {}, 0), null, 'opt-out chapter');
+  assert.equal(nightmareFor(chapter, { gameId: PENALTY.game, nice: 0, naughty: 0 }, g, {}, 0), null, 'never chains itself');
+});

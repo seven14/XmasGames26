@@ -23,6 +23,7 @@ Always call it guarded, so the page still runs without it:
 | --- | --- |
 | `XG26.context` | `decay` (0..1), `tier` (0..4), `displayName` (the mangled EULA name, show as text), `profile`, `muted`, `mode` (`solo`/`multi`), `room`, `nightmare`, `stake`/`stakeFrom` (nightmare toll), `standalone` |
 | `XG26.end({ nice, naughty, details })` | Report a finished run, once. Points are clamped to the caps. Saved locally and queued for the leaderboard. |
+| `details.failed: true` | Set it when the run counts as a failure (lost, crashed, broke the ornament). It can trigger the penalty nightmare (see `PENALTY` in `story.js`). Leaving the page without `end()` counts as quitting, which can too. |
 | `XG26.newRun()` | Allow another `end()` after a replay. |
 | `XG26.returnToBook()` | Go back to the storybook. |
 | `XG26.setMuted(b)`, `XG26.on('mute', fn)` | Share the mute setting. |
@@ -37,8 +38,13 @@ enforce caps.
 ## 4. Place it in the story
 
 Add or edit a chapter in `web/src/core/story.js`. Position in the array sets
-order, unlocks and decay. To pair a nightmare (Santa After Hours) with a game,
-set `nightmare: 'santa-after-hours'` on that chapter.
+order, unlocks and decay.
+
+Santa After Hours is a **penalty nightmare**: after a chapter's game, the
+`PENALTY` rules in `story.js` (failed run, low score, every 100 naughty
+points, quitting; once per game) can send the player into it, and it gets
+harder each repeat. Set `penalty: false` on a chapter to exempt it, or
+`nightmare: '<id>'` to force one every time.
 
 ## 5. Make it fit the catalog
 

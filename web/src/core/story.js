@@ -39,7 +39,7 @@ export const STORY = [
     ],
     segue: 'Sign here. And here. And, regrettably, here.',
     game: 'eula',
-    nightmare: 'santa-after-hours'
+    penalty: false
   },
   {
     id: 'stave-2',
@@ -60,6 +60,62 @@ export const STORY = [
     game: null
   }
 ];
+
+// THE PENALTY NIGHTMARE. Santa After Hours is a scary penalty that can fire
+// after a chapter's game, and it gets harder every time it repeats (see
+// games/santa-after-hours/game.js). The storyline owns these rules; tune
+// them here. While a penalty is pending the book will not turn the page:
+// you cannot skip a nightmare you earned.
+//
+// Triggers (any one):
+//   failed       the game reported details.failed === true
+//   belowShare   nice points under this share of the game's maxNice
+//   naughtyEvery the player's running naughty total crosses a multiple of this
+//   quit         the player left a game without finishing it
+// Limits:
+//   oncePerGame  a game can trigger the penalty at most once
+//   a chapter opts out with `penalty: false` (EULA, Orientation, Credits)
+//   a chapter can force a nightmare every time with `nightmare: '<game id>'`
+export const PENALTY = {
+  game: 'santa-after-hours',
+  failed: true,
+  belowShare: 0.35,
+  naughtyEvery: 100,
+  quit: true,
+  oncePerGame: true,
+  // Interrupt line per visit (1st, 2nd, ...). The last one repeats. Placeholder
+  // until the storyline text lands.
+  lines: [
+    'That night, the hallway was very long and very dark…',
+    'Again. That night, the hallway was longer. And darker.',
+    'Again. He remembers you now.',
+    'Again. He has been practising his Griddy. And his running.'
+  ]
+};
+
+// Should this finished (or quit) run send the player into the nightmare?
+//   chapter  the story chapter the game belongs to
+//   result   { gameId, nice, naughty, details } or { gameId, quit: true }
+//   game     registry entry for result.gameId
+//   p        progress() (uses p.penalized and p.naughtyTally)
+//   naughtyBefore  running naughty total before this run
+export function nightmareFor(chapter, result, game, p = {}, naughtyBefore = 0) {
+  if (!chapter || !result || result.gameId !== chapter.game) return null;
+  if (result.gameId === PENALTY.game) return null;
+  if (chapter.nightmare) return { game: chapter.nightmare, reason: 'pairing' };
+  if (chapter.penalty === false) return null;
+  if (PENALTY.oncePerGame && p.penalized?.[result.gameId]) return null;
+  let reason = null;
+  if (PENALTY.quit && result.quit) reason = 'quit';
+  else if (PENALTY.failed && result.details?.failed === true) reason = 'failed';
+  else if (game?.maxNice && result.nice < PENALTY.belowShare * game.maxNice) reason = 'low score';
+  else if (PENALTY.naughtyEvery && Math.floor((naughtyBefore + (result.naughty || 0)) / PENALTY.naughtyEvery) > Math.floor(naughtyBefore / PENALTY.naughtyEvery)) reason = 'naughty';
+  return reason ? { game: PENALTY.game, reason } : null;
+}
+
+export function nightmareLine(visit) {
+  return PENALTY.lines[Math.min(PENALTY.lines.length - 1, Math.max(0, visit - 1))];
+}
 
 // Decay from the chapter's position: 0 = first chapter (full polish),
 // 1 = last chapter (cardboard and crayon).
