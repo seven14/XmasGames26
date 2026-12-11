@@ -1,14 +1,59 @@
 # XG26 · A Christmas Storybook of Games
 
 A collection of ragebait Christmas mini-games for a family White Elephant,
-wrapped in a Dickens-style bedtime storybook. Mobile browser first (iPhone,
-iPad and Android), desktop for development. Everything plays offline single
-player; the online side adds multiplayer rooms, a Naughty/Nice leaderboard and
-an admin console.
+wrapped in a Dickens-style bedtime storybook ("A Christmas Carol", give or
+take). Mobile browser first (iPhone, iPad and Android), desktop for
+development. Every game plays offline, single player; the online side adds a
+Naughty/Nice leaderboard and an admin console, with multiplayer rooms to come.
 
 The joke that runs through the whole thing: the book is a noble idea built
 with ever less effort as the Christmas deadline approaches. Art, UI and sound
-visibly **devolve** chapter by chapter.
+visibly **devolve** chapter by chapter, from gold-trimmed stationery to
+cardboard and crayon. Only Jacob Shelfley, the shelf elf, gets better.
+
+**Play the beta:** https://xg26.sosborn.workers.dev
+
+## Status
+
+Beta, single player. All twelve chapters are in and playable end to end:
+every game earns nice and naughty points, a bad run can wake the Santa After
+Hours nightmare, and finishing a chapter unlocks the next.
+
+| # | Chapter | Game |
+| --- | --- | --- |
+| 1 | The Terms of Reading | Welcome Orientation, interrupted by the End User License Agreement |
+| 2 | Stave One: The Glass Ornament | Fragile, in All Caps |
+| 3 | Stave Two: The Pickle | Grandma's Good Ornaments |
+| 4 | Stave Three: The Photograph | Family Photo Hostage |
+| 5 | Stave Four: The Hall That Would Not End | Santa's Coming (WebGPU) |
+| 6 | Stave Five: The First of the Three Spirits | Sleigh Parallel Parking |
+| 7 | Stave Six: Old Fuzzywig's | Cookie Cutter Court |
+| 8 | Stave Seven: The Second of the Three Spirits | Lost in the Tinsel |
+| 9 | Stave Eight: The Sorting | Ornament Sorting Arena (WebGPU) |
+| 10 | Stave Nine: The Last of the Spirits | Gift Receipt Required |
+| 11 | Stave Ten: The End of It | Santa's Dubstep Credits |
+| – | Penalty nightmare | Santa After Hours: plays after a failed, low, naughty or abandoned run, harder each visit |
+
+Chapters 1 and 2 of the storyline run as one book chapter, so the shell
+shows 11. The order lives in `web/src/core/story.js`; the story text comes
+from the storyline draft.
+
+Phones without WebGPU get a snarky "your phone is on the naughty list" card
+with a free skip for the two WebGPU games. A skip scores nothing, never
+wakes the nightmare, and is logged to the admin view ("Crusty phones").
+
+### Still to come
+
+- **Santa's Coming:** new objectives and a bigger map (bells already
+  regenerate and room changes are cleaner).
+- **Multiplayer after the beta:** rooms on each player's own phone, joined by
+  short code and an annoying QR, coordinated by the Cloudflare Worker. The
+  room and QR plumbing is in `worker/` and `web/src/core/qr.js`; every game
+  ships single player for now.
+- **Jacob in real 3D:** he turns "3D" at Stave Four, but today that is a lit,
+  animated Canvas 2D drawing; the plan is a true 3D Jacob.
+- Ads between rounds (at most three per session, always closable), and
+  point-value tuning after family play-testing.
 
 ## Run it
 
@@ -21,8 +66,26 @@ npx wrangler dev       # http://localhost:8787  ·  admin: /admin.html
 npm test               # unit tests; API tests run when wrangler dev is up
 ```
 
-Deploy: `npx wrangler deploy`, then `npx wrangler secret put ADMIN_TOKEN` and
-`npx wrangler secret put IP_SALT`. See [docs/ONLINE.md](docs/ONLINE.md).
+There is no build step, and `npm run serve` is enough to play the whole book. Add
+`?unlockall` to the storybook URL to open every chapter while testing, and
+`?decay=0..1` to a game's own URL to see it at any point in the decay.
+
+**Desktop controls:** WASD or the arrow keys to move, mouse to aim, drag or
+click; Esc opens each game's Menu, which pauses. Each game's How to play card
+lists its own keys.
+
+## Deploy
+
+Merging to `main` deploys automatically: the
+[Deploy to Cloudflare](.github/workflows/deploy.yml) workflow runs the tests,
+checks that it is deploying the Worker named `xg26` and nothing else, then
+runs `wrangler deploy` with the Worker secrets. It needs these repository
+secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `ADMIN_TOKEN`,
+`IP_SALT`. The admin console (`/admin.html`) asks for `ADMIN_TOKEN`; it is
+never stored in the repo.
+
+Manual deploy: `npx wrangler deploy`, then `npx wrangler secret put ADMIN_TOKEN`
+and `npx wrangler secret put IP_SALT`. See [docs/ONLINE.md](docs/ONLINE.md).
 
 Phone sensors (tilt, iOS motion permission) need HTTPS, so test on a phone
 with the deployed Worker or a tunnel, not plain `http://` on your LAN.
@@ -56,15 +119,26 @@ with the deployed Worker or a tunnel, not plain `http://` on your LAN.
   Santa is redrawn procedurally in `web/src/art/santa.js`.
 - **Public repo.** Nothing private, no secrets, nothing unlicensed.
 - **Offline first.** A game must never need the network to play or score.
-- **Ragebait stays out of the frame.** Menu, Settings, Exit, How to play and
-  results are plain and honest. The trolling lives in gameplay and the story.
+- **Ragebait budget.** The trolling lives in gameplay, story text, ads and
+  the room QR. The frame never trolls: Menu, Settings, Exit, How to play,
+  permission prompts and the points on the results card are plain, honest and
+  work first time. Ads appear only between rounds, at most three a session,
+  and are always closable.
+- **Readable at every decay.** The decay shows in paper, tape and crayon art,
+  never in the reading text: body text keeps WCAG AA contrast in every tier.
+  Games scope their own CSS class names so the shared theme cannot repaint
+  them.
 
-## Games so far
+## Adding a game
 
-| Game | Chapter | Notes |
-| --- | --- | --- |
-| End User License Agreement | Stave One (placeholder name) | The source of the shared UI. Exempt from the nightmare. |
-| Cookie Cutter Court | Stave Six: Old Fuzzywig's | Traces the player's own cookie as the finale (saved in `xg26.cookie`, shared with Orientation). |
-| Santa After Hours | Penalty nightmare | Plays after a failed, low, naughty or abandoned run; harder each time. |
+1. Put the page in `web/games/<id>/` (copy `web/games/_template/`).
+2. Include `src/bridge.js` and call `XG26.frame({...})` for the shared top
+   bar, menu, intro, How to play and results; report points with
+   `XG26.emit('score', …)` and `XG26.end({ nice, naughty, details })`.
+3. Register it in `web/src/core/games.js` (id, path, point caps, scale).
+4. Place it in a chapter in `web/src/core/story.js`, with pages, a segue and
+   ending lines keyed by the game's `details.outcome`.
+5. Check it is colorblind-safe, readable at decay 0 and 1, and works on a
+   phone in portrait and landscape.
 
-Adding a game: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md).
+Full guide: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md).
