@@ -47,6 +47,18 @@
   .proof .save { background: transparent; color: #583e35; border-style: dashed; width: 100%; margin-top: 8px }
   #badge { background: #f0cf90; padding: 7px 9px; border-radius: 6px }
   @media (prefers-reduced-motion: reduce) { .flash.go { animation: none } }
+  /* Phone landscape: viewfinder on the left at full height, shutter and
+     controls beside it, so nothing needs scrolling. Tablets in landscape too. */
+  @media (orientation: landscape) and (max-height: 900px) {
+    main { max-width: none; display: grid; grid-template-columns: auto minmax(220px, 1fr);
+      grid-template-areas: "cam top" "cam report" "cam controls" "cam keys" "cam ."; grid-template-rows: repeat(4, max-content) 1fr;
+      column-gap: 14px; height: var(--xg-play-h); padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)) }
+    .top { grid-area: top } .report { grid-area: report; min-height: 40px; padding: 4px 0 } .controls { grid-area: controls }
+    .keys { grid-area: keys; margin-top: 8px }
+    .camera { grid-area: cam; height: calc(var(--xg-play-h) - 8px); aspect-ratio: 560 / 520; align-self: start }
+    .camera canvas { width: 100%; height: 100% }
+    .controls { flex-direction: column-reverse }
+  }
   [data-decay-tier="3"] .camera, [data-decay-tier="4"] .camera { border-radius: 0; transform: rotate(-.3deg) }
 </style>
 </head>

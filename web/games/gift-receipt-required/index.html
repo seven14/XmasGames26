@@ -95,6 +95,20 @@ radial-gradient(ellipse at 52% 33%,#396a51,#163b2d 85%);outline:2px solid #ba956
 .grr-content{margin:0}
 .grr-board{width:min(100%,515px,calc((100svh - var(--xg-frame-h,0px) - 390px) / var(--rows,4) * 1.27 * var(--cols,3) + 40px))}
 .grr-game{margin-top:clamp(90px,15vh,180px)}
+/* Phone landscape: the counter on the left at full height, the stats and the
+   clerk's line beside it, so every card is on screen without scrolling. */
+@media (orientation:landscape) and (max-height:560px){
+[data-game="gift-receipt-required"]{min-height:0;height:var(--xg-play-h)}
+.grr-shop{height:100%}
+.grr-content{width:100%;padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+.grr-game{margin-top:0;display:grid;grid-template-columns:auto minmax(190px,1fr);grid-template-rows:max-content max-content 1fr;grid-template-areas:"field bar" "field standings" "field foot";gap:8px 14px;align-items:start}
+.grr-bar{grid-area:bar;flex-wrap:wrap;margin:0;max-width:none}
+.grr-stat{flex:1 1 40%}
+.grr-standings{grid-area:standings;margin:0;max-width:none}
+.grr-field{grid-area:field;padding:8px 10px 10px}
+.grr-board{width:min(60vw,calc((var(--xg-play-h) - 60px) / var(--rows,4) * 1.27 * var(--cols,3)))}
+.grr-foot{grid-area:foot;margin:0;width:100%}
+}
 </style>
 </head>
 <body class="xg26-game">

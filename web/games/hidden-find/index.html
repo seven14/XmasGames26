@@ -68,6 +68,16 @@ label{display:block;font-weight:700;font-size:.76rem}select{display:block;width:
 .mode{margin-top:12px}.mode p{margin-top:6px;font-size:.84rem;min-height:2.35em}
 .start,.finish button{width:100%;margin-top:10px}.controls{font-size:.74rem;margin-top:9px;text-align:center}
 @media(max-width:365px){.designer{grid-template-columns:1fr 2.3fr;gap:7px}form,.hero{padding-left:11px;padding-right:11px}}
+/* Phone landscape: the ornament sheet goes side by side, and Start stays in view. */
+@media (orientation:landscape) and (max-height:560px){
+.sheet{padding:6px 10px}
+.sheet>div{width:min(96vw,860px);display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);overflow:hidden;height:100%}
+.hero{border-bottom:0;border-right:1px solid #f6cc8040;overflow:auto}
+.hero h1{font-size:clamp(26px,4.5vw,40px)}
+form{overflow:auto;padding-top:10px;padding-bottom:0}
+.start{position:sticky;bottom:0;margin-bottom:0;box-shadow:0 -10px 14px #173630}
+.mode p{margin:4px 0}
+}
 </style>
 </head>
 <body class="xg26-game">

@@ -44,6 +44,22 @@
   .settings { display: flex; gap: 10px; align-items: center; margin: 0 0 10px }
   .settings label { font-size: 13px; font-weight: 800 }
   .settings select { min-height: 44px; flex: 1; min-width: 0; border: 1px solid #bc9263; border-radius: 8px; background: #fff1d7; color: #422915; padding: 6px; font: 700 16px system-ui }
+  /* Phone landscape: the board fills the left at full height, the ticket,
+     hint and buttons sit beside it. The frame bar already shows the title. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    main { width: 100%; height: var(--xg-play-h); padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+      display: grid; grid-template-columns: auto minmax(220px, 1fr); grid-template-rows: repeat(4, max-content) 1fr;
+      grid-template-areas: "board ticket" "board hint" "board settings" "board actions" "board feedback"; column-gap: 14px }
+    header { display: none }
+    .ticket { grid-area: ticket; border-radius: 12px }
+    .bench { display: contents }
+    canvas { grid-area: board; height: calc(var(--xg-play-h) - 10px); width: calc(var(--xg-play-h) - 10px) }
+    #hint { grid-area: hint; min-height: 0; color: #f6dfbc }
+    .settings label { color: #f6dfbc }
+    .settings { grid-area: settings }
+    #actions { grid-area: actions }
+    #feedback { grid-area: feedback; margin-top: 8px }
+  }
   [data-decay-tier="3"] .ticket, [data-decay-tier="4"] .ticket { border-radius: 0; transform: rotate(-.5deg) }
   [data-decay-tier="4"] header h1, [data-decay-tier="4"] #cookie { font-family: var(--xg-font-hand) }
 </style>

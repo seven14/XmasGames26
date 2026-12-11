@@ -44,7 +44,11 @@
   --xg-title: clamp(26px, 7vw, 36px);
   --xg-tap: 44px;       /* minimum touch target */
   --xg-frame-h: 0px;    /* height of the shared top bar; bridge.js sets it */
+  /* Height left for a game under the shared bar (body pads frame-h + 10px). */
+  --xg-play-h: calc(100vh - var(--xg-frame-h));
+  --xg-play-h: calc(100dvh - var(--xg-frame-h));
 }
+html[data-xg26-framed] { --xg-play-h: calc(100dvh - var(--xg-frame-h) - 10px) }
 * { box-sizing: border-box }
 html, body { margin: 0; min-height: 100% }
 body.xg26 {
