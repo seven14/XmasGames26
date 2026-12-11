@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142622">
+<title>Family Photo Hostage · XG26</title>
+<link rel="stylesheet" href="../../css/theme.css">
+<script src="../../src/bridge.js" data-game="fam-photo"></script>
+<!--
+  Family Photo Hostage. Ported from the uploaded demo and its integration
+  prompt; difficulty table, sabotage, photobomb, sleigh flyby and scoring
+  follow the prompt. For XG26: the shared frame owns start, difficulty,
+  pause and results; Nana is now Grandma, and the relatives wear the shared
+  family sweaters (src/art/people.js) so they differ by pattern as well as
+  colour; nameplates say ✓ in frame or ✗ out of frame; keeping a photo ends
+  the round, and each retake costs 100 naughty.
+-->
+<style>
+  body { margin: 0; background: var(--xg-scene, #142622); color: #fff0d4; font: 500 15px/1.4 var(--xg-font-body, system-ui) }
+  main { max-width: 600px; margin: auto; padding: 6px 12px 20px; position: relative }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px }
+  .count { white-space: nowrap }
+  .top small, .count { font: 800 11px/1.3 var(--xg-font-mono); letter-spacing: .13em; text-transform: uppercase; color: #f4c681 }
+  .camera { position: relative; border: 2px solid #b9945a; border-radius: 14px; overflow: hidden; background: #493536 }
+  canvas { display: block; width: 100%; height: auto; touch-action: none; user-select: none; -webkit-user-select: none }
+  .flash { position: absolute; inset: 0; background: #fff; pointer-events: none; opacity: 0 }
+  .flash.go { animation: flash .32s ease-out }
+  @keyframes flash { from { opacity: 1 } to { opacity: 0 } }
+  .report { min-height: 52px; padding: 8px 0; display: flex; align-items: center; gap: 10px; color: #f6dfbc }
+  .report b { color: #f4c681; font: 800 11px/1 var(--xg-font-mono); letter-spacing: .1em; white-space: nowrap }
+  .controls { display: flex; gap: 8px }
+  button, select { font: 800 14px/1.2 var(--xg-font-mono); color: #fff0d4; background: #1f4a3e; border: 2px solid #b9945a; border-radius: 10px; min-height: var(--xg-tap, 46px); padding: 0 12px; cursor: pointer }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--xg-focus, #fff2c8); outline-offset: 2px }
+  button:disabled { opacity: .45; cursor: default }
+  .primary { flex: 1; background: #f7bf73; color: #2a211a; border-color: #ffdc9d }
+  .keys { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #c1cbbd }
+  .keys button, .keys select { min-height: 38px; font-size: 12px; padding: 0 8px }
+  .proof { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #081512dc; padding: calc(var(--xg-frame-h, 52px) + 8px) 12px 12px }
+  .proof[hidden] { display: none }
+  .proof > div { width: min(100%, 460px); background: #f9ebd1; color: #312721; border-radius: 12px; padding: 14px; box-shadow: 0 18px 80px #0009; max-height: 100%; overflow: auto }
+  .proof canvas { background: #473636; border-radius: 4px }
+  .proof h2 { font: 800 24px/1.15 var(--xg-font-title, Georgia, serif); margin: 10px 0 4px }
+  .proof p { margin: 0 0 8px; color: #583e35 }
+  .proof button { background: #233831; color: #fff0d4 }
+  .proof .primary { background: #f7bf73; color: #2a211a }
+  .proof .save { background: transparent; color: #583e35; border-style: dashed; width: 100%; margin-top: 8px }
+  #badge { background: #f0cf90; padding: 7px 9px; border-radius: 6px }
+  @media (prefers-reduced-motion: reduce) { .flash.go { animation: none } }
+  [data-decay-tier="3"] .camera, [data-decay-tier="4"] .camera { border-radius: 0; transform: rotate(-.3deg) }
+</style>
+</head>
+<body class="xg26-game">
+<main data-xg26-game="fam-photo" data-ui="playfield" data-xg26-ui="root">
+  <div class="top"><small>Christmas Eve</small><span id="count" class="count" data-xg26-ui="frame-count" data-ui="score"></span></div>
+  <div class="camera">
+    <canvas id="room" width="560" height="520" data-xg26-ui="viewfinder" aria-label="Living room with five draggable family members. You can also use the controls below the shutter."></canvas>
+    <div class="flash" id="flash" data-xg26-ui="shutter-flash"></div>
+  </div>
+  <div class="report"><b>ON SET</b><span id="report" role="status" aria-live="polite" data-xg26-ui="status" data-ui="status"></span></div>
+  <div class="controls">
+    <button id="reset" data-xg26-ui="reset">Start over</button>
+    <button class="primary" id="shutter" data-xg26-ui="shutter" data-action="shutter">● Take photo</button>
+  </div>
+  <div class="keys">
+    <label for="person">Without dragging:</label>
+    <select id="person" data-xg26-ui="person-select"></select>
+    <button id="move" data-xg26-ui="move-person">Into frame</button>
+    <button id="seat" data-xg26-ui="seat-person">Use chair</button>
+    <button id="orient" data-xg26-ui="orient-person">Turn / drop prop</button>
+    <button id="shoo" data-xg26-ui="shoo" disabled>Shoo sibling</button>
+  </div>
+</main>
+<section class="proof" id="result" hidden role="dialog" aria-labelledby="resultTitle" data-xg26-ui="results">
+  <div>
+    <canvas id="photo" width="448" height="286" data-xg26-ui="photo-preview" aria-label="Your family photo"></canvas>
+    <h2 id="resultTitle" data-xg26-ui="result-title"></h2>
+    <p id="caption" data-xg26-ui="score"></p>
+    <p id="breakdown" data-xg26-ui="score-breakdown"></p>
+    <p id="badge" hidden data-xg26-ui="sleigh-badge"><strong>★ Photographic Proof of a Folklore Legend</strong></p>
+    <div class="controls">
+      <button id="retake" data-xg26-ui="retake">Retake (+100 ◆)</button>
+      <button id="keep" class="primary" data-action="keep">Keep this one</button>
+    </div>
+    <button id="save" class="save" data-xg26-ui="save-photo">Save photo to phone</button>
+  </div>
+</section>
+<script type="module" src="game.js"></script>
+</body>
+</html>
