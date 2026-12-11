@@ -240,7 +240,7 @@
       progress.best = progress.best || {};
       progress.runs = (progress.runs || 0) + 1;
       var best = progress.best[gameId];
-      record.personalBest = !best || record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
+      record.personalBest = !best ? record.nice > 0 : record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
       if (record.personalBest) progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
       // Every run adds to the running total (see core/endings.js). A nightmare
       // run pays its toll instead: the points Santa took come off the total.
