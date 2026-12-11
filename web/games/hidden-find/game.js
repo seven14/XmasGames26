@@ -643,6 +643,9 @@ canvas.addEventListener('pointermove',event=>{
     zoomAt(base.zoom*p.distance/base.distance,p.x,p.y,base.x,base.y);
   }else if(pointers.size===1){
     const dx=point.x-gesture.start.x,dy=point.y-gesture.start.y;
+    // One finger never moves the picture: a touch only picks. Two fingers
+    // pan and zoom together. The mouse still drags to pan.
+    if(event.pointerType!=='mouse')return;
     if(Math.hypot(dx,dy)>=10)gesture.moved=true;
     if(gesture.moved){cameraX=gesture.baseX+dx;cameraY=gesture.baseY+dy;clampCamera();invalidate();}
   }
@@ -650,8 +653,10 @@ canvas.addEventListener('pointermove',event=>{
 function endPointer(event){
   if(!pointers.has(event.pointerId))return;
   const point=localPoint(event);
+  // A finger may roll a little during a tap; the mouse must stay put.
+  const slop=event.pointerType==='mouse'?10:24;
   const tap=event.type==='pointerup'&&pointers.size===1&&!gesture.moved&&
-    Math.hypot(point.x-gesture.start.x,point.y-gesture.start.y)<10;
+    Math.hypot(point.x-gesture.start.x,point.y-gesture.start.y)<slop;
   pointers.delete(event.pointerId);
   if(pointers.size===1)gesture={start:pointers.values().next().value,moved:true,baseX:cameraX,baseY:cameraY};
   if(pointers.size===2){
@@ -784,12 +789,12 @@ if(framed){
     howTo:{
       steps:[
         'Check your ornament, or change it. Then start the hunt.',
-        'Drag to pan, pinch or scroll to zoom. Tap a target to find it.',
+        'Tap a target to find it. The picture stays put: use two fingers to move or zoom it (mouse: drag and scroll).',
         'Open the Hunt drawer to see the find list. Match by the symbol tag as well as colour: ● ◆ ■ ▲ ✚.',
         'Clear the table before half time for +25%. Later, or out of time, costs 10%.',
         'Hints point the way but cost 40 naughty each. Each missed item costs 50.'
       ],
-      phone:'One finger pans, two fingers zoom, a tap picks. The Hunt drawer has Hint, zoom and Fit.',
+      phone:'A tap picks and never moves the picture. Two fingers pan and zoom. The Hunt drawer has Hint, zoom and Fit.',
       desktop:'Drag with the mouse, scroll to zoom, click to pick. Esc opens the Menu, which pauses the clock.',
       example(c,w,h){
         const s=Math.min(w/220,h/120);
@@ -810,3 +815,4 @@ if(framed){
     onRestart:()=>{run=null;hide('setup');$('checklist').hidden=true;invalidate();}
   });
 }else openHunt('cozy');
+window.__hf={camera:()=>({x:cameraX,y:cameraY,zoom})}; // QA hook

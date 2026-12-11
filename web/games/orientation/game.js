@@ -71,7 +71,7 @@ function firstVisit() {
 
 function secondVisit() {
   for (const id of ['welcome', 'cookie-card', 'ornament-card', 'finish-card']) $(id).hidden = false;
-  const name = info.displayName;
+  const name = info.profile?.futureDisplayName || info.displayName;   // the filed name, not this chapter's slip
   $('name-inline').textContent = name;
   $('locked-name').value = name;
   const notes = [];

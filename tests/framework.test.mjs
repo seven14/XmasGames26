@@ -148,3 +148,18 @@ test('endings: final score against the nice line, and the switch achievements', 
   assert.equal(Object.keys(p.achievements).length, ACHIEVEMENTS.length);
   assert.deepEqual(recordEnding(p, standing({ nice: 2000, naughty: 0 }), 5).unlocked, [], 'achievements unlock once');
 });
+
+import { driftName } from '../web/src/core/store.js';
+test('the mangled name slips a little differently each chapter, and stays put on revisits', () => {
+  const base = 'Steevn';
+  assert.equal(driftName(base, 0, 0), base, 'the EULA chapter shows the filed name');
+  const names = Array.from({ length: 11 }, (_, i) => driftName(base, i, i / 10, 'Steven'));
+  for (let i = 1; i < names.length; i++) {
+    assert.notEqual(names[i], base);
+    assert.notEqual(names[i], 'Steven', 'never slips back to the typed name');
+    assert.notEqual(names[i], names[i - 1], 'next chapter differs');
+    assert.equal(driftName(base, i, i / 10, 'Steven'), names[i], 'same chapter, same spelling');
+    assert.ok(names[i].length <= base.length + 9, 'still short and recognisable');
+  }
+  assert.notEqual(driftName('Mr. Setve', 4, 0.4), driftName('Mr. Steev', 4, 0.4), 'a new filed name brings a new set');
+});

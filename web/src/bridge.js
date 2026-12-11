@@ -158,7 +158,9 @@
     muted: !!settings.muted,
     settings: settings,
     profile: profile,
-    displayName: profile ? profile.futureDisplayName : 'Unregistered Elf'
+    // This chapter's spelling from the storybook (it re-types the name each
+    // chapter); the filed name when the game is opened on its own.
+    displayName: (fresh && text(launch.displayName, 48)) || (profile ? profile.futureDisplayName : 'Unregistered Elf')
   };
 
   var root = document.documentElement;

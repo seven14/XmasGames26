@@ -60,9 +60,60 @@ export function profile() {
   return { username, initials, futureDisplayName };
 }
 
-// The in-world label. Games should show this, never mutate it again.
+// The in-world label as filed. The leaderboard and multiplayer use this one.
 export function displayName() {
   return profile()?.futureDisplayName || 'Unregistered Elf';
+}
+
+// The name as this chapter's paperwork spells it (see driftName below).
+export function chapterName(chapter, decay) {
+  return driftName(displayName(), chapter, decay, profile()?.username);
+}
+
+// The Department re-types your name for every chapter and gets it slightly
+// wrong in a new way each time: one small slip early on, sloppier ones as
+// the build decays. Seeded by the filed name and the chapter, so a chapter
+// always shows the same version, and Redo the EULA brings a fresh set.
+// Chapter 0 (the EULA chapter) shows the name exactly as filed.
+// avoid: the username as typed, so a slip never "fixes" the name back to it.
+export function driftName(base, chapter, decay = 0, avoid = '') {
+  const name = String(base || '');
+  if (!name || !(chapter > 0)) return name;
+  const banned = new Set([name, String(avoid || ''), chapter > 1 ? slipName(name, chapter - 1, decay, 0) : name]);
+  for (let salt = 0; salt < 8; salt++) {
+    const out = slipName(name, chapter, decay, salt);
+    if (!banned.has(out)) return out;
+  }
+  return name + name.slice(-1);
+}
+
+function slipName(name, chapter, decay, salt) {
+  let seed = 2166136261;
+  for (const ch of name + '|' + chapter + '|' + salt) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619) >>> 0;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = list => list[Math.floor(rnd() * list.length)];
+  const letters = chars => chars.map((c, i) => /\p{L}/u.test(c) ? i : -1).filter(i => i > 0);
+  const mild = [
+    c => { const i = pick(letters(c).filter(i => i < c.length - 1 && /\p{L}/u.test(c[i + 1]) && c[i] !== c[i + 1])); if (i != null) [c[i], c[i + 1]] = [c[i + 1], c[i]]; return c; },
+    c => { const i = pick(letters(c)); if (i != null) c.splice(i, 0, c[i]); return c; },
+    c => { const l = letters(c); if (l.length > 4) c.splice(pick(l.slice(0, -1)), 1); return c; },
+    c => { const i = pick(letters(c)); if (i != null) c[i] = c[i] === c[i].toUpperCase() ? c[i].toLowerCase() : c[i].toUpperCase(); return c; }
+  ];
+  const SOUNDS = { a: 'e', e: 'a', i: 'y', y: 'i', c: 'k', k: 'c', s: 'z', z: 's', o: 'u', u: 'o' };
+  const middle = [
+    c => c.concat(Array.from(pick([' Jr.', ' Sr.', ' (Elf)', ', Esq.', ' II', '-ish']))),
+    c => { const i = pick(letters(c).filter(i => SOUNDS[c[i].toLowerCase()])); if (i != null) c[i] = c[i] === c[i].toLowerCase() ? SOUNDS[c[i]] : SOUNDS[c[i].toLowerCase()].toUpperCase(); return c; }
+  ];
+  const LEET = { o: '0', e: '3', i: '1', a: '4', s: '5' };
+  const late = [
+    c => { const i = pick(letters(c).filter(i => LEET[c[i].toLowerCase()])); if (i != null) c[i] = LEET[c[i].toLowerCase()]; return c; },
+    c => c.concat(Array.from(pick([' ???', '_final', '_v2', ' (copy)', '.docx'])))
+  ];
+  const pool = decay >= 0.65 ? [...mild, ...middle, ...late] : decay >= 0.3 ? [...mild, ...middle] : mild;
+  let chars = Array.from(name);
+  const slips = decay >= 0.65 ? 2 : 1;
+  for (let n = 0; n < slips; n++) chars = pick(pool)(chars);
+  return chars.join('').slice(0, 48);
 }
 
 export function deviceId() {

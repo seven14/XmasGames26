@@ -5,7 +5,7 @@
 import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
-import { KEYS, read, write, remove, profile, displayName, progress, saveProgress, settings, saveSettings } from './store.js';
+import { KEYS, read, write, remove, profile, displayName, chapterName, progress, saveProgress, settings, saveSettings } from './store.js';
 import { XAudio } from './audio.js';
 import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
@@ -80,7 +80,9 @@ function totals() {
 }
 
 function renderHeader() {
-  $('#player-name').textContent = displayName();
+  // The chip shows this chapter's spelling; its tooltip keeps the filed name.
+  $('#player-name').textContent = nameHere();
+  $('#player-chip').title = `Your name, as filed by the Department: ${displayName()}`;
   const t = totals();
   const v = $('#verdict');
   v.className = 'badge verdict-' + t.verdict;
@@ -90,6 +92,7 @@ function renderHeader() {
 
 // ---------- decay ----------
 function applyDecay() {
+  $('#player-name').textContent = nameHere();
   const look = profileFor(chapterDecay(state.chapter));
   applyToDocument(look);
   // Wear and tear between the polished and cardboard tiers (src/wear.js).
@@ -102,9 +105,12 @@ let lastResultInfo = null;
 
 // Story text can say {name}: the player's (mangled) name from the EULA, as text.
 // [[slang|plain]] shows the slang, or the plain words in Unc mode.
+function nameHere() {
+  return chapterName(state.chapter, chapterDecay(state.chapter));
+}
 function fillName(text) {
   const unc = !!settings().unc;
-  return String(text || '').replaceAll('{name}', displayName())
+  return String(text || '').replaceAll('{name}', nameHere())
     .replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, (_, slang, plain) => unc ? plain : slang);
 }
 
@@ -191,6 +197,7 @@ function launch(gameId, { room = null } = {}) {
     gameId: g.id,
     chapterId: chapter.id,
     decay: chapterDecay(state.chapter),
+    displayName: nameHere(),   // this chapter's spelling of the player's name
     ...nightmareLaunch(gameId, chapter),
     // Leaving this run early would start the nightmare: the game's Exit says so.
     quitPenalty: !!nightmareFor(chapter, { gameId: g.id, quit: true }, g, progress(), progress().naughtyTally),
