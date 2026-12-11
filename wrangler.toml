@@ -1,9 +1,15 @@
 # XG26: one Worker serves the storybook (web/) and the online API (/api/*).
-# Deploy: npx wrangler deploy        Local: npx wrangler dev
+# Deploy: automatic on merge to main (.github/workflows/deploy.yml). Manual: npx wrangler deploy
+# Local: npx wrangler dev
 # Secrets: npx wrangler secret put ADMIN_TOKEN   (and IP_SALT)
 name = "xg26"
 main = "worker/index.js"
 compatibility_date = "2025-09-01"
+# Own workers.dev URL only (xg26.<account>.workers.dev); no custom routes, no preview URLs.
+# Durable Object classes and migration tags are scoped to this Worker, so they
+# cannot collide with other Workers on the account.
+workers_dev = true
+preview_urls = false
 
 [assets]
 directory = "./web"
