@@ -122,6 +122,30 @@
     tape(ctx, r, p.x + Math.cos(p.angle) * w * 0.45, p.y + Math.sin(p.angle) * w * 0.45, p.angle + Math.PI / 2, band, false);
   }
 
+  // Gold corner flourishes: the polished book has four. As decay rises they
+  // come off one by one (sticky tape takes their corners), and by the
+  // cardboard chapters there are none.
+  function flourishCount(decay) { return decay < 0.1 ? 4 : decay < 0.2 ? 3 : decay < 0.3 ? 2 : decay < 0.42 ? 1 : 0; }
+  function flourish(ctx, x, y, sx, sy, size) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(sx, sy);
+    var s = size;
+    ctx.strokeStyle = '#a8803e'; ctx.fillStyle = '#a8803e'; ctx.lineWidth = Math.max(1, s / 14); ctx.lineCap = 'round';
+    // two scrolls running along each edge from the corner, curling inward
+    [[1, 0], [0, 1]].forEach(function (d) {
+      var ax = d[0], ay = d[1];
+      ctx.beginPath();
+      ctx.moveTo(s * 0.18, s * 0.18);
+      ctx.bezierCurveTo(s * (0.18 + ax * 0.5), s * (0.18 + ay * 0.5), s * (0.18 + ax * 0.9 + ay * 0.22), s * (0.18 + ay * 0.9 + ax * 0.22),
+        s * (0.18 + ax * 0.62 + ay * 0.3), s * (0.18 + ay * 0.62 + ax * 0.3));
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * (0.18 + ax * 0.6 + ay * 0.28), s * (0.18 + ay * 0.6 + ax * 0.28), s * 0.05, 0, Math.PI * 2); ctx.fill();
+    });
+    // a small lozenge on the corner
+    ctx.beginPath(); ctx.moveTo(s * 0.18, s * 0.02); ctx.lineTo(s * 0.34, s * 0.18); ctx.lineTo(s * 0.18, s * 0.34); ctx.lineTo(s * 0.02, s * 0.18); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   function draw(el, canvas, decay, seed) {
     var pad = 12, rect = el.getBoundingClientRect();
     var w = el.clientWidth, h = el.clientHeight;
@@ -138,6 +162,15 @@
     // moving what was already there.
     var n = counts(decay), used = [], p, i, r;
     var key = seed + ':' + Math.round(w / 40) + 'x' + Math.round(h / 40) + ':';
+    // Flourishes sit just inside the inner rule; they claim their corners
+    // first, so tape goes to the corners they have already lost.
+    var corners = [[0, 0, 1, 1], [w, 0, -1, 1], [w, h, -1, -1], [0, h, 1, -1]], f = flourishCount(decay);
+    var fs = Math.min(42, Math.max(20, band * 1.7));
+    for (i = 0; i < f; i++) {
+      var c = corners[i];
+      flourish(ctx, c[0] + c[2] * 3, c[1] + c[3] * 3, c[2], c[3], fs);
+      used.push({ x: c[0], y: c[1] });
+    }
     r = rng(key + 'patch');
     for (i = 0; i < n.patch; i++) if ((p = edgeSpot(r, w, h, used))) patch(ctx, r, p, band);
     r = rng(key + 'coffee');
@@ -157,7 +190,7 @@
     if (!el) return;
     var d = Math.max(0, Math.min(1, Number(decay) || 0));
     var canvas = el.querySelector(':scope > canvas[data-wear]');
-    var any = KINDS.some(function (k) { return d >= k.from; });
+    var any = flourishCount(d) > 0 || KINDS.some(function (k) { return d >= k.from; });
     if (!any) { if (canvas) canvas.remove(); return; }
     if (!canvas) {
       canvas = document.createElement('canvas');

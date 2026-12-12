@@ -7,7 +7,7 @@ import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, chapterName, storageWorks, exportSave, importSave, progress, saveProgress, settings, saveSettings } from './store.js';
 import { XAudio } from './audio.js';
-import { Pen, Snow, PRESENT_STYLES, patternQuad } from '../art/kit.js';
+import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
@@ -147,6 +147,8 @@ function renderStory() {
     para.textContent = fillName(pageText(chapter.pages[state.page]));
     text.append(para);
   }
+  fitDropCap();
+  turnPage();
   const g = game(chapter.game);
   const pending = p.pending && p.pending.chapterId === chapter.id ? p.pending : null;
   const nightmareOffer = !!pending && onLast;
@@ -185,7 +187,37 @@ function renderStory() {
     saveProgress(p);
   }
   $('#page-number').textContent = `— ${state.page + 1} of ${totalPages} —`;
-  drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol');
+  drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol', state.chapter);
+}
+
+// Drop cap: the first letter sinks as many lines as the paragraph can carry,
+// so it always sits on a baseline of the text beside it. 3+ lines: a three
+// line cap; 2 lines: a two line cap; 1 line: a raised cap on the first
+// baseline (a sunk cap would leave a hole under a one-line page). Measured
+// without the cap, at the current width, font and decay; refitted on resize.
+function fitDropCap() {
+  const para = $('#chapter-text p');
+  if (!para) return;
+  para.removeAttribute('data-cap');
+  const lh = parseFloat(getComputedStyle(para).lineHeight) || 28;
+  const lines = Math.round(para.getBoundingClientRect().height / lh);
+  para.dataset.cap = lines >= 3 ? '3' : lines === 2 ? '2' : '1';
+  // Chrome does not restyle ::first-letter on an attribute change alone.
+  para.firstChild?.replaceWith(para.textContent);
+}
+let capWidth = 0;
+new ResizeObserver(([entry]) => {
+  const width = Math.round(entry.contentRect.width);
+  if (width !== capWidth) { capWidth = width; fitDropCap(); }
+}).observe(document.getElementById('chapter-text'));
+document.fonts?.ready.then(fitDropCap);
+
+// A gentle page turn. Late chapters "could not afford" it: a jump cut.
+function turnPage() {
+  const page = $('#view-story');
+  page.classList.remove('turning');
+  void page.offsetWidth;
+  page.classList.add('turning');
 }
 
 function launch(gameId, { room = null } = {}) {
@@ -249,40 +281,127 @@ function endingFor(result, chapter) {
 }
 
 // ---------- illustration ----------
-const snow = new Snow(60);
-let illoLook = null, illoMood = 'patrol';
-function drawIllustration(look, mood) { illoLook = look; illoMood = mood; }
+// A small engraved "plate" for each chapter: night sky, the village roofline,
+// a snowbank with presents resting on it, and Santa peeking over the drift.
+// The roofline, moon and lit windows are seeded by chapter, so each chapter
+// has its own plate; the decay look makes the lines wobble, drops the
+// shading and swaps to the crayon palette, like the rest of the book.
+const snow = new Snow(70);
+const farSnow = new Snow(90, 31);
+let illoLook = null, illoMood = 'patrol', illoSeed = 0;
+function drawIllustration(look, mood, seed = 0) { illoLook = look; illoMood = mood; illoSeed = seed; }
 function illustrationFrame(t) {
   const c = $('#illustration');
   if (!c.offsetParent || !illoLook) return;
   const r = c.getBoundingClientRect();
   const ratio = Math.min(2, devicePixelRatio || 1);
-  if (c.width !== Math.round(r.width * ratio)) { c.width = Math.round(r.width * ratio); c.height = Math.round(r.height * ratio); }
+  if (c.width !== Math.round(r.width * ratio) || c.height !== Math.round(r.height * ratio)) {
+    c.width = Math.round(r.width * ratio); c.height = Math.round(r.height * ratio);
+  }
   const ctx = c.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const w = r.width, h = r.height;
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, illoLook.shading ? '#0b1a2e' : '#10203a');
-  g.addColorStop(1, '#173c31');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  const pen = new Pen(ctx, illoLook);
+  const w = r.width, h = r.height, look = illoLook, crayon = look.palette === 'crayon';
+  const pen = new Pen(ctx, look);
   pen.tick(t);
-  // presents along the bottom, told apart by pattern as well as color
-  PRESENT_STYLES.forEach((s, i) => {
-    const x = w * 0.08 + i * 58, y = h - 46, bw = 46, bh = 40 - (i % 2) * 8;
-    const q = [[x, y + 40 - bh], [x + bw, y + 40 - bh], [x + bw, y + 40], [x, y + 40]];
-    ctx.fillStyle = s.body;
-    ctx.fillRect(x, y + 40 - bh, bw, bh);
-    patternQuad(ctx, q, s.pattern, '#ffffff50', 0.6);
-    ctx.fillStyle = s.ribbon;
-    ctx.fillRect(x + bw / 2 - 4, y + 40 - bh, 8, bh);
-  });
-  // Santa peeks in from the right
+  const rand = rng(1000 + illoSeed * 977);
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, crayon ? '#10206a' : '#0a1626');
+  sky.addColorStop(0.7, crayon ? '#10206a' : look.shading ? '#16334a' : '#112a40');
+  sky.addColorStop(1, crayon ? '#10206a' : '#1d4256');
+  ctx.fillStyle = look.shading ? sky : (crayon ? '#10206a' : '#122a40');
+  ctx.fillRect(0, 0, w, h);
+  // stars, twinkling
+  for (let i = 0; i < 40; i++) {
+    const sx = rand() * w, sy = rand() * h * 0.55, tw = 0.5 + 0.5 * Math.sin(t * (1 + rand() * 2) + i);
+    ctx.fillStyle = `rgba(255,246,220,${(0.35 + 0.5 * tw) * pen.look.detail})`;
+    ctx.fillRect(sx, sy, 1.4, 1.4);
+  }
+  // moon, a different phase each chapter
+  const mx = w * (0.18 + rand() * 0.3), my = h * (0.2 + rand() * 0.1), mr = Math.max(9, h * 0.085);
+  if (look.shading) {
+    const glow = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 4);
+    glow.addColorStop(0, 'rgba(255,240,200,0.28)'); glow.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+  }
+  pen.ellipse(mx, my, mr, mr, 11);
+  pen.paint(crayon ? '#ffe14a' : '#f6ecd0', { outline: crayon, width: 1.2 });
+  const phase = (illoSeed % 5) / 5;
+  if (phase > 0) {
+    ctx.save(); pen.ellipse(mx, my, mr, mr, 11); ctx.clip();
+    ctx.fillStyle = crayon ? '#10206a' : '#122a40';
+    ctx.beginPath(); ctx.arc(mx + mr * (2.1 - phase * 1.4), my - mr * 0.2, mr * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  farSnow.draw(ctx, w, h, t * 0.6, look.decay, 0.45);
+  // the village roofline, with lit windows
+  const horizon = h * 0.7;
+  let x = -10, k = 0;
+  while (x < w + 10) {
+    const bw = 34 + rand() * 46, bh = h * (0.12 + rand() * 0.14), peak = bh * (0.3 + rand() * 0.3);
+    const base = horizon + 6;
+    pen.path([[x, base], [x, base - bh], [x + bw / 2, base - bh - peak], [x + bw, base - bh], [x + bw, base]], true, 40 + k, 1);
+    pen.paint(crayon ? '#2a2a2a' : '#0c1f2a', { outline: crayon, width: 1.2 });
+    if (rand() < 0.75) { // chimney
+      const cx = x + bw * (0.6 + rand() * 0.2);
+      pen.path([[cx, base - bh - peak * 0.5], [cx, base - bh - peak * 0.9], [cx + 7, base - bh - peak * 0.9], [cx + 7, base - bh - peak * 0.3]], true, 60 + k, 1);
+      pen.paint(crayon ? '#2a2a2a' : '#0c1f2a', { outline: crayon, width: 1 });
+    }
+    const lit = rand();
+    if (lit < 0.7 && pen.detail(70 + k)) { // a warm window
+      const wx = x + bw * (0.25 + rand() * 0.4), wy = base - bh * 0.7, ws = Math.max(5, bh * 0.22);
+      if (look.shading) {
+        const g = ctx.createRadialGradient(wx + ws / 2, wy + ws / 2, 1, wx + ws / 2, wy + ws / 2, ws * 2);
+        g.addColorStop(0, 'rgba(255,200,110,0.45)'); g.addColorStop(1, 'rgba(255,200,110,0)');
+        ctx.fillStyle = g; ctx.fillRect(wx - ws * 2, wy - ws * 2, ws * 5, ws * 5);
+      }
+      ctx.fillStyle = crayon ? '#ffd000' : '#f3c46a';
+      ctx.fillRect(wx, wy, ws, ws * 1.2);
+      ctx.fillStyle = crayon ? '#2a2a2a' : '#0c1f2a';
+      ctx.fillRect(wx + ws / 2 - 0.6, wy, 1.2, ws * 1.2);
+      ctx.fillRect(wx, wy + ws * 0.6 - 0.6, ws, 1.2);
+    }
+    x += bw + 2 + rand() * 10; k++;
+  }
+  // Santa peeks over the drift from the right
   const santa = new SantaPuppet(pen);
-  const peek = illoMood === 'chase' ? 0.8 : 0.55 + 0.05 * Math.sin(t * 1.3);
-  santa.head(w - 70, h + 60 - peek * 120, 0.24, illoMood, { tilt: -0.25 + 0.05 * Math.sin(t), blink: t % 5 < 0.15 });
-  snow.draw(ctx, w, h, t, illoLook.decay);
+  const peek = illoMood === 'chase' ? 0.85 : 0.6 + 0.05 * Math.sin(t * 1.3);
+  const sScale = Math.min(0.25, h / 740);
+  santa.head(w - Math.max(56, h * 0.42), h + 40 - peek * h * 0.7, sScale, illoMood, { tilt: -0.25 + 0.05 * Math.sin(t), blink: t % 5 < 0.15 });
+  // the snowbank, drawn over Santa's chin and under the presents
+  const ground = gx => h - h * 0.2 - Math.sin(gx / w * Math.PI * 1.4 + illoSeed) * h * 0.04;
+  const pts = [[0, h]];
+  for (let i = 0; i <= 16; i++) pts.push([i / 16 * w, ground(i / 16 * w)]);
+  pts.push([w, h]);
+  pen.path(pts, true, 90, 1);
+  if (look.shading) {
+    const sg = ctx.createLinearGradient(0, h * 0.75, 0, h);
+    sg.addColorStop(0, '#eef3f4'); sg.addColorStop(1, '#bccbd3');
+    ctx.fillStyle = sg; ctx.fill();
+  } else pen.paint('#f2f4f4', { outline: crayon, width: 1.4 });
+  // presents resting on the snow, told apart by pattern as well as colour
+  const size = Math.max(22, Math.min(40, h * 0.2));
+  PRESENT_STYLES.forEach((s, i) => {
+    const bw = size * (1 - (i % 2) * 0.15), bh = size * (0.95 - (i % 2) * 0.2);
+    const px = w * 0.06 + i * (size * 1.25);
+    const py = ground(px + bw / 2) + 3;
+    if (look.shading) { ctx.fillStyle = 'rgba(40,60,80,0.22)'; ctx.beginPath(); ctx.ellipse(px + bw / 2, py, bw * 0.62, 3.5, 0, 0, Math.PI * 2); ctx.fill(); }
+    pen.path([[px, py - bh], [px + bw, py - bh], [px + bw, py], [px, py]], true, 100 + i, 1);
+    pen.paint(s.body, { shade: s.side, outline: crayon || look.decay > 0.5, width: 1.2, extent: bh });
+    patternQuad(ctx, [[px, py - bh], [px + bw, py - bh], [px + bw, py], [px, py]], s.pattern, '#ffffff55', 0.6);
+    ctx.fillStyle = s.ribbon;
+    ctx.fillRect(px + bw / 2 - 3, py - bh, 6, bh);
+    ctx.fillRect(px, py - bh * 0.55 - 2.5, bw, 5);
+    ctx.beginPath(); ctx.ellipse(px + bw / 2 - 5, py - bh - 3, 5, 3, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(px + bw / 2 + 5, py - bh - 3, 5, 3, 0.5, 0, Math.PI * 2); ctx.fill();
+  });
+  snow.draw(ctx, w, h, t, look.decay, Math.min(1, h / 260));
+  // a soft vignette, while there is still a budget for vignettes
+  if (look.shading) {
+    const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.4, w / 2, h / 2, Math.max(w, h) * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(4,10,18,0.45)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+  }
 }
 function loop(now) {
   illustrationFrame(now / 1000);
