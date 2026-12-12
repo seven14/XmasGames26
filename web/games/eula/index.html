@@ -138,6 +138,16 @@ dialog::backdrop { background: #1c1513c9 }
 .signed-name { overflow-wrap: anywhere; font-size: 1.3rem }
 .filing-protest { overflow-wrap: anywhere }
 @media print { .certificate:has(.signing-form) { display: none !important } }
+.kidding { position: fixed; inset: var(--xg-frame-h, 0px) 0 0 0; z-index: 50; display: grid; place-items: center; padding: 18px; background: #120c0bd9; cursor: pointer }
+.kidding canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.kidding-card { position: relative; max-width: min(92vw, 560px); text-align: center; color: #1d140f; background: #ffd75e;
+  border: 6px solid #1d140f; outline: 4px dashed #fff4d2; outline-offset: -14px; padding: clamp(16px, min(6vw, 6vh), 44px) clamp(18px, 5vw, 40px);
+  box-shadow: 0 0 0 10px #1d140f55, 0 24px 80px #000c; animation: kidding-pop .55s cubic-bezier(.2,1.6,.4,1) both, kidding-wiggle .5s .55s 2 }
+.kidding-card .kid { display: block; font: 900 clamp(2rem, min(12vw, 15vh), 5rem)/.95 system-ui, sans-serif; letter-spacing: -.03em; text-transform: uppercase }
+.kidding-card .merry { display: block; margin-top: 12px; font: 800 clamp(1.2rem, min(7vw, 8vh), 2.6rem)/1.1 Georgia, serif }
+.kidding-card .tap { display: block; margin-top: 16px; font: 700 .85rem system-ui, sans-serif }
+@keyframes kidding-pop { from { transform: scale(.2) rotate(-12deg); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes kidding-wiggle { 25% { transform: rotate(-3deg) scale(1.04) } 75% { transform: rotate(3deg) scale(1.04) } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
 @media print {
   @page { margin: 14mm }
@@ -302,6 +312,16 @@ class ProceduralAudio {
       this.tone('sine', frequency, offset, 0.14, 0.38);
       this.tone('triangle', frequency * 2, offset, 0.12, 0.11);
     }
+  }
+
+  // The reveal: a party-horn rip up, then a bright major arpeggio.
+  playReveal() {
+    for (let i = 0; i < 6; i++) this.tone('sawtooth', 220 * Math.pow(1.26, i), i * 0.035, 0.09, 0.12, 2400);
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      this.tone('triangle', f, 0.25 + i * 0.08, 0.32, 0.26);
+      this.tone('sine', f * 2, 0.25 + i * 0.08, 0.2, 0.07);
+    });
+    this.tone('square', 1568, 0.72, 0.5, 0.06, 3200);
   }
 
   playDeceptiveSuccess() {
@@ -1020,7 +1040,7 @@ class ComplianceAudit {
     panel.append(alert, progress, number);
     alert.scrollIntoView({ block: 'nearest' });
     const start = performance.now();
-    let frame, finish;
+    let frame, finish, reveal;
     const count = now => {
       const elapsed = now - start;
       progress.value = Math.min(99, Math.floor(elapsed / 30));
@@ -1029,15 +1049,62 @@ class ComplianceAudit {
         frame = requestAnimationFrame(count);
         return;
       }
+      progress.value = 100;
+      number.textContent = '100% · nothing was wiped';
       alert.textContent = 'Just kidding. Merry Christmas.';
-      this.audio.playDeceptiveSuccess();
-      finish = window.setTimeout(() => this.certificate(), 1400);
+      this.audio.playReveal();
+      const done = () => { window.clearTimeout(finish); reveal.remove(); this.certificate(); };
+      reveal = this.kidding(done);
+      finish = window.setTimeout(done, 3400);
     };
     frame = requestAnimationFrame(count);
     this.cleanup = () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(finish);
+      reveal?.remove();
     };
+  }
+
+  // "Just kidding" has to land: a full-screen gold card that pops and
+  // wiggles over a confetti burst. Tap anywhere to go on.
+  kidding(onDone) {
+    const layer = element('div', 'kidding');
+    layer.setAttribute('role', 'alert');
+    const canvas = element('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    const card = element('div', 'kidding-card');
+    card.append(element('span', 'kid', 'Just kidding!'), element('span', 'merry', '🎄 Merry Christmas 🎄'),
+      element('span', 'tap', 'Your progress is fine. Tap to continue.'));
+    layer.append(canvas, card);
+    document.body.append(layer);
+    layer.addEventListener('click', onDone, { once: true });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return layer;
+    const ctx = canvas.getContext('2d');
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    const w = canvas.width = innerWidth * ratio, h = canvas.height = innerHeight * ratio;
+    // Confetti in many colours and shapes; it carries no meaning.
+    const colours = ['#ffd75e', '#fff4d2', '#6fb7ff', '#ff9f43', '#c58cff', '#ffffff', '#2fd3c4'];
+    const bits = Array.from({ length: 140 }, (_, i) => ({
+      x: w / 2, y: h * .45, vx: (Math.random() - .5) * 26 * ratio, vy: (-8 - Math.random() * 16) * ratio,
+      r: (4 + Math.random() * 6) * ratio, a: Math.random() * 6, spin: (Math.random() - .5) * .4,
+      c: colours[i % colours.length], shape: i % 3
+    }));
+    const t0 = performance.now();
+    const step = now => {
+      if (!layer.isConnected || now - t0 > 3400) return;
+      ctx.clearRect(0, 0, w, h);
+      for (const b of bits) {
+        b.vy += .5 * ratio; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.a += b.spin;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a); ctx.fillStyle = b.c;
+        if (b.shape === 0) ctx.fillRect(-b.r, -b.r / 2, b.r * 2, b.r);
+        else if (b.shape === 1) { ctx.beginPath(); ctx.arc(0, 0, b.r * .7, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.beginPath(); ctx.moveTo(0, -b.r); ctx.lineTo(b.r, b.r); ctx.lineTo(-b.r, b.r); ctx.fill(); }
+        ctx.restore();
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return layer;
   }
 
   // XG26 scoring. Nice points reward a clean audit; naughty points count
