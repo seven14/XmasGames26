@@ -2,7 +2,7 @@
 // dial for the chapter on screen, launches games by page navigation and
 // collects their results when the player comes back.
 
-import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, endingLine } from './story.js';
+import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, nightmareStake, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, chapterName, storageWorks, exportSave, importSave, progress, saveProgress, settings, saveSettings } from './store.js';
@@ -11,7 +11,8 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
-import { standing, recordEnding, ACHIEVEMENTS, achievement } from './endings.js';
+import { standing, recordEnding, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
+import { prestigeBadge, achievementBadge, listIcon, PRESTIGE } from '../art/badges.js';
 import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
@@ -63,8 +64,8 @@ function absorbResult() {
     const due = nightmareFor(chapter, result, game(chapter.game), p, before);
     if (due) {
       if (due.reason !== 'pairing') p.penalized[result.gameId] = true;
-      // The toll stake is the points this run just earned.
-      p.pending = { chapterId: chapter.id, ...due, stake: result.nice || 0, stakeFrom: game(chapter.game)?.title || chapter.game };
+      // The toll stake: this run's points or your best on the game, whichever is more.
+      p.pending = { chapterId: chapter.id, ...due, stake: nightmareStake(result, p.best[result.gameId]), stakeFrom: game(chapter.game)?.title || chapter.game };
     }
   }
   saveProgress(p);
@@ -445,8 +446,23 @@ function renderContents() {
 }
 
 // ---------- leaderboard ----------
+// Two tabs: the global top 5 on each list, and "Your file" (standing,
+// achievements, personal bests), so the lists never push the rest down.
+let listsTab = 'board';
+function showListsTab(which, focus = false) {
+  listsTab = which === 'file' ? 'file' : 'board';
+  for (const [key, panel] of [['board', '#lists-board'], ['file', '#lists-file']]) {
+    const tab = $('#lists-tab-' + key), on = key === listsTab;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $(panel).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+}
+
 async function renderLeaderboard() {
   applyDecay();
+  showListsTab(listsTab);
   const p = progress();
   const table = $('#bests');
   table.innerHTML = '<tr><th>Game</th><th>★ Nice</th><th>◆ Naughty</th></tr>';
@@ -471,13 +487,24 @@ async function renderLeaderboard() {
     status.hidden = true;
     fillBoard($('#nice-list'), data.nice, 'nice', data.me);
     fillBoard($('#naughty-list'), data.naughty, 'naughty', data.me);
+    myPlace(data);
   } catch (e) {
     status.textContent = settings().online === false
       ? 'Online lists are turned off in Settings. Your scores are kept on this device.'
       : 'The lists are offline right now. Your scores are saved on this device and will be sent later.';
     $('#nice-list').replaceChildren();
     $('#naughty-list').replaceChildren();
+    $('#my-place').hidden = true;
   }
+}
+
+// Where you are when you are not in the top 5 (or not online yet).
+function myPlace(data) {
+  const el = $('#my-place'), place = data?.place;
+  const inTop = [...(data?.nice || []), ...(data?.naughty || [])].some(r => data.me && r.id === data.me);
+  if (!place || inTop) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = `You are #${place.rank} of ${place.of} on the ${LIST_NAME[place.list]} (score ${place.score}). Replay chapters to climb into the top 5.`;
 }
 
 // ---------- rank news: tell the player when their place on the lists moves ----------
@@ -511,38 +538,120 @@ function renderAchievements(p) {
   list.replaceChildren();
   for (const a of ACHIEVEMENTS) {
     const got = p.achievements[a.id];
+    const secret = !got && a.hidden;
     const li = document.createElement('li');
     li.className = got ? 'ach-got' : 'ach-locked';
+    const art = document.createElement('span');
+    art.className = 'ach-art';
+    // A hidden achievement keeps its drawing secret too until it is earned.
+    art.innerHTML = secret ? achievementBadge('', false, 56, 'hidden achievement') : achievementBadge(a.id, !!got, 56, a.title);
+    const text = document.createElement('span');
+    text.className = 'ach-text';
     const title = document.createElement('strong');
-    title.textContent = got ? `${a.icon} ${a.title}` : a.hidden ? '🔒 ???' : `🔒 ${a.title}`;
+    title.textContent = got ? a.title : secret ? '???' : a.title;
+    const state = document.createElement('span');
+    state.className = 'ach-state';
+    state.textContent = got ? '✓ Unlocked' : '🔒 Locked';
     const how = document.createElement('span');
-    how.textContent = got ? ' ✓ ' + fillName(a.line) : a.hidden ? ' A hidden one.' : ' ' + a.how;
-    li.append(title, how);
+    how.className = 'ach-how';
+    how.textContent = got ? fillName(a.line) : secret ? 'A hidden one.' : a.how;
+    text.append(title, state, how);
+    li.append(art, text);
     list.append(li);
   }
 }
 
 function fillBoard(list, rows = [], key, me) {
   list.replaceChildren();
-  for (const row of rows) {
+  rows.slice(0, 5).forEach((row, i) => {
+    const rank = i + 1;
     const li = document.createElement('li');
-    if (me && row.id === me) li.className = 'me';
+    li.className = 'rank-' + rank + (me && row.id === me ? ' me' : '');
+    const place = document.createElement('span');
+    place.className = 'place';
+    place.textContent = '#' + rank;
+    li.append(place);
+    if (rank <= 3) {
+      const badge = document.createElement('span');
+      badge.className = 'prestige';
+      badge.innerHTML = prestigeBadge(key, rank);
+      li.append(badge);
+    }
+    const who = document.createElement('span');
+    who.className = 'who';
     const name = document.createElement('span');
+    name.className = 'name';
     name.textContent = row.name + (me && row.id === me ? ' (you)' : '');
+    who.append(name);
+    if (rank <= 3) {
+      const title = document.createElement('span');
+      title.className = 'honour';
+      title.textContent = PRESTIGE[key][rank - 1];
+      who.append(title);
+    }
     const pts = document.createElement('span');
     pts.className = 'pts';
     // Score = nice − naughty. The Naughty List shows how far below the line.
     const score = Number.isFinite(row.score) ? row.score : row[key];
     pts.textContent = key === 'nice' ? `★ ${score}` : `◆ ${Math.abs(score)}`;
     pts.title = `★ ${row.nice} nice, ◆ ${row.naughty} naughty` + (row.runs ? `, ${row.runs} runs` : '');
-    li.append(name, pts);
+    li.append(who, pts);
     list.append(li);
-  }
+  });
   if (!rows.length) {
     const li = document.createElement('li');
+    li.className = 'empty';
     li.textContent = 'Nobody yet. Be the first.';
     list.append(li);
   }
+}
+
+// ---------- how points work ----------
+// Plain and honest: no ragebait here. Built from the registry, the story
+// order and the penalty rules, so it stays true when the numbers change.
+function openPoints() {
+  const body = $('#points-body');
+  body.replaceChildren();
+  const add = (tag, text, cls, parent = body) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (cls) el.className = cls; parent.append(el); return el; };
+  const icons = add('p', null, 'points-icons');
+  icons.innerHTML = `${listIcon('nice')} <span>★ Nice points are for doing it properly.</span> ${listIcon('naughty')} <span>◆ Naughty points are for mistakes, shortcuts and getting caught.</span>`;
+  add('h3', 'Every run counts');
+  const rules = add('ul', null, 'points-rules');
+  const P = PENALTY;
+  for (const line of [
+    'Every finished run adds its ★ nice and ◆ naughty to your running totals, replays included. Practice runs do not count.',
+    'Your score is ★ total nice minus ◆ total naughty. The lists rank everyone by that score.',
+    'Each game converts its own game points so that a near-perfect run on the hardest difficulty is about ★ 1000. The results card shows the conversion.',
+    'One run can earn at most ★ 1000 nice and ◆ 500 naughty.',
+    `The ending is decided every time you finish the last chapter. A score of ${NICE_LINE} or more gets the nice ending; below ${NICE_LINE} gets the naughty one. Switching between them unlocks achievements.`
+  ]) add('li', line, null, rules);
+  add('h3', 'Santa After Hours');
+  const nm = add('ul', null, 'points-rules');
+  const reasons = [
+    P.quit && 'you leave a chapter’s game before the end',
+    P.failed && 'you fail the game',
+    P.belowShare && `you score under ${Math.round(P.belowShare * 100)}% of the best possible for your difficulty`,
+    P.naughtyEvery && `your running naughty total passes another ${P.naughtyEvery}`
+  ].filter(Boolean);
+  for (const line of [
+    'After a chapter’s game, Santa After Hours starts if ' + reasons.join(', or ') + '. You have to play it before the story goes on. It gets harder every visit.',
+    `Points at stake: this run’s nice or your best on that game, whichever is more (at least ${P.minStake}).`,
+    'Survive 45 seconds to keep them all. Each time Santa catches you, he takes a quarter of the stake off your nice total and adds ◆ 150. Four catches and you wake up early.',
+    'The Welcome Orientation, the End User License Agreement and the Credits never send you there.'
+  ]) add('li', line, null, nm);
+  add('h3', 'Game by game');
+  add('p', 'Numbers below are each game’s own points, before they are converted to nice.', 'small');
+  const dl = add('dl', null, 'points-games');
+  const order = [...new Set(['eula', ...STORY.map(c => c.game).filter(Boolean), PENALTY.game])];
+  for (const id of order) {
+    const g = game(id);
+    if (!g || (!g.maxNice && !g.maxNaughty)) continue;
+    const dt = document.createElement('dt'); dt.textContent = g.title;
+    const n = document.createElement('dd'); n.className = 'nice-line'; n.textContent = '★ ' + g.pointsNice;
+    const x = document.createElement('dd'); x.className = 'naughty-line'; x.textContent = '◆ ' + g.pointsNaughty;
+    dl.append(dt, n, x);
+  }
+  $('#points-dialog').showModal();
 }
 
 // ---------- multiplayer room ----------
@@ -788,6 +897,16 @@ function wire() {
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
   $('#set-unc').onchange = e => saveSettings({ unc: e.target.checked });
   $('#open-slang').onclick = openSlang;
+  document.querySelectorAll('[data-action="how-points"]').forEach(b => { b.onclick = openPoints; });
+  $('#points-ok').onclick = () => $('#points-dialog').close();
+  document.querySelectorAll('.subtab').forEach(t => {
+    t.addEventListener('click', () => { audio.cue('click'); showListsTab(t.dataset.sub); });
+    t.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      showListsTab(listsTab === 'board' ? 'file' : 'board', true);
+    });
+  });
   $('#slang-ok').onclick = () => $('#slang-dialog').close();
   $('#set-music').onchange = e => { saveSettings({ musicVolume: Number(e.target.value) / 100 }); audio.setMusicVolume(Number(e.target.value) / 100); };
   $('#set-online').onchange = e => saveSettings({ online: e.target.checked });

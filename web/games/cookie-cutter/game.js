@@ -489,7 +489,8 @@ if (framed) {
         'Start at the START pin and trace the whole dashed outline in one stroke. Close it back at the pin.',
         'Go too fast and the dough stretches. The line turns thick and jagged and you will see a warning. Ease up.',
         'At the inspector’s bench, rotate your cookie 10° at a time until it matches the dashed outline, then Submit.',
-        'Approved cookies still need boxing before the timer runs out. Rejected ones can be recut or rotated again.'
+        'Approved cookies still need boxing before the timer runs out. Rejected ones can be recut or rotated again.',
+        'Points: each boxed cookie scores for accuracy, times the difficulty, plus 2 per second left when all four are boxed. Naughty: 50 per rejected cookie, 100 per cookie still unboxed when time runs out.'
       ],
       phone: 'Put your finger on the FINGER ring below the START pin. The cutter tip floats above your finger so you can see the line. Lift only when the outline is closed: lifting early restarts the cut.',
       desktop: 'Trace with the mouse held down. Esc opens the Menu, which pauses the timer.',

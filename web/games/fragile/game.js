@@ -399,7 +399,8 @@ if (framed) {
         'Hold Sprint to run. The ornament swings while you sprint; if it clips furniture, the glass cracks.',
         'Guests with a “!” have spotted you and want to help. If they reach you, the glass cracks.',
         'Throw a decoy: the nearest guests dive for it, which buys you a gap.',
-        'Reach the dashed ring around the TREE to deliver. Gold bows are bonus points.'
+        'Reach the dashed ring around the TREE to deliver. Gold bows are bonus points.',
+        'Points: bows, decoyed guests, and a delivery bonus for glass left, time left and decoys saved. Naughty: 5 per 1% of glass lost, plus 100 if it shatters.'
       ],
       phone: 'Drag with one thumb, hold Sprint with the other.',
       desktop: 'Arrows or WASD to walk, Shift to sprint, Space to throw a decoy. Esc opens the Menu.',

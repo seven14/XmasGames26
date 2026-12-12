@@ -5,6 +5,9 @@ const framed = typeof XG?.frame === 'function';
 // Naughty: 100 per trap sprung (fake exit, sprint loop), 250 for getting caught.
 const NAUGHTY = { perTrap: 100, caught: 250, cap: 500 };
 const BELL_REGEN = 25;   // seconds until a collected bell rings back
+// Escaping is the goal, so it pays: a calm three-bell escape should never
+// count as a low score (story.js PENALTY.belowShare).
+const ESCAPE_BONUS = 4000;
 let muted = !!XG?.context?.settings?.muted;
 XG?.on('mute', m => { muted = m; if (m) audio?.ctx?.suspend?.(); else audio?.ctx?.resume?.().catch(() => {}); });
 let reducedEffects = !!XG?.context?.settings?.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -529,6 +532,7 @@ function finish(win,reason){
   if(game.ended)return;
   game.ended=true;
   game.mode=win?'escaped':'caught';
+  if(win){game.escapeBonus=ESCAPE_BONUS;game.score+=ESCAPE_BONUS;emitScore();}
   if(win&&game.score>best){
     best=game.score;
     try{localStorage.setItem('silent-night-best',String(best));}catch{}
@@ -552,6 +556,7 @@ function finish(win,reason){
     lines:[
       ['Outcome',win?'Escaped':reason],
       ['Golden Bells',String(game.bells)],
+      ...(win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
       ['Game points',game.score.toLocaleString()],
       ['Traps sprung',String(game.traps)],
       ['Time in the manor',Math.round(game.time)+' s']
@@ -1156,7 +1161,7 @@ if(framed){
         'Find the Golden Bell in each room. Each one is worth 1,000 points times your multiplier.',
         'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure.',
         'Walking is silent. Sprinting is fast, and Santa hears it.',
-        'After three bells the real front door in the foyer opens. Bells ring back after 25 seconds if you are feeling greedy.',
+        'After three bells the real front door in the foyer opens. Escaping through it adds 4,000 points. Bells ring back after 25 seconds if you are feeling greedy.',
         'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
       ],
       phone:'Play in landscape. Left thumb moves (push past halfway to sprint); drag on the right to look; flick sideways to turn around.',

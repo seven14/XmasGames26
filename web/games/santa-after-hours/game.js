@@ -581,7 +581,8 @@ if (framed) {
         'If Santa sees you for too long he gives chase and you back away.',
         'Step sideways and crouch behind presents to break his line of sight.',
         "Don't hide in one spot too long. He comes to check.",
-        `Every catch, Santa takes ${cutWords} of your points.`
+        `Every catch, Santa takes ${cutWords} of the points at stake off your nice total and adds ${GOAL.naughtyPerCatch} naughty.`,
+        'Make it to dawn without being caught and you lose nothing. Four catches and you wake up early with nothing kept.'
       ],
       phone: 'Drag to move, or tilt if allowed. Sprint and Crouch buttons on the right.',
       desktop: 'Mouse to steer, Shift to sprint, C to crouch, Esc for Menu.'

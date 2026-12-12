@@ -379,7 +379,9 @@ export function endingLine(result, game, endings, rand = Math.random) {
 //   naughtyEvery the player's running naughty total crosses a multiple of this
 //   quit         the player left a game without finishing it
 // Limits:
-//   oncePerGame  a game can trigger the penalty at most once
+//   oncePerGame  true: a game can trigger the penalty at most once, ever.
+//                Off: the design says the nightmare is repeatable, so every
+//                replay can trigger it again (it gets harder each visit).
 //   a chapter opts out with `penalty: false` (EULA, Orientation, Credits)
 //   a chapter can force a nightmare every time with `nightmare: '<game id>'`
 export const PENALTY = {
@@ -388,7 +390,12 @@ export const PENALTY = {
   belowShare: 0.35,
   naughtyEvery: 500,
   quit: true,
-  oncePerGame: true,
+  oncePerGame: false,
+  // The stake Santa plays for: the better of this run's nice and your best
+  // on that game, so a quit or a failed run (often 0 points) still has
+  // something to lose. Never less than minStake, never more than maxStake.
+  minStake: 250,
+  maxStake: 1500,
   // Interrupt line and segue per visit (1st, 2nd, ...). From the sixth visit
   // on, `later` rotates. {name} and {visits} are filled in.
   lines: [
@@ -444,6 +451,12 @@ export function nightmareFor(chapter, result, game, p = {}, naughtyBefore = 0) {
   else if (bestPossible(result, game) && result.nice < PENALTY.belowShare * bestPossible(result, game)) reason = 'low score';
   else if (PENALTY.naughtyEvery && Math.floor((naughtyBefore + (result.naughty || 0)) / PENALTY.naughtyEvery) > Math.floor(naughtyBefore / PENALTY.naughtyEvery)) reason = 'naughty';
   return reason ? { game: PENALTY.game, reason } : null;
+}
+
+// Points at stake in the nightmare after this run (see PENALTY.minStake).
+export function nightmareStake(result, best) {
+  const own = Math.max(0, Number(result?.nice) || 0), top = Math.max(0, Number(best?.nice) || 0);
+  return Math.min(PENALTY.maxStake, Math.max(PENALTY.minStake, own, top));
 }
 
 // The low-score line scales with what this run could have earned. A game

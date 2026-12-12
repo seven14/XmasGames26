@@ -368,7 +368,8 @@ if (framed) {
         'Drag ornaments into the laundry basket for points: 10 per bauble, 25 per fake pickle.',
         'Jiggle the pit: the real pickle rolls, with a rattle and a ring of ripples where it landed.',
         'A squeak drowns out the rattle and hides the ripple for a moment. Wait it out or keep digging.',
-        'Ask Grandma for a rough idea of where to look.'
+        'Ask Grandma for a rough idea of where to look.',
+        'Finding the real pickle adds a bonus and 2 points per second left. Naughty: 10 per toss that misses the basket, 150 if time runs out.'
       ],
       phone: 'Drag with one finger. Release over the basket to bin it.',
       desktop: 'Click and drag with the mouse. Esc opens the Menu, which pauses the clock.',
