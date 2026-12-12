@@ -185,13 +185,14 @@ export class Snow {
     const r = rng(seed);
     this.flakes = Array.from({ length: count }, () => ({ x: r(), y: r(), s: 0.4 + r() * 1.2, d: r() * 6.28 }));
   }
-  draw(ctx, width, height, time, decay = 0) {
+  // scale shrinks the flakes (1 = full size), for small or distant scenes.
+  draw(ctx, width, height, time, decay = 0, scale = 1) {
     ctx.save();
     ctx.fillStyle = '#ffffffcc';
     for (const f of this.flakes) {
       const y = ((f.y + time * 0.03 * f.s) % 1) * height;
       const x = (f.x + Math.sin(time * 0.6 + f.d) * 0.01) * width;
-      const size = 1.2 + f.s * 1.6;
+      const size = (1.2 + f.s * 1.6) * scale;
       if (decay > 0.75) ctx.fillRect(x, y, size * 2, size * 2); // budget snow: squares
       else { ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill(); }
     }

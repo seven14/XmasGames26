@@ -13,11 +13,10 @@
 .page { min-height: 60vh; display: flex; flex-direction: column }
 .page h1 { font-size: clamp(1.6rem, 6vw, 2.6rem) }
 #chapter-text p { font-size: 1.12rem; line-height: 1.65 }
-#chapter-text p:first-child::first-letter { float: left; font-size: 3.2em; line-height: .9; padding: 4px 8px 0 0; color: var(--burgundy) }
-.segue { font-style: italic; font-weight: bold; border-left: 4px solid var(--burgundy); padding-left: 10px }
+.segue { font-style: italic; border-left: 3px solid var(--burgundy); padding: 2px 0 2px 12px; font-size: 1.08rem; line-height: 1.55 }
 .page .actions { margin-top: auto; padding-top: 14px }
 .page-number { text-align: center; margin: 8px 0 0; opacity: .7 }
-#illustration { width: 100%; height: 170px; display: block; margin: -6px 0 10px; border: 1px solid var(--edge); background: #0d1f19 }
+#illustration { width: 100%; height: clamp(120px, min(42vw, 36vh), 230px); display: block; margin: 0 0 16px; border: 1px solid var(--edge); background: #0d1f19 }
 .contents { padding-left: 0; list-style: none; margin: 0 }
 .contents li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0;
   border-bottom: 1px dotted var(--edge) }
@@ -50,7 +49,8 @@
 .players li { padding: 6px 0; border-bottom: 1px dotted var(--edge) }
 .players li .host::after { content: " (host)"; font-style: italic }
 .row { display: flex; gap: 10px; align-items: center; min-height: 44px }
-.row input { width: 22px; height: 22px }
+.row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--pine) }
+.row input[type=range] { flex: 1; max-width: 260px; accent-color: var(--pine) }
 .row.stack { flex-direction: column; align-items: stretch; gap: 4px }
 #save-code { width: 100%; font: 13px/1.35 ui-monospace, monospace; padding: 8px; border: 1px solid currentColor; border-radius: 6px; background: #fffaf0; color: #2a1f18; word-break: break-all }
 .footer { opacity: .75; margin-top: 14px }
@@ -85,3 +85,93 @@
 [data-decay-tier="4"] .segue { font-style: normal }
 [data-decay-tier="3"] .page-number, [data-decay-tier="4"] .page-number { opacity: 1; color: #3a2614 }
 [data-decay-tier="4"] .button { transform: rotate(-.6deg) }
+
+/* ================= Storybook polish =================
+   Early chapters read like a gift edition of a Dickens bedtime story: book
+   serif, centred chapter heads with a fleuron, a proper drop cap, a double
+   gold rule inside the page and a few pages stacked behind it. Each decay
+   tier then takes something away on purpose (see theme.css for the rest):
+     tier 1  one page fewer behind, the rule goes single, Arial flickers in
+     tier 2  stacked pages gone, the rule drawn by hand and askew
+     tier 3+ cardboard and crayon; nothing here applies
+   Reading text keeps full contrast at every tier. */
+.shell { --book-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  --book-face: var(--book-serif) }
+:is([data-decay-tier="0"], [data-decay-tier="1"], [data-decay-tier="2"]) .shell { font-family: var(--book-serif) }
+/* Late tiers: the gift-edition face is gone. Labels go to Arial, then crayon. */
+[data-decay-tier="3"] .shell { --book-face: Arial, Helvetica, sans-serif }
+[data-decay-tier="4"] .shell { --book-face: var(--hand) }
+
+/* Masthead: a title page line, not a website header */
+:where(.masthead) { border-bottom: 3px double var(--gold-2) }
+:where(.masthead) .overline { font: 600 .7rem/1.4 var(--book-face); letter-spacing: .2em }
+.mast-text strong { font-size: clamp(1.15rem, 4.4vw, 1.45rem); letter-spacing: .01em }
+
+/* Status chips: ledger labels in the book face */
+.toolbar .badge { font: 600 .66rem/1.2 var(--book-face); letter-spacing: .05em; padding: 4px 8px }
+
+/* Tabs: bookmarks in the book face. On a phone all five fit, no hidden tab. */
+.tab { font: 600 .82rem/1.15 var(--book-face); letter-spacing: .03em; border-color: #ab834999 }
+.tab[aria-current="page"] { text-decoration: none; box-shadow: inset 0 3px 0 var(--burgundy) }
+@media (max-width: 560px) {
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible }
+  .tab { padding: 6px 3px; font-size: .74rem; white-space: normal; text-align: center }
+}
+
+/* Chapter head: centred, small caps kicker, fleuron under the title */
+.page .phase#chapter-kicker { font: 600 .76rem/1.4 var(--book-face); letter-spacing: .22em; text-align: center; color: #6b2a2a; margin: 0 0 6px }
+.page h1 { text-align: center; text-wrap: balance; line-height: 1.12; margin: 0 }
+.page h1::after { content: "❦" / ""; display: block; margin: 10px auto 18px; width: min(220px, 70%); font-size: 1.05rem; line-height: 1;
+  color: var(--burgundy); background: linear-gradient(var(--edge), var(--edge)) left 50% / calc(50% - 1em) 1px no-repeat,
+  linear-gradient(var(--edge), var(--edge)) right 50% / calc(50% - 1em) 1px no-repeat }
+
+[data-decay-tier="3"] .page h1::after { content: "* * *" / ""; background: none; letter-spacing: .4em; color: #3a2614 }
+[data-decay-tier="4"] .page h1::after { content: "~~~~~" / ""; background: none; font-family: var(--hand); color: #3a2614 }
+
+/* Reading text: a comfortable measure, old-style figures, no orphans */
+#chapter-text { max-width: 34em; margin: 0 auto; width: 100% }
+#chapter-text p { text-wrap: pretty; font-variant-numeric: oldstyle-nums; hanging-punctuation: first; margin: 0 0 .6em }
+
+/* Drop cap. shell.js measures the paragraph and sets data-cap to 3, 2 or 1
+   (raised). initial-letter sinks the cap to sit exactly on the Nth line's
+   baseline, with its top on the first line's cap height, in any font; the
+   float fallback is tuned for the book serifs. */
+#chapter-text p:first-child::first-letter { color: var(--burgundy); font-weight: normal; font-style: normal }
+@supports (initial-letter: 2) or (-webkit-initial-letter: 2) {
+  #chapter-text p[data-cap="3"]::first-letter { -webkit-initial-letter: 3; initial-letter: 3; margin-inline-end: .14em }
+  #chapter-text p[data-cap="2"]::first-letter { -webkit-initial-letter: 2; initial-letter: 2; margin-inline-end: .12em }
+  #chapter-text p[data-cap="1"]::first-letter { -webkit-initial-letter: 2 1; initial-letter: 2 1; margin-inline-end: .06em }
+}
+@supports not ((initial-letter: 2) or (-webkit-initial-letter: 2)) {
+  #chapter-text p[data-cap="3"]::first-letter, #chapter-text p[data-cap="2"]::first-letter {
+    float: left; font-size: 3.45em; line-height: .78; margin: .1em .1em 0 0 }
+  #chapter-text p[data-cap="1"]::first-letter { font-size: 2.2em; line-height: 0 }
+}
+
+.page-number { font-variant: small-caps; letter-spacing: .08em; opacity: 1; color: #463a2c }
+
+/* Page turn. Reduced motion turns it off (theme.css). */
+.page.turning #chapter-text, .page.turning #chapter-segue { animation: book-turn .32s ease-out both }
+@keyframes book-turn { from { opacity: 0; transform: translateX(10px) } to { opacity: 1; transform: none } }
+[data-decay-tier="3"] .page.turning #chapter-text, [data-decay-tier="4"] .page.turning #chapter-text,
+[data-decay-tier="3"] .page.turning #chapter-segue, [data-decay-tier="4"] .page.turning #chapter-segue { animation: none }
+
+/* The page itself, tiers 0 to 2 */
+:is([data-decay-tier="0"], [data-decay-tier="1"], [data-decay-tier="2"]) .view.panel::after {
+  content: ""; position: absolute; inset: 7px; pointer-events: none; border: 3px double #a8803ecc }
+[data-decay-tier="0"] .view.panel { border: 1px solid #b8924f;
+  background-image: radial-gradient(ellipse at 50% 35%, #fffaf000 55%, #b0884520 100%);
+  box-shadow: 4px 4px 0 -1px #f3e6c6, 4px 4px 0 0 #a8803e66, 8px 8px 0 -1px #ead9b2, 8px 8px 0 0 #a8803e55, 0 14px 38px #0008 }
+[data-decay-tier="1"] .view.panel { border: 1px solid #b8924f;
+  box-shadow: 4px 4px 0 -1px #eedfbb, 4px 4px 0 0 #a8803e66, 0 10px 30px #0007 }
+[data-decay-tier="1"] .view.panel::after { border: 1px solid #a8803ecc }
+[data-decay-tier="2"] .view.panel::after { border: 1.5px solid #7a5a32aa; inset: 8px 6px 7px 9px; transform: rotate(.35deg) }
+
+/* The plate: a hairline mat around the illustration while there is budget */
+:is([data-decay-tier="0"], [data-decay-tier="1"]) #illustration { border: 1px solid #8a6a36; outline: 1px solid #b8924f88; outline-offset: 3px }
+
+/* Story buttons, tiers 0 and 1: book face, gold inner rule on the primary */
+:is([data-decay-tier="0"], [data-decay-tier="1"]) .page .actions { justify-content: center }
+:is([data-decay-tier="0"], [data-decay-tier="1"]) .shell .button { font: 600 .88rem/1.2 var(--book-serif); letter-spacing: .06em; padding: 11px 18px }
+:is([data-decay-tier="0"], [data-decay-tier="1"]) .page .button:not(.secondary) { box-shadow: inset 0 0 0 3px var(--pine), inset 0 0 0 4px #c9a45f }
+:is([data-decay-tier="0"], [data-decay-tier="1"]) .page .button.secondary { background: transparent }
