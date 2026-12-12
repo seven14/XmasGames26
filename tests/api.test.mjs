@@ -33,9 +33,13 @@ test('scores: accepted, capped, deduplicated, and on the lists', opts, async () 
   const again = await post('scores', { device, name: 'x', results: [{ runId: good, gameId: 'eula', nice: 900, naughty: 400 }] });
   assert.deepEqual(again.body.accepted, [good]);
   const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
-  assert.ok(lb.nice.some(p => p.id === device && p.nice === 900));
-  assert.ok(lb.nice.some(p => p.id === device && p.naughty === 400 && p.score === 500));
-  assert.ok(!lb.naughty.some(p => p.id === device), 'a player with more nice than naughty is only on the Nice List');
+  // The lists show the global top 5; your own totals come back in place.
+  assert.ok(lb.nice.length <= 5 && lb.naughty.length <= 5, 'top 5 per list');
+  assert.equal(lb.place.nice, 900);
+  assert.equal(lb.place.naughty, 400);
+  assert.equal(lb.place.score, 500);
+  assert.equal(lb.place.list, 'nice', 'a player with more nice than naughty is on the Nice List');
+  assert.ok(!lb.naughty.some(p => p.id === device), 'and only on the Nice List');
   assert.ok(lb.nice.every(p => p.id === device || p.id.length === 8), 'other device ids are truncated');
 });
 
@@ -52,7 +56,7 @@ test('admin: auth required, hide, ban, void', opts, async () => {
   const wrong = await fetch(BASE + '/api/admin/overview', { headers: { authorization: 'Bearer nope' } });
   assert.equal(wrong.status, 401);
   const device = dev(), id = run();
-  await post('scores', { device, name: 'Cheaty', results: [{ runId: id, gameId: 'santa-after-hours', nice: 1500, naughty: 0 }] });
+  await post('scores', { device, name: 'Cheaty', results: [{ runId: id, gameId: 'eula', nice: 1000, naughty: 0 }] });
   await admin('players/' + device, { hidden: true });
   let lb = await fetch(BASE + '/api/leaderboard').then(r => r.json());
   assert.ok(!lb.nice.some(p => p.name === 'Cheaty'));
@@ -115,16 +119,23 @@ test('running totals: replays add up, tolls come off, place is reported', opts, 
     { runId: run(), gameId: 'santa-after-hours', nice: 600, naughty: 150, toll: 200 }
   ] });
   const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
-  const me = lb.nice.find(p => p.id === device);
+  const me = lb.place;
   assert.equal(me.nice, 1500);
   assert.equal(me.naughty, 250);
   assert.equal(me.score, 1250);
   assert.equal(lb.place.list, 'nice');
+  // A clean escape from the nightmare (toll 0) keeps your points but adds none.
+  await post('scores', { device, name: 'Grinder', results: [{ runId: run(), gameId: 'santa-after-hours', nice: 800, naughty: 0, toll: 0 }] });
+  const lb3 = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.equal(lb3.place.nice, 1500, 'a clean nightmare adds no nice');
   assert.ok(lb.place.rank >= 1 && lb.place.rank <= lb.place.of);
   const sinner = dev();
-  await post('scores', { device: sinner, name: 'Sinner', results: [{ runId: run(), gameId: 'eula', nice: 0, naughty: 700 }] });
+  await post('scores', { device: sinner, name: 'Sinner', results: [
+    { runId: run(), gameId: 'eula', nice: 0, naughty: 350 },   // one run caps at 500 naughty
+    { runId: run(), gameId: 'eula', nice: 0, naughty: 350 }
+  ] });
   const lb2 = await fetch(BASE + '/api/leaderboard?device=' + sinner).then(r => r.json());
   assert.equal(lb2.place.list, 'naughty');
-  assert.ok(lb2.naughty.some(p => p.id === sinner && p.score === -700));
+  assert.equal(lb2.place.score, -700);
   assert.ok(!lb2.nice.some(p => p.id === sinner), 'one list per player');
 });

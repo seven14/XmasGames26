@@ -57,7 +57,7 @@ test('QR encoder sizes', () => {
   assert.equal(qrEncode('https://xg26.example.workers.dev/?join=BCDF', 'Q').version, 4);
 });
 
-import { nightmareFor, PENALTY } from '../web/src/core/story.js';
+import { nightmareFor, nightmareStake, PENALTY } from '../web/src/core/story.js';
 
 test('penalty nightmare triggers', () => {
   const chapter = { id: 'c', game: 'eula' };
@@ -69,7 +69,10 @@ test('penalty nightmare triggers', () => {
   assert.equal(nightmareFor(chapter, { gameId: 'eula', quit: true }, g, {}, 0).reason, 'quit');
   assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 480).reason, 'naughty');  // 480 -> 510 crosses 500
   assert.equal(nightmareFor(chapter, run(900, 30), g, {}, 510), null);             // 510 -> 540 does not
-  assert.equal(nightmareFor(chapter, run(100, 0), g, { penalized: { eula: true } }, 0), null, 'once per game');
+  // Repeatable: a game that already sent you there can send you again.
+  assert.equal(PENALTY.oncePerGame, false);
+  assert.equal(nightmareFor(chapter, run(100, 0), g, { penalized: { eula: true } }, 0).reason, 'low score', 'repeatable');
+  assert.equal(nightmareFor(chapter, run(900, 30), g, { penalized: { eula: true } }, 990).reason, 'naughty', 'every 500 naughty, again');
   assert.equal(nightmareFor({ ...chapter, penalty: false }, run(100, 0), g, {}, 0), null, 'opt-out chapter');
   assert.equal(nightmareFor(chapter, { gameId: PENALTY.game, nice: 0, naughty: 0 }, g, {}, 0), null, 'never chains itself');
   // The low-score line scales with the chosen difficulty's best possible score.
@@ -179,4 +182,45 @@ test('a save code carries the name, chapters and points to another browser', asy
   assert.equal(read(KEYS.profile).futureDisplayName, 'Steevn');
   assert.equal(read(KEYS.progress).total.nice, 1200);
   delete globalThis.localStorage;
+});
+
+test('nightmare stake: this run or your best, whichever is more, within limits', () => {
+  assert.equal(nightmareStake({ nice: 700 }, { nice: 400 }), 700);
+  assert.equal(nightmareStake({ quit: true }, { nice: 900 }), 900, 'a quit still has your best at stake');
+  assert.equal(nightmareStake({ nice: 0 }, null), PENALTY.minStake, 'never nothing at stake');
+  assert.equal(nightmareStake({ nice: 5000 }, null), PENALTY.maxStake);
+});
+
+test('every scored game explains its points, and a perfect hardest run is about 1000', () => {
+  for (const g of Object.values(GAMES)) {
+    assert.ok(typeof g.pointsNice === 'string' && g.pointsNice.length > 2, 'pointsNice missing for ' + g.id);
+    assert.ok(typeof g.pointsNaughty === 'string' && g.pointsNaughty.length > 2, 'pointsNaughty missing for ' + g.id);
+  }
+  // Native best on the hardest difficulty × scale (see each game's bestPossible).
+  const hardest = { 'grandmas-good-ornaments': (62 - 20 + 2) * 10 + 20 * 25 + 325 + 35 * 2, 'gift-receipt-required': 10 * 100 + 9 * 25 + 170 * 5 };
+  for (const [id, native] of Object.entries(hardest)) {
+    const list = native * GAMES[id].scale;
+    assert.ok(list >= 950 && list <= 1050, `${id} tops out at ${Math.round(list)}`);
+  }
+});
+
+test('badges: a prestige badge for the top 3 of each list, and one per achievement', async () => {
+  const { prestigeBadge, achievementBadge, PRESTIGE } = await import('../web/src/art/badges.js');
+  const { ACHIEVEMENTS } = await import('../web/src/core/endings.js');
+  for (const list of ['nice', 'naughty']) {
+    assert.equal(PRESTIGE[list].length, 3);
+    const sizes = [1, 2, 3].map(r => Number(prestigeBadge(list, r).match(/width="(\d+)"/)[1]));
+    assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2], '1st is biggest, then 2nd, then 3rd');
+    for (const r of [1, 2, 3]) assert.match(prestigeBadge(list, r), new RegExp(['1st', '2nd', '3rd'][r - 1]), 'rank printed on the badge');
+  }
+  // Shape, not just colour: Nice is a star rosette, Naughty a hexagon shield.
+  assert.notEqual(prestigeBadge('nice', 1).includes('circle cx="50" cy="46" r="30"'), prestigeBadge('naughty', 1).includes('circle cx="50" cy="46" r="30"'));
+  const drawn = new Set();
+  for (const a of ACHIEVEMENTS) {
+    const got = achievementBadge(a.id, true, 56, a.title);
+    assert.match(got, /^<svg/);
+    assert.ok(!drawn.has(got.replace(/xgb-[a-z]+-\d+/g, '')), 'each achievement has its own drawing: ' + a.id);
+    drawn.add(got.replace(/xgb-[a-z]+-\d+/g, ''));
+    assert.match(achievementBadge(a.id, false, 56, a.title), /Locked badge/);
+  }
 });

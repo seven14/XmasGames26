@@ -81,7 +81,7 @@
     'santa-after-hours': [1500, 500]
   };
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'gift-receipt-required': 0.43, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.67, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
+  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
   var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
   var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
   var BASELINE = 0.85;
@@ -720,11 +720,12 @@
       if (record.practice) card.append(el('p', { class: 'small', 'data-ui': 'practice-note', text: 'Practice run: not saved to your best score or the lists.' }));
       if (result.summary) card.append(el('p', { 'data-ui': 'summary', text: result.summary }));
       card.append(el('div', { class: 'stats' }, [
-        el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: 'Nice' }), el('b', { text: String(record.nice) })]),
+        // In the nightmare the nice figure is what Santa let you keep; only the toll changes your total.
+        el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: context.nightmare ? 'Kept' : 'Nice' }), el('b', { text: String(record.nice) })]),
         el('div', { class: 'stat naughty', 'data-ui': 'result-naughty' }, [el('span', { text: 'Naughty' }), el('b', { text: String(record.naughty) })])
       ]));
       if (record.native != null) card.append(el('p', { class: 'small', 'data-ui': 'conversion', text: record.native + ' game points → ★ ' + record.nice + ' nice on the lists' }));
-      if (context.nightmare) card.append(el('p', { class: 'small', 'data-ui': 'toll', text: 'Toll: Santa takes ' + clamp(record.details.cut, 0, 1e9) + ' off your nice total.' }));
+      if (context.nightmare) card.append(el('p', { class: 'small', 'data-ui': 'toll', text: clamp(record.details.cut, 0, 1e9) ? 'Toll: Santa takes ' + clamp(record.details.cut, 0, 1e9) + ' off your nice total. The naughty points are added to your total.' : 'No toll: your nice total is untouched.' }));
       if (record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
       if (Array.isArray(result.lines) && result.lines.length) {
         card.append(el('table', { class: 'lines', 'data-ui': 'breakdown' }, [el('tbody', {}, result.lines.map(function (line) {

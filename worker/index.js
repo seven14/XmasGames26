@@ -233,7 +233,14 @@ export class Registry {
   // run takes its toll off nice. Score = nice − naughty. Each player is on
   // one list: Nice at or above the line (highest score first), Naughty below
   // it (lowest score first). Mirrors web/src/core/endings.js (NICE_LINE 0).
-  static NICE = 'MAX(0, SUM(CASE WHEN r.toll > 0 THEN -r.toll ELSE r.nice END))';
+  // A nightmare run never adds its own nice: the book only takes the toll off
+  // (src/bridge.js). Keying on the game, not on toll > 0, keeps a clean escape
+  // (toll 0) from counting the whole stake as a bonus.
+  static NIGHTMARES = Object.values(GAMES).filter(g => g.nightmare).map(g => `'${g.id}'`).join(', ') || "''";
+  static NICE = `MAX(0, SUM(CASE WHEN r.game IN (${Registry.NIGHTMARES}) THEN -r.toll ELSE r.nice END))`;
+
+  // The lists show the global top 5 on each side; place() gives everyone else their rank.
+  static TOP = 5;
 
   board(column, device) {
     const nice = Registry.NICE;
@@ -241,11 +248,11 @@ export class Registry {
     const keep = column === 'nice' ? 'score >= 0 AND (nice > 0 OR naughty > 0)' : 'score < 0';
     const rows = this.sql.exec(`SELECT * FROM (SELECT p.id, p.name, ${nice} AS nice, SUM(r.naughty) AS naughty, ${nice} - SUM(r.naughty) AS score,
       COUNT(*) AS runs, MIN(r.received) AS first FROM runs r JOIN players p ON p.id = r.player
-      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep} ORDER BY ${order}, first ASC LIMIT 25`).toArray();
+      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep} ORDER BY ${order}, first ASC LIMIT ${Registry.TOP}`).toArray();
     return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty, score: r.score, runs: r.runs }));
   }
 
-  // This player's list and rank among everyone (not just the top 25), so
+  // This player's list and rank among everyone (not just the top 5), so
   // the book can say "you moved up" or "someone passed you".
   place(device) {
     if (!device) return null;

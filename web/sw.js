@@ -5,7 +5,7 @@ const FILES = [
   './', 'index.html', 'css/theme.css', 'css/book.css',
   'src/bridge.js', 'src/core/shell.js', 'src/core/story.js', 'src/core/games.js', 'src/core/decay.js',
   'src/core/store.js', 'src/core/audio.js', 'src/core/input.js', 'src/core/net.js', 'src/core/qr.js',
-  'src/art/kit.js', 'src/art/santa.js',
+  'src/art/kit.js', 'src/art/santa.js', 'src/art/badges.js',
   'games/eula/', 'games/eula/index.html',
   'games/santa-after-hours/', 'games/santa-after-hours/index.html', 'games/santa-after-hours/game.js'
 ];
