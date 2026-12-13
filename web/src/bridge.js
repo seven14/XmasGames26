@@ -96,7 +96,7 @@
   };
   var confessionCaps = { 'scratch-off': 50 };   // mirrors games.js maxConfession
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1, 'scratch-off': 1, 'carol-skill-issues': 0.1, 'festively-unstable': 0.4 };
+  var scales = { 'gift-receipt-required': 1, 'ornament-pool': 1, 'hidden-find': 1, 'parallel-parking': 1, 'santas-coming': 1, 'fam-photo': 1, 'grandmas-good-ornaments': 1, 'fragile': 1, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1, 'santa-after-hours': 1, 'scratch-off': 1, 'carol-skill-issues': 1, 'festively-unstable': 1 };
   var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8, 'scratch-off': 0.85, 'carol-skill-issues': 0.85, 'festively-unstable': 0.8 };
   var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours', 'scratch-off': 'Scratch-Off Kiosk', 'carol-skill-issues': 'Carol of the Skill Issues', 'festively-unstable': 'Festively Unstable' };
   var BASELINE = 0.85;
@@ -284,6 +284,27 @@
 
   var frame = null;   // set by XG26.frame()
 
+  // Usage, for the Games tab and the admin view (never for points): when
+  // this run started and at which difficulty. Written to xg26.runMeta too, so
+  // the storybook can tell a quit (started, never finished) from a bounce.
+  var runStart = Date.now(), runDifficulty = null;
+  function markStart(difficulty) {
+    runStart = Date.now();
+    runDifficulty = typeof difficulty === 'string' ? difficulty : runDifficulty;
+    if (fresh) write('xg26.runMeta', { launchId: launch.id || null, gameId: gameId, difficulty: runDifficulty, startedAt: runStart });
+  }
+  function queue(entry) {
+    var outbox = read('xg26.outbox');
+    if (!Array.isArray(outbox)) outbox = [];
+    outbox.push(entry);
+    write('xg26.outbox', outbox.slice(-50));
+  }
+  function usageFor(record, details) {
+    var d = runDifficulty || details.difficulty || details.difficultyId || null;
+    var extra = context.nightmare ? { survived: details.survived === true, catches: Number(details.catches) || 0, level: context.level } : null;
+    return { difficulty: typeof d === 'string' ? d : d == null ? null : String(d), ms: record.at - runStart, failed: details.failed === true, detail: extra };
+  }
+
   function loadSlang(done) {
     if (Array.isArray(window.XG26_SLANG)) { done(window.XG26_SLANG); return; }
     if (!slangUrl) { done(null); return; }
@@ -307,7 +328,12 @@
       try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
-    newRun: function () { ended = false; },
+    newRun: function () { ended = false; markStart(runDifficulty); },
+    // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
+    usage: function (kind, data) {
+      if (kind !== 'ticket') return;
+      queue({ runId: runId(), gameId: gameId, kind: kind, at: Date.now(), detail: data && typeof data === 'object' ? { win: !!data.win } : null });
+    },
     end: function (result) {
       if (ended) return null;
       ended = true;
@@ -340,7 +366,10 @@
       activePerks = []; context.perks = [];
       write('xg26.lastResult', record);
       if (record.practice) {
-        // Practice runs are shown but never saved as a best, sent online or judged by the story.
+        // Practice runs are shown but never saved as a best, scored online or judged by the story.
+        // They are counted as usage only, so the admin can see how much practice a game gets.
+        var pu = usageFor(record, details);
+        queue({ runId: record.runId, gameId: gameId, kind: 'practice', nice: record.nice, naughty: record.naughty, at: record.at, difficulty: pu.difficulty, ms: pu.ms });
         record.personalBest = false;
         if (frame) frame.results(record, result || {});
         fire('end', record);
@@ -363,10 +392,9 @@
         progress.total = total;
       }
       write('xg26.progress', progress);
-      var outbox = read('xg26.outbox');
-      if (!Array.isArray(outbox)) outbox = [];
-      outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at });
-      write('xg26.outbox', outbox.slice(-50));
+      var u = usageFor(record, details);
+      queue({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at,
+        difficulty: u.difficulty, ms: u.ms, failed: u.failed, detail: u.detail });
       record.ticket = earnTicket(record);
       if (frame) frame.results(record, result || {});
       fire('end', record);
@@ -705,6 +733,7 @@
       var perks = usePerks(offered.filter(function (id) { return choice.perks[id]; }));
       choice.perks = {};
       if (perks.indexOf('nightmare-skip') >= 0) { pardonNightmare(); return; }
+      markStart(choice.difficulty);
       if (typeof opts.onStart === 'function') opts.onStart({ difficulty: choice.difficulty, options: assign({}, choice.options), perks: perks });
     }
     // Get Out of Nightmare Free: the nightmare ends before it starts, nothing taken.

@@ -7,7 +7,10 @@ const NAUGHTY = { perTrap: 100, caught: 250, cap: 500 };
 const BELL_REGEN = 25;   // seconds until a collected bell rings back
 // Escaping is the goal, so it pays: a calm three-bell escape should never
 // count as a low score (story.js PENALTY.belowShare).
-const ESCAPE_BONUS = 4000;
+const ESCAPE_BONUS = 300;
+// Points are ★ list points: a bell is worth BELL × your danger multiplier (1× to 5×).
+// A calm three-bell escape is about 480; daring runs reach the 1000 cap.
+const BELL = 60;
 let muted = !!XG?.context?.settings?.muted;
 XG?.on('mute', m => { muted = m; if (m) audio?.ctx?.suspend?.(); else audio?.ctx?.resume?.().catch(() => {}); });
 let reducedEffects = !!XG?.context?.settings?.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -560,12 +563,12 @@ function finish(win,reason){
       ['Outcome',win?'Escaped':reason],
       ['Golden Bells',String(game.bells)],
       ...(win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
-      ['Game points',game.score.toLocaleString()],
+      ['★ Nice points',game.score.toLocaleString()],
       ['Traps sprung',String(game.traps)],
       ['Time in the manor',Math.round(game.time)+' s']
     ],
     details:{gameId:'santas-coming',difficulty:'manor',outcome:win?'escaped':(game.composure<=0?'composure':'caught'),reason:win?'escaped':reason,failed:!win,
-      bells:game.bells,traps:game.traps,elapsedMs:Math.round(game.time*1000),bestPossible:15000}
+      bells:game.bells,traps:game.traps,elapsedMs:Math.round(game.time*1000),bestPossible:1000}
   });
 }
 function targetDoor(source,sprinting=false){
@@ -874,7 +877,7 @@ function simulation(dt){
   }
   if(!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
     found[player.room]=true;game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
-    const earned=Math.round(1000*game.mult);
+    const earned=Math.round(BELL*game.mult);
     game.score+=earned;audio?.pickup();emitScore();
     const unlocking=!game.unlocked&&game.bells>=3;
     if(unlocking)game.unlocked=true;
@@ -1194,10 +1197,10 @@ if(framed){
     offset:false,
     howTo:{
       steps:[
-        'Find the Golden Bell in each room. Each one is worth 1,000 points times your multiplier.',
+        `Find the Golden Bell in each room. Each one is worth ${BELL} points times your multiplier.`,
         'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure.',
         'Walking is silent. Sprinting is fast, and Santa hears it.',
-        'After three bells the real front door in the foyer opens. Escaping through it adds 4,000 points. Bells ring back after 25 seconds if you are feeling greedy.',
+        `After three bells the real front door in the foyer opens. Escaping through it adds ${ESCAPE_BONUS} points. Bells ring back after 25 seconds if you are feeling greedy.`,
         'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
       ],
       phone:'Play in landscape. Left thumb moves (push past halfway to sprint); drag on the right to look; flick sideways to turn around.',

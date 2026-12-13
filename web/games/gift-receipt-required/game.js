@@ -16,7 +16,7 @@ XG?.on('motion', r => { reduced = r; });
 const IDS = ['gift-receipt-enclosed', 'store-credit-only', 'manager-override', 'you-bought-this-where'];
 // Naughty: 50 per miss past the free ones (one free miss per pair).
 const NAUGHTY = { perExcess: 50, cap: 500 };
-const bestPossible = level => { const [, pairs, , seconds] = R.levels[level]; return pairs * 100 + (pairs - 1) * 25 + seconds * 5; };
+const bestPossible = level => { const [, pairs, , seconds] = R.levels[level], P = R.defaults; return Math.round(pairs * P.base + (pairs - 1) * P.streak + seconds * P.speed); };
 
 const root = document.getElementById('receipt-game');
 const q = s => root.querySelector(s), ui = s => q('[data-ui="' + s + '"]');
@@ -127,7 +127,7 @@ function finish(g) {
       ['Streak bonus', String(g.streakPoints)],
       ['Speed bonus', String(g.bonus)],
       ['Excess misses', excess(g) + ' × −25 = −' + g.missedPoints],
-      ['Game points', String(g.score)],
+      ['★ Nice points', String(g.score)],
       ['Misses', g.misses + ' (' + allowance + ' free)']
     ],
     details: { gameId: 'gift-receipt-required', difficulty: IDS[g.level], outcome: g.cleared ? 'cleared' : 'timeout', failed: !g.cleared,
@@ -159,8 +159,8 @@ if (framed) {
       steps: [
         'Tap any two cards. Match one receipt to its pictured gift.',
         'On a miss, remember both spots before the cards turn back over. Look for details like stripes or dots.',
-        'Pairs score 100, plus 25 for each match in a streak. Clear the board early for 5 points a second.',
-        'Each board allows one free miss per pair. Extra misses cost 25 points and 50 naughty.',
+        `Pairs score ${R.defaults.base}, plus ${R.defaults.streak} for each match in a streak. Clear the board early for ${R.defaults.speed} points a second.`,
+        `Each board allows one free miss per pair. Extra misses cost ${R.defaults.miss} points and 50 naughty.`,
         'Watch the clerk. On the hardest deal two cards swap places, marked A → B.'
       ],
       phone: 'Tap cards. Matches stay up with ✓ OK; misses flip back after a moment.',

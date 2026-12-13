@@ -76,9 +76,21 @@
       <div class="lists-head">
         <div class="subtabs" role="tablist" aria-label="Lists sections">
           <button type="button" class="subtab" role="tab" id="lists-tab-board" aria-controls="lists-board" aria-selected="true" data-sub="board">★ ◆ The Lists</button>
+          <button type="button" class="subtab" role="tab" id="lists-tab-games" aria-controls="lists-games" aria-selected="false" tabindex="-1" data-sub="games">▤ Games</button>
           <button type="button" class="subtab" role="tab" id="lists-tab-file" aria-controls="lists-file" aria-selected="false" tabindex="-1" data-sub="file">👤 Your file</button>
         </div>
         <button type="button" class="button secondary how-points" data-action="how-points">How points work</button>
+      </div>
+
+      <div id="lists-games" role="tabpanel" aria-labelledby="lists-tab-games" hidden>
+        <p class="small">How often each game has been played, by everyone. Counts are anonymous: finished runs, replays included.</p>
+        <div id="games-status" class="notice" hidden></div>
+        <h3>Most to least played</h3>
+        <ol id="games-board" class="games-board" data-ui="games-board"></ol>
+        <div class="games-extra">
+          <div class="extra-card" data-ui="kiosk-stats"><h3>🎟 Scratch-Off Kiosk</h3><p class="big" id="kiosk-count">–</p><p class="small" id="kiosk-note"></p></div>
+          <div class="extra-card" data-ui="nightmare-stats"><h3>☾ Santa After Hours</h3><p class="big" id="nightmare-count">–</p><p class="small" id="nightmare-note"></p></div>
+        </div>
       </div>
 
       <div id="lists-board" role="tabpanel" aria-labelledby="lists-tab-board">
@@ -170,7 +182,8 @@
         <p class="small">Tip: add it from this storybook page, so the icon opens the book.</p>
       </div>
       <div class="actions"><button type="button" class="button secondary" id="open-slang" data-action="slang">Slang dictionary</button>
-        <button type="button" class="button secondary" data-action="how-points">How points work</button></div>
+      </div>
+      <div class="actions"><button type="button" class="button secondary" data-action="how-points">How points work</button></div>
       <hr class="rule">
       <p class="small">Your name comes from the End User License Agreement certificate. Names are shown as text only. No email, no account.</p>
       <div class="actions">

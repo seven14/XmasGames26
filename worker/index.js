@@ -83,6 +83,9 @@ async function api(request, env, url) {
     return forward('lists', { device: url.searchParams.get('device') || '', list: url.searchParams.get('list') || '', page: url.searchParams.get('page') || '1' });
   }
 
+  // Anonymous game popularity for the Lists page.
+  if (path === 'stats' && request.method === 'GET') return forward('stats', {});
+
   if (path === 'rooms' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     return forward('rooms/create', { device: String(body.device || '') });
@@ -151,6 +154,32 @@ export class Registry {
       this.sql.exec('ALTER TABLE runs ADD COLUMN toll INTEGER DEFAULT 0');
     }
     this.sql.exec('CREATE INDEX IF NOT EXISTS runs_player ON runs (player, status)');
+    // Plays: usage for the Games tab and the admin breakdown (December 2026).
+    // One row per scored run, practice run, quit, bounce (opened, never
+    // started), free skip or scratched kiosk ticket. Never used for points.
+    const fresh = !this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plays'").toArray().length;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS plays (id TEXT PRIMARY KEY, player TEXT, game TEXT, kind TEXT, difficulty TEXT,
+      ms INTEGER, failed INTEGER DEFAULT 0, nice INTEGER DEFAULT 0, naughty INTEGER DEFAULT 0, detail TEXT, at INTEGER, received INTEGER)`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS plays_game ON plays (game, kind)');
+    if (fresh) {
+      // Older runs become plays, so the stats start with the history we have.
+      // Kiosk rows in runs are point awards, not tickets.
+      this.sql.exec(`INSERT OR IGNORE INTO plays (id, player, game, kind, nice, naughty, at, received)
+        SELECT id, player, game, CASE WHEN game = 'scratch-off' THEN 'award' ELSE 'run' END, nice, naughty, at, received FROM runs WHERE status = 'ok'`);
+    }
+  }
+
+  // ---------- plays (usage) ----------
+  static PLAY_KINDS = new Set(['practice', 'quit', 'bounce', 'ticket']);
+  play(id, device, gameId, kind, r = {}) {
+    const ms = Math.round(Number(r.ms));
+    const detail = r.detail && typeof r.detail === 'object' ? JSON.stringify(r.detail).slice(0, 300) : null;
+    this.sql.exec(`INSERT OR IGNORE INTO plays (id, player, game, kind, difficulty, ms, failed, nice, naughty, detail, at, received)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, device, String(gameId).slice(0, 40), kind,
+      typeof r.difficulty === 'string' ? r.difficulty.slice(0, 40) : null,
+      ms > 0 && ms < 6 * 3600_000 ? ms : null, r.failed ? 1 : 0,
+      Math.max(0, Math.round(Number(r.nice)) || 0), Math.max(0, Math.round(Number(r.naughty)) || 0), detail,
+      Number(r.at) || Date.now(), Date.now());
   }
 
   setting(key, fallback) {
@@ -179,6 +208,7 @@ export class Registry {
       'scores': () => this.scores(body),
       'leaderboard': () => this.leaderboard(body),
       'lists': () => this.fullList(body),
+      'stats': () => this.stats(),
       'rooms/create': () => this.createRoom(body),
       'rooms/check': () => this.checkRoom(body),
       'rooms/update': () => this.updateRoom(body)
@@ -210,6 +240,13 @@ export class Registry {
       const id = String(r?.runId || '').slice(0, 32);
       if (!/^[a-f0-9]{16}$/.test(id)) continue;
       const game = GAMES[r.gameId];
+      // Usage only (practice runs, quits, bounces, kiosk tickets): counted for
+      // the Games tab and the admin view, never for points.
+      if (r.kind && Registry.PLAY_KINDS.has(r.kind)) {
+        if (game && !p.banned) this.play(id, device, r.gameId, r.kind, { ...r, nice: r.kind === 'practice' ? r.nice : 0, naughty: r.kind === 'practice' ? r.naughty : 0 });
+        accepted.push(id);
+        continue;
+      }
       // A free skip (phone too old for the game) is logged for the admin view, not scored.
       if (r.skip && game) {
         if (!this.sql.exec("SELECT 1 FROM events WHERE kind = 'skip' AND detail LIKE ?", '%"run":"' + id + '"%').toArray().length) {
@@ -217,6 +254,7 @@ export class Registry {
           this.log('skip', { run: id, device, name: p.name, game: r.gameId, reason: String(s.reason || '').slice(0, 80),
             model: String(s.model || '').slice(0, 60), platform: String(s.platform || '').slice(0, 40), ua: String(s.ua || '').slice(0, 200) });
         }
+        this.play(id, device, r.gameId, 'skip', { at: r.at });
         accepted.push(id);
         continue;
       }
@@ -243,6 +281,7 @@ export class Registry {
       this.sql.exec(`INSERT INTO bests (player, game, nice, naughty, at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (player, game) DO UPDATE SET nice = MAX(nice, excluded.nice), naughty = MAX(naughty, excluded.naughty), at = excluded.at`,
         device, r.gameId, nice, naughty, Date.now());
+      this.play(id, device, r.gameId, game.maxConfession ? 'award' : 'run', r);
       accepted.push(id);
     }
     return json({ accepted, rejected });
@@ -318,6 +357,62 @@ export class Registry {
     return { list, rank: ahead + 1, of: Math.max(on, ahead + 1), score, nice: mine.nice, naughty: mine.naughty };
   }
 
+  // Game popularity for the Lists page's Games tab. Anonymous counts only,
+  // from players who are not hidden or banned.
+  stats() {
+    const rows = this.sql.exec(`SELECT pl.game, pl.kind, COUNT(*) AS n, COUNT(DISTINCT pl.player) AS players,
+      SUM(CASE WHEN pl.detail LIKE '%"survived":true%' THEN 1 ELSE 0 END) AS survived
+      FROM plays pl JOIN players p ON p.id = pl.player WHERE p.hidden = 0 AND p.banned = 0 AND pl.kind IN ('run', 'ticket')
+      GROUP BY pl.game, pl.kind`).toArray();
+    const by = (game, kind) => rows.find(r => r.game === game && r.kind === kind) || { n: 0, players: 0, survived: 0 };
+    const games = Object.values(GAMES).filter(g => !g.nightmare && !g.maxConfession)
+      .map(g => ({ id: g.id, title: g.title, runs: by(g.id, 'run').n, players: by(g.id, 'run').players }))
+      .sort((a, b) => b.runs - a.runs || b.players - a.players || a.title.localeCompare(b.title));
+    const kiosk = Object.values(GAMES).find(g => g.maxConfession);
+    const nightmare = Object.values(GAMES).find(g => g.nightmare);
+    return json({
+      games,
+      kiosk: kiosk ? { id: kiosk.id, title: kiosk.title, tickets: by(kiosk.id, 'ticket').n, players: by(kiosk.id, 'ticket').players } : null,
+      nightmare: nightmare ? { id: nightmare.id, title: nightmare.title, runs: by(nightmare.id, 'run').n, players: by(nightmare.id, 'run').players, survived: by(nightmare.id, 'run').survived } : null
+    });
+  }
+
+  // Per-game usage for the admin: popularity, difficulty use, time, quits.
+  gameReport() {
+    const now = Date.now();
+    const median = list => { if (!list.length) return null; const a = list.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2); };
+    const out = [];
+    for (const g of Object.values(GAMES)) {
+      const kinds = Object.fromEntries(this.sql.exec('SELECT kind, COUNT(*) AS n FROM plays WHERE game = ? GROUP BY kind', g.id).toArray().map(r => [r.kind, r.n]));
+      const runs = this.sql.exec(`SELECT difficulty, ms, failed, nice, naughty, received, player FROM plays WHERE game = ? AND kind = 'run'`, g.id).toArray();
+      const players = this.sql.exec("SELECT COUNT(DISTINCT player) AS n FROM plays WHERE game = ? AND kind IN ('run', 'practice', 'quit', 'ticket')", g.id).one().n;
+      const repeat = this.sql.exec("SELECT COUNT(*) AS n FROM (SELECT player FROM plays WHERE game = ? AND kind = 'run' GROUP BY player HAVING COUNT(*) > 1)", g.id).one().n;
+      const times = runs.map(r => r.ms).filter(Number.isFinite);
+      const avg = (list, key) => list.length ? Math.round(list.reduce((t, r) => t + (Number(r[key]) || 0), 0) / list.length) : null;
+      const diffs = {};
+      for (const r of runs) {
+        const d = r.difficulty || 'not reported';
+        (diffs[d] = diffs[d] || []).push(r);
+      }
+      const quits = kinds.quit || 0, started = (kinds.run || 0) + quits;
+      out.push({
+        id: g.id, title: g.title, nightmare: !!g.nightmare, kiosk: !!g.maxConfession,
+        runs: kinds.run || 0, players, repeatPlayers: repeat, practice: kinds.practice || 0, quits, bounces: kinds.bounce || 0,
+        skips: kinds.skip || 0, tickets: kinds.ticket || 0, awards: kinds.award || 0,
+        failed: runs.filter(r => r.failed).length, quitRate: started ? quits / started : null,
+        runs24h: runs.filter(r => r.received > now - 86400_000).length, runs7d: runs.filter(r => r.received > now - 7 * 86400_000).length,
+        avgMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null, medianMs: median(times),
+        avgNice: avg(runs, 'nice'), avgNaughty: avg(runs, 'naughty'), maxNice: runs.length ? Math.max(...runs.map(r => r.nice)) : null,
+        lastPlayed: runs.length ? Math.max(...runs.map(r => r.received)) : null,
+        difficulties: Object.entries(diffs).map(([id, list]) => {
+          const t = list.map(r => r.ms).filter(Number.isFinite);
+          return { id, runs: list.length, failed: list.filter(r => r.failed).length, avgNice: avg(list, 'nice'), avgNaughty: avg(list, 'naughty'), medianMs: median(t) };
+        }).sort((a, b) => b.runs - a.runs)
+      });
+    }
+    return out.sort((a, b) => b.runs - a.runs);
+  }
+
   leaderboard({ device }) {
     const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
     return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me) });
@@ -381,6 +476,7 @@ export class Registry {
         games: Object.values(GAMES).map(g => ({ id: g.id, title: g.title, maxNice: g.maxNice, maxNaughty: g.maxNaughty }))
       });
     }
+    if (route === 'games') return json({ games: this.gameReport() });
     if (route === 'players') {
       const q = '%' + String(body.query?.q || '') + '%';
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,

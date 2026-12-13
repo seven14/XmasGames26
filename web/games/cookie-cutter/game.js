@@ -25,13 +25,15 @@ const order = [
 order.forEach(c => c.samples = outline(c.points));
 
 const LEVELS = {
-  gentle: { label: 'Dough Not Panic', seconds: 120, tolerance: 21, pass: 62, stretch: 16, multiplier: 1 },
-  normal: { label: 'In Crumbtempt', seconds: 95, tolerance: 16, pass: 72, stretch: 25, multiplier: 1.5 },
-  hard: { label: 'No Crumbs for Appeals', seconds: 70, tolerance: 13, pass: 80, stretch: 34, multiplier: 2 }
+  // Points are ★ list points. Harder settings pay more per cookie and per second,
+  // so the hardest tops out near 1000 and the easiest near 480 (no farming easy runs).
+  gentle: { label: 'Dough Not Panic', seconds: 120, tolerance: 21, pass: 62, stretch: 16, multiplier: 0.9, perSecond: 1 },
+  normal: { label: 'In Crumbtempt', seconds: 95, tolerance: 16, pass: 72, stretch: 25, multiplier: 1.4, perSecond: 1.5 },
+  hard: { label: 'No Crumbs for Appeals', seconds: 70, tolerance: 13, pass: 80, stretch: 34, multiplier: 2.1, perSecond: 2.3 }
 };
 const NAUGHTY = { perReject: 50, perUnboxed: 100, cap: 500 };
 // Most nice points a timed run could earn: four perfect cookies plus the full time bonus.
-const bestPossible = level => Math.round(400 * level.multiplier + 2 * level.seconds);
+const bestPossible = level => Math.round(400 * level.multiplier + level.perSecond * level.seconds);
 
 let difficulty = 'normal';
 let rules = LEVELS.normal;
@@ -306,7 +308,7 @@ function box() {
   completed++;
   audio.cue('click');
   if (completed === order.length) {
-    finishBonus = practice ? 0 : 2 * Math.floor((deadline - performance.now()) / 1000);
+    finishBonus = practice ? 0 : Math.round(rules.perSecond * Math.floor((deadline - performance.now()) / 1000));
     points += finishBonus;
     finish();
   } else { emitScore(); resetCut(); }
@@ -490,7 +492,7 @@ if (framed) {
         'Go too fast and the dough stretches. The line turns thick and jagged and you will see a warning. Ease up.',
         'At the inspector’s bench, rotate your cookie 10° at a time until it matches the dashed outline, then Submit.',
         'Approved cookies still need boxing before the timer runs out. Rejected ones can be recut or rotated again.',
-        'Points: each boxed cookie scores for accuracy, times the difficulty, plus 2 per second left when all four are boxed. Naughty: 50 per rejected cookie, 100 per cookie still unboxed when time runs out.'
+        'Points: each boxed cookie scores its match %, times the difficulty (0.9×, 1.4× or 2.1×), plus 1, 1.5 or 2.3 per second left when all four are boxed. Best possible: about 480, 700 or 1000. Naughty: 50 per rejected cookie, 100 per cookie still unboxed when time runs out.'
       ],
       phone: 'Put your finger on the FINGER ring below the START pin. The cutter tip floats above your finger so you can see the line. Lift only when the outline is closed: lifting early restarts the cut.',
       desktop: 'Trace with the mouse held down. Esc opens the Menu, which pauses the timer.',

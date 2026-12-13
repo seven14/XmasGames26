@@ -17,7 +17,8 @@ const ReceiptRules = (() => {
     ['Gift Receipt Enclosed',4,2,75], ['Store Credit Only',6,3,100],
     ['Manager Override',8,4,140], ['You Bought This Where?',10,4,170]
   ];
-  const defaults = {base:100, streak:25, speed:5, miss:25};
+  // Points are ★ list points: a perfect board is about 410, 590, 800 or 1000 by level.
+  const defaults = {base:48, streak:12, speed:2.4, miss:12};
   function rng(seed) {
     return () => {
       seed = (seed + 0x6D2B79F5) | 0;
@@ -49,7 +50,7 @@ const ReceiptRules = (() => {
   function end(game, time, cleared) {
     game.end = time;
     game.cleared = cleared;
-    if (cleared) game.bonus = Math.floor(Math.max(0,game.deadline - time)/1000) * game.points.speed;
+    if (cleared) game.bonus = Math.round(Math.floor(Math.max(0,game.deadline - time)/1000) * game.points.speed);
     updateScore(game);
   }
   function tick(game, now) {

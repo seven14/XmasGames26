@@ -15,15 +15,17 @@ XG?.on('motion', r => { reduced = r; });
 
 const byId = id => document.getElementById(id);
 const LEVELS = {
-  'candy-cane-permit': { name: 'Candy Cane Permit', width: 161, height: 52, time: 100, limit: 7, grip: 1, bonus: 0 },
-  'tinsel-traffic-school': { name: 'Tinsel Traffic School', width: 148, height: 44, time: 85, limit: 6, grip: .92, bonus: 150 },
-  'black-ice-christmas': { name: 'Black Ice Christmas', width: 137, height: 38, time: 75, limit: 5, grip: .69, bonus: 300 },
-  'santas-watching': { name: 'Santa’s Watching', width: 126, height: 33, time: 65, limit: 4, grip: .76, bonus: 500, extraCrates: true }
+  'candy-cane-permit': { name: 'Candy Cane Permit', width: 161, height: 52, time: 100, limit: 7, grip: 1, park: 250, perSecond: 1.5, bonus: 0 },
+  'tinsel-traffic-school': { name: 'Tinsel Traffic School', width: 148, height: 44, time: 85, limit: 6, grip: .92, park: 330, perSecond: 2, bonus: 100 },
+  'black-ice-christmas': { name: 'Black Ice Christmas', width: 137, height: 38, time: 75, limit: 5, grip: .69, park: 400, perSecond: 2.5, bonus: 200 },
+  'santas-watching': { name: 'Santa’s Watching', width: 126, height: 33, time: 65, limit: 4, grip: .76, park: 450, perSecond: 3, bonus: 350, extraCrates: true }
 };
 const IDS = Object.keys(LEVELS);
 // Naughty: 60 per bump, capped by the bridge at 500.
 const NAUGHTY = { perBump: 60, cap: 500 };
-const bestPossible = l => 700 + 4 * l.time + l.bonus;
+// Points are ★ list points: the best park is about 400, 600, 790 or 1000 by difficulty.
+const BUMP_POINTS = 60;
+const bestPossible = l => Math.round(l.park + l.perSecond * l.time + l.bonus);
 const canvas = byId('yard');
 const ctx = canvas.getContext('2d');
 const W = 400, H = 290, bayX = 161, bayY = 123;
@@ -117,8 +119,8 @@ function finish(outcome) {
   active.clear();
   const won = outcome === 'parked';
   const left = Math.max(0, Math.ceil(level.time - state.time));
-  const timeBonus = left * 4, penalty = state.bumps * 90;
-  const score = won ? Math.max(0, 700 + timeBonus + level.bonus - penalty) : 0;
+  const timeBonus = Math.round(left * level.perSecond), penalty = state.bumps * BUMP_POINTS;
+  const score = won ? Math.max(0, level.park + timeBonus + level.bonus - penalty) : 0;
   state.score = score;
   if (won && score > best) { best = score; try { localStorage.setItem('xb26-parallel-' + levelId, String(best)); } catch {} }
   showStats();
@@ -136,19 +138,19 @@ function finish(outcome) {
     title: titles[outcome],
     summary: summaries[outcome],
     lines: won ? [
-      ['Parking', '700'],
-      ['Time left', left + ' s × 4 = ' + timeBonus],
+      ['Parking', String(level.park)],
+      ['Time left', left + ' s × ' + level.perSecond + ' = ' + timeBonus],
       ['Difficulty bonus', String(level.bonus)],
-      ['Bumps', state.bumps + ' × −90 = −' + penalty],
-      ['Game points', String(score)],
+      ['Bumps', state.bumps + ' × −' + BUMP_POINTS + ' = −' + penalty],
+      ['★ Nice points', String(score)],
       ['Best on this difficulty', String(best)]
     ] : [
       ['Outcome', outcome === 'timeout' ? 'Out of time' : 'Bump limit'],
       ['Bumps', state.bumps + ' / ' + level.limit],
-      ['Game points', '0 · park to score']
+      ['★ Nice points', '0 · park to score']
     ],
     details: { gameId: 'parallel-parking', difficulty: levelId, outcome, failed: !won, bumps: state.bumps,
-      elapsedMs: Math.round(state.time * 1000), breakdown: { parking: won ? 700 : 0, time: won ? timeBonus : 0, bonus: won ? level.bonus : 0, bumps: won ? -penalty : 0 },
+      elapsedMs: Math.round(state.time * 1000), breakdown: { parking: won ? level.park : 0, time: won ? timeBonus : 0, bonus: won ? level.bonus : 0, bumps: won ? -penalty : 0 },
       bestPossible: bestPossible(level) }
   });
 }
@@ -383,7 +385,7 @@ if (framed) {
         'Left thumb steers, right thumb drives. Hold both at once.',
         'Reverse to swing the trailer toward the bay. Pull up to straighten it out.',
         'Fit both the sleigh and the trailer between the gold end bars, nose toward the arrow, then let go and hold still.',
-        'Every bump with the curb, a crate, or your own trailer costs 90 points and 60 naughty.',
+        `Every bump with the curb, a crate, or your own trailer costs ${BUMP_POINTS} points and 60 naughty.`,
         'When the elf says “my right”, the elf means the elf’s right. Look at the ◀ ELF tag.'
       ],
       phone: 'Hold ◀ Left or Right ▶ with your left thumb, and ▼ Reverse or ▲ Pull up with your right.',

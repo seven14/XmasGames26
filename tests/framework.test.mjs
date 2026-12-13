@@ -197,11 +197,28 @@ test('every scored game explains its points, and a perfect hardest run is about 
     assert.ok(typeof g.pointsNice === 'string' && g.pointsNice.length > 2, 'pointsNice missing for ' + g.id);
     assert.ok(typeof g.pointsNaughty === 'string' && g.pointsNaughty.length > 2, 'pointsNaughty missing for ' + g.id);
   }
-  // Native best on the hardest difficulty × scale (see each game's bestPossible).
-  const hardest = { 'grandmas-good-ornaments': (62 - 20 + 2) * 10 + 20 * 25 + 325 + 35 * 2, 'gift-receipt-required': 10 * 100 + 9 * 25 + 170 * 5 };
-  for (const [id, native] of Object.entries(hardest)) {
-    const list = native * GAMES[id].scale;
-    assert.ok(list >= 950 && list <= 1050, `${id} tops out at ${Math.round(list)}`);
+  // Every game counts in ★ list points directly: no hidden conversion.
+  for (const g of Object.values(GAMES)) assert.equal(g.scale, 1, g.id + ' should count in list points (scale 1)');
+  // Best runs per difficulty, easiest to hardest, from each game's own point
+  // constants (mirrors each game's bestPossible). The hardest is about 1000,
+  // and easier settings pay clearly less, so they are not worth farming.
+  const best = {
+    'cookie-cutter': [[0.9, 1, 120], [1.4, 1.5, 95], [2.1, 2.3, 70]].map(([m, ps, t]) => 400 * m + ps * t),
+    'fragile': [[3, 4, 65, 0.18], [5, 3, 55, 0.28], [6, 3, 48, 0.375], [9, 2, 42, 0.51]].map(([c, d, t, m]) => (600 + d * Math.min(6, c) * 15 + 800 + t * 8 + d * 25) * m),
+    'grandmas-good-ornaments': [[29, 4, 75, 65], [40, 8, 110, 55], [51, 13, 170, 45], [62, 20, 245, 35]].map(([c, f, b, t]) => (c - f + 2) * 7 + f * 20 + b + t * 1.5),
+    'fam-photo': [0.4, 0.6, 0.8, 0.95].map(w => 1050 * w),
+    'parallel-parking': [[250, 1.5, 100, 0], [330, 2, 85, 100], [400, 2.5, 75, 200], [450, 3, 65, 350]].map(([p, ps, t, b]) => p + ps * t + b),
+    'hidden-find': [[1, 115, 3], [1, 165, 4], [2, 160, 5]].map(([c, p, b]) => (c * p + b * Math.round(p * 0.6)) * 1.25),
+    'ornament-pool': [[25, 50], [50, 100], [65, 150], [80, 200]].map(([n, b]) => n * 10 + b),
+    'gift-receipt-required': [[4, 75], [6, 100], [8, 140], [10, 170]].map(([p, t]) => p * 48 + (p - 1) * 12 + t * 2.4),
+    'carol-skill-issues': [400, 600, 800, 1000],
+    'festively-unstable': [400, 600, 800, 1000]
+  };
+  for (const [id, list] of Object.entries(best)) {
+    const top = list.at(-1);
+    assert.ok(top >= 950 && top <= 1050, `${id} hardest tops out at ${Math.round(top)}`);
+    assert.ok(list[0] <= 0.6 * top, `${id} easiest (${Math.round(list[0])}) pays clearly less than the hardest`);
+    assert.ok(list.every((v, i) => !i || v > list[i - 1]), `${id} pays more on each harder setting`);
   }
 });
 

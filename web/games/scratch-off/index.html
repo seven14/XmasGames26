@@ -819,6 +819,8 @@ class DemoServer {
   _updateStats(p, r, listBefore, listAfter){
     const s = p.stats, win = r.prizeLevel > 0, d = r.alignmentDelta, today = this.today();
     s.scratched++; if (win) s.wins++;
+    // Counted (anonymously) for the Lists page's Games tab: tickets scratched by everyone.
+    if (this._hosted(r.ownerId)) { try { window.XG26?.usage?.('ticket', { win }); } catch (_) {} }
     s.winStreak = win ? s.winStreak + 1 : 0; s.lossStreak = win ? 0 : s.lossStreak + 1;
     s.niceStreak = d > 0 ? s.niceStreak + 1 : 0; s.naughtyStreak = d < 0 ? s.naughtyStreak + 1 : 0;
     s.bestWinStreak = Math.max(s.bestWinStreak, s.winStreak); s.bestLossStreak = Math.max(s.bestLossStreak, s.lossStreak);
