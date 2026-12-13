@@ -88,13 +88,15 @@
     'ornament-pool': [1000, 500],
     'gift-receipt-required': [1000, 500],
     'santa-after-hours': [1500, 500],
-    'scratch-off': [40, 40]
+    'scratch-off': [40, 40],
+    'carol-skill-issues': [1000, 500],
+    'festively-unstable': [1000, 500]
   };
   var confessionCaps = { 'scratch-off': 50 };   // mirrors games.js maxConfession
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1, 'scratch-off': 1 };
-  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8, 'scratch-off': 0.85 };
-  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours', 'scratch-off': 'Scratch-Off Kiosk' };
+  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1, 'scratch-off': 1, 'carol-skill-issues': 0.1, 'festively-unstable': 0.4 };
+  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8, 'scratch-off': 0.85, 'carol-skill-issues': 0.85, 'festively-unstable': 0.8 };
+  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours', 'scratch-off': 'Scratch-Off Kiosk', 'carol-skill-issues': 'Carol of the Skill Issues', 'festively-unstable': 'Festively Unstable' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
   // Perks won on scratch tickets. `where`: 'run' = any scored chapter game,

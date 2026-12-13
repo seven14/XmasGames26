@@ -34,6 +34,9 @@ export const ACHIEVEMENTS = [
   { id: 'ping-pong', title: 'Paperwork Ping-Pong', icon: '⇄',
     how: 'Switch lists three or more times.',
     line: 'The Department has assigned you a dedicated clerk. She has quit.' },
+  { id: 'directors-cut', title: "The Director's Cut", icon: '✂',
+    how: 'Play every Deleted Scene at the back of the book.',
+    line: 'You read the bit at the back. Nobody reads the bit at the back. The editor would like a word.' },
   { id: 'both-lists', title: 'Both Lists at Once', icon: '?', hidden: true,
     how: 'Finish exactly on the nice line.',
     line: 'Santa checked it twice. Then a third time. Then he gave up and wrote "???" next to your name.' }
@@ -68,4 +71,14 @@ export function recordEnding(p, st, now = Date.now()) {
   const unlocked = earned.filter(id => !p.achievements[id]);
   for (const id of unlocked) p.achievements[id] = now;
   return { ending, switched: !!previous && previous !== ending, switches, unlocked };
+}
+
+// Deleted Scenes (story.js EXTRAS): once every scene has been played to the
+// end, unlock The Director's Cut. Mutates p.achievements. Returns { unlocked }.
+export function recordScenes(p, scenes, now = Date.now()) {
+  p.achievements = p.achievements && typeof p.achievements === 'object' ? p.achievements : {};
+  const all = scenes.length > 0 && scenes.every(s => p.completed?.[s.id]);
+  const unlocked = all && !p.achievements['directors-cut'] ? ['directors-cut'] : [];
+  for (const id of unlocked) p.achievements[id] = now;
+  return { unlocked };
 }

@@ -148,7 +148,8 @@ test('endings: final score against the nice line, and the switch achievements', 
   assert.deepEqual(recordEnding(p, standing({ nice: 900, naughty: 950 }), 3).unlocked, ['relapse']);
   assert.deepEqual(recordEnding(p, standing({ nice: 950, naughty: 950 }), 4).unlocked, ['both-lists', 'ping-pong']);
   assert.deepEqual(p.endings, ['naughty', 'nice', 'naughty', 'nice']);
-  assert.equal(Object.keys(p.achievements).length, ACHIEVEMENTS.length);
+  // Every ending achievement; The Director's Cut comes from the Deleted Scenes instead.
+  assert.equal(Object.keys(p.achievements).length, ACHIEVEMENTS.filter(a => a.id !== 'directors-cut').length);
   assert.deepEqual(recordEnding(p, standing({ nice: 2000, naughty: 0 }), 5).unlocked, [], 'achievements unlock once');
 });
 
@@ -250,4 +251,26 @@ test('scratch ticket badges: one symbol per kind, titles escaped', async () => {
   assert.equal(seen.size, kinds.length);
   assert.match(ticketBadge('count', false, 56, 'x'), /Locked badge/);
   assert.ok(!ticketBadge('count', true, 56, '<img src=x>').includes('<img'));
+});
+
+import { EXTRAS, BOOK, isOpen, isExtra, homeIndex } from '../web/src/core/story.js';
+test('deleted scenes: registered games, unlocked by their chapter, outside the story order', async () => {
+  const { recordScenes } = await import('../web/src/core/endings.js');
+  const storyGames = new Set(STORY.map(c => c.game));
+  for (const [n, scene] of EXTRAS.entries()) {
+    const i = STORY.length + n;
+    assert.ok(GAMES[scene.game], scene.id + ' names unknown game ' + scene.game);
+    assert.ok(!storyGames.has(scene.game), scene.game + ' is in the story and the deleted scenes');
+    assert.ok(STORY.some(c => c.id === scene.after), scene.id + ' unlocks after an unknown chapter');
+    assert.ok(!BOOK.slice(0, i).some(c => c.id === scene.id), 'duplicate id ' + scene.id);
+    assert.equal(isExtra(i), true);
+    assert.equal(isOpen(i, {}), false);
+    assert.equal(isOpen(i, { [scene.after]: true }), true);
+    assert.equal(STORY[homeIndex(i)].id, scene.after);
+  }
+  const p = { completed: {} };
+  assert.deepEqual(recordScenes(p, EXTRAS).unlocked, []);
+  for (const s of EXTRAS) p.completed[s.id] = true;
+  assert.deepEqual(recordScenes(p, EXTRAS).unlocked, ['directors-cut']);
+  assert.deepEqual(recordScenes(p, EXTRAS).unlocked, [], 'once');
 });

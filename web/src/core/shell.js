@@ -2,7 +2,7 @@
 // dial for the chapter on screen, launches games by page navigation and
 // collects their results when the player comes back.
 
-import { STORY, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isUnlocked, nightmareFor, nightmareLine, nightmareStake, endingLine } from './story.js';
+import { STORY, BOOK, EXTRAS, GAME_ENDINGS, PENALTY, chapterDecay, chapterIndex, isExtra, isOpen, homeIndex, nightmareFor, nightmareLine, nightmareStake, endingLine } from './story.js';
 import { GAMES, game } from './games.js';
 import { profileFor, applyToDocument } from './decay.js';
 import { KEYS, read, write, remove, profile, displayName, chapterName, storageWorks, exportSave, importSave, progress, saveProgress, settings, saveSettings } from './store.js';
@@ -11,7 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
-import { standing, recordEnding, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
+import { standing, recordEnding, recordScenes, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
 import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
 import '../slang.js';   // sets window.XG26_SLANG
 
@@ -41,9 +41,9 @@ function absorbResult() {
     result = { gameId: launch.gameId, chapterId: launch.chapterId, quit: true, nice: 0, naughty: 0 };
   }
   const p = progress();
-  const index = chapterIndex(result.chapterId ?? launch.chapterId);
+  const index = chapterIndex(result.chapterId ?? launch.chapterId, BOOK);
   if (index < 0) return null;
-  const chapter = STORY[index];
+  const chapter = BOOK[index];
   if (result.practice) {
     // Practice never completes a chapter or wakes the nightmare.
     state.chapter = index;
@@ -59,6 +59,7 @@ function absorbResult() {
     if (!result.quit) { p.nightmares += 1; p.pending = null; }
   } else if (result.gameId === chapter.game) {
     if (!result.quit) p.completed[chapter.id] = true;
+    if (!result.quit && isExtra(index)) ending = recordScenes(p, EXTRAS);
     const before = p.naughtyTally;
     p.naughtyTally += result.naughty || 0;
     const due = nightmareFor(chapter, result, game(chapter.game), p, before);
@@ -94,7 +95,7 @@ function renderHeader() {
 // ---------- decay ----------
 function applyDecay() {
   $('#player-name').textContent = nameHere();
-  const look = profileFor(chapterDecay(state.chapter));
+  const look = profileFor(decayHere());
   applyToDocument(look);
   // Wear and tear between the polished and cardboard tiers (src/wear.js).
   document.querySelectorAll('.view.panel').forEach(el => window.XG26Wear?.apply(el, look.decay, 'book:' + el.id));
@@ -107,7 +108,11 @@ let lastResultInfo = null;
 // Story text can say {name}: the player's (mangled) name from the EULA, as text.
 // [[slang|plain]] shows the slang, or the plain words in Unc mode.
 function nameHere() {
-  return chapterName(state.chapter, chapterDecay(state.chapter));
+  return chapterName(homeIndex(state.chapter), decayHere());
+}
+// A deleted scene wears the decay of the chapter it was cut from.
+function decayHere() {
+  return chapterDecay(homeIndex(state.chapter));
 }
 function fillName(text) {
   const unc = !!settings().unc;
@@ -128,20 +133,23 @@ function openSlang() {
 }
 
 function renderStory() {
-  const chapter = STORY[state.chapter];
+  const chapter = BOOK[state.chapter];
+  const extra = isExtra(state.chapter);
   const look = applyDecay();
   const p = progress();
-  const unlocked = unlockAll || isUnlocked(state.chapter, p.completed);
+  const unlocked = unlockAll || isOpen(state.chapter, p.completed);
   const totalPages = chapter.pages.length + 1; // last page: segue + play
   state.page = Math.max(0, Math.min(totalPages - 1, state.page));
   const onLast = state.page === totalPages - 1;
-  $('#chapter-kicker').textContent = `Chapter ${state.chapter + 1} of ${STORY.length}`;
+  $('#chapter-kicker').textContent = extra ? 'Deleted Scenes · from the back of the book' : `Chapter ${state.chapter + 1} of ${STORY.length}`;
   $('#chapter-title').textContent = chapter.title;
   const text = $('#chapter-text');
   text.replaceChildren();
   if (!unlocked) {
     const para = document.createElement('p');
-    para.textContent = 'This chapter is still being bound. Finish the chapter before it first.';
+    para.textContent = extra
+      ? `This scene opens when you finish ${BOOK[homeIndex(state.chapter)].title}.`
+      : 'This chapter is still being bound. Finish the chapter before it first.';
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
@@ -180,11 +188,12 @@ function renderStory() {
   play.hidden = !(unlocked && onLast && (g || nm));
   play.textContent = nm ? `Dream: ${nm.title}` : g ? (p.completed[chapter.id] ? `Play again: ${g.title}` : `Play: ${g.title}`) : '';
   play.dataset.game = nm ? nm.id : g ? g.id : '';
-  $('#prev').disabled = state.chapter === 0 && state.page === 0;
-  const canAdvance = !onLast || (!nightmareOffer && state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]));
+  $('#prev').disabled = (state.chapter === 0 || extra) && state.page === 0;
+  // A deleted scene ends back at Contents rather than running on into the next one.
+  const canAdvance = !onLast || (!nightmareOffer && (extra || (state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]))));
   $('#next').hidden = !canAdvance;
-  $('#next').textContent = onLast ? 'Next chapter ▶' : 'Turn the page ▶';
-  if (onLast && !chapter.game && state.chapter < STORY.length - 1 && !p.completed[chapter.id]) {
+  $('#next').textContent = onLast ? (extra ? 'Back to Contents ▶' : 'Next chapter ▶') : 'Turn the page ▶';
+  if (onLast && !chapter.game && !extra && state.chapter < STORY.length - 1 && !p.completed[chapter.id]) {
     p.completed[chapter.id] = true; // story-only chapters complete when read
     saveProgress(p);
   }
@@ -225,12 +234,12 @@ function turnPage() {
 function launch(gameId, { room = null } = {}) {
   const g = game(gameId);
   if (!g) return;
-  const chapter = STORY[state.chapter];
+  const chapter = BOOK[state.chapter];
   write(KEYS.launch, {
     id: Math.random().toString(36).slice(2) + Date.now().toString(36),
     gameId: g.id,
     chapterId: chapter.id,
-    decay: chapterDecay(state.chapter),
+    decay: decayHere(),
     displayName: nameHere(),   // this chapter's spelling of the player's name
     ...nightmareLaunch(gameId, chapter),
     // Leaving this run early would start the nightmare: the game's Exit says so.
@@ -416,11 +425,13 @@ function renderContents() {
   const p = progress();
   const list = $('#contents');
   list.replaceChildren();
-  STORY.forEach((chapter, i) => {
+  const scenes = $('#extras');
+  scenes.replaceChildren();
+  BOOK.forEach((chapter, i) => {
     const li = document.createElement('li');
     const left = document.createElement('div');
     const title = document.createElement('strong');
-    title.textContent = `${i + 1}. ${chapter.title}`;
+    title.textContent = isExtra(i) ? chapter.title : `${i + 1}. ${chapter.title}`;
     const meta = document.createElement('div');
     meta.className = 'meta';
     const g = game(chapter.game);
@@ -431,10 +442,11 @@ function renderContents() {
     meta.textContent = extras.join(' · ');
     left.append(title, meta);
     const status = document.createElement('span');
-    const unlocked = unlockAll || isUnlocked(i, p.completed);
+    const unlocked = unlockAll || isOpen(i, p.completed);
     const done = !!p.completed[chapter.id];
     status.className = 'state ' + (done ? 'done' : unlocked ? 'open' : 'locked');
     status.textContent = done ? 'Done' : unlocked ? 'Open' : 'Locked';
+    if (isExtra(i) && !unlocked) meta.textContent += ` · opens after ${BOOK[homeIndex(i)].title}`;
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'button secondary';
@@ -442,7 +454,7 @@ function renderContents() {
     go.disabled = !unlocked;
     go.onclick = () => { state.chapter = i; state.page = 0; show('story'); };
     li.append(left, status, go);
-    list.append(li);
+    (isExtra(i) ? scenes : list).append(li);
   });
 }
 
@@ -690,7 +702,7 @@ function openPoints() {
   add('h3', 'Game by game');
   add('p', 'Numbers below are each game’s own points, before they are converted to nice.', 'small');
   const dl = add('dl', null, 'points-games');
-  const order = [...new Set(['eula', ...STORY.map(c => c.game).filter(Boolean), PENALTY.game])];
+  const order = [...new Set(['eula', ...BOOK.map(c => c.game).filter(Boolean), PENALTY.game])];
   for (const id of order) {
     const g = game(id);
     if (!g || (!g.maxNice && !g.maxNaughty)) continue;
@@ -919,15 +931,16 @@ function wire() {
   $('#toast-ok').onclick = () => $('#toast-dialog').close();
   $('#next').onclick = () => {
     audio.unlock(); audio.cue('page');
-    const chapter = STORY[state.chapter];
+    const chapter = BOOK[state.chapter];
     if (state.page < chapter.pages.length) state.page++;
+    else if (isExtra(state.chapter)) { lastResultInfo = null; show('contents'); return; }
     else if (state.chapter < STORY.length - 1) { state.chapter++; state.page = 0; lastResultInfo = null; }
     renderStory();
   };
   $('#prev').onclick = () => {
     audio.unlock(); audio.cue('page');
     if (state.page > 0) state.page--;
-    else if (state.chapter > 0) { state.chapter--; state.page = STORY[state.chapter].pages.length; }
+    else if (state.chapter > 0 && !isExtra(state.chapter)) { state.chapter--; state.page = STORY[state.chapter].pages.length; }
     renderStory();
   };
   $('#play').onclick = () => launch($('#play').dataset.game);
@@ -1035,7 +1048,7 @@ function init() {
     absorbed.verdict = absorbed.ending || null;
     absorbed.ending = absorbed.result && !absorbed.quit && !absorbed.practice ? endingFor(absorbed.result, absorbed.chapter) : null;
   }
-  const fromQuery = chapterIndex(params.get('chapter'));
+  const fromQuery = chapterIndex(params.get('chapter'), BOOK);
   if (!absorbed?.chapter && fromQuery >= 0) state.chapter = fromQuery;
   if (!absorbed?.chapter && fromQuery < 0) {
     // Open at the first chapter that is not finished yet.
