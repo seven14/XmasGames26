@@ -292,3 +292,24 @@ test('family cast: every {@role} in the book is a known role, and every role has
   assert.deepEqual(cleanCast({ teammate: ' <b>Ann</b> ', nobody: 'x', helper: 5 }), { teammate: 'bAnn/b' });
   assert.deepEqual(cleanCast('junk'), {});
 });
+
+test('family cast: private family blocks for the credits', async () => {
+  const { cleanCastData, castCards, CAST_KEY, CAST } = await import('../web/src/core/cast.js');
+  const { write, remove } = await import('../web/src/core/store.js');
+  const data = cleanCastData({
+    teammate: 'A', candle: 'B',
+    _families: [
+      { name: 'The <First> Family', members: ['teammate', 'candle', 'nobody'] },
+      { name: 'Second', members: ['teammate'] },          // already placed: block dropped
+      { name: '', members: ['helper'] }                   // no name: dropped
+    ]
+  });
+  assert.deepEqual(data._families, [{ name: 'The First Family', members: ['teammate', 'candle'] }]);
+  write(CAST_KEY, data);
+  const cards = castCards();
+  assert.deepEqual(cards[0], { title: 'The First Family', names: ['B', 'A'] }, 'grown-ups first');
+  assert.equal(cards[1].title, 'And also');
+  assert.equal(cards[1].names.length, CAST.length - 2);
+  remove(CAST_KEY);
+  assert.deepEqual(castCards().map(c => c.title), ['The Cousins', 'The Aunts and Uncles']);
+});
