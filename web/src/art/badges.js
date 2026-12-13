@@ -173,6 +173,17 @@ const DRAW = {
     s += `<path d="M46 18 h8 M46 22 h8 M46 26 h5" stroke="#242e25" stroke-width="1.2"/></g>`;
     return s;
   },
+  'directors-cut': () => {
+    // a strip of film with one frame snipped out by a pair of scissors
+    let s = `<circle cx="50" cy="50" r="44" fill="#f8edd6" stroke="#ab8349" stroke-width="2"/>`;
+    s += `<g transform="rotate(-14 50 50)"><rect x="14" y="34" width="72" height="28" fill="#2b2320"/>`;
+    for (let x = 18; x < 86; x += 9) s += `<rect x="${x}" y="37" width="4" height="4" fill="#f8edd6"/><rect x="${x}" y="55" width="4" height="4" fill="#f8edd6"/>`;
+    s += `<rect x="22" y="43" width="16" height="10" fill="#e3bf77"/><rect x="62" y="43" width="16" height="10" fill="#e3bf77"/>`;
+    s += `<path d="M44 30 v36 M56 30 v36" stroke="#242e25" stroke-width="1.6" stroke-dasharray="3 2"/></g>`;
+    s += `<g stroke="#242e25" stroke-width="2"><circle cx="40" cy="80" r="6" fill="#1f4e8c"/><circle cx="60" cy="80" r="6" fill="#1f4e8c"/>`;
+    s += `<path d="M44 75 L58 60 M56 75 L42 60" fill="none" stroke-width="3" stroke-linecap="round"/></g>`;
+    return s;
+  },
   'both-lists': () => {
     // half star, half coal, with Santa's "???" scrawled across
     const c = id('bl');

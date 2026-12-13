@@ -164,27 +164,27 @@ export const STORY = [
     id: 'stave-5',
     title: 'Stave Five: The First of the Three Spirits',
     pages: [
-      "{name} burst through the front door and was, quite unaccountably, back in bed. The clock said one. Beside the bed stood a small, strange figure, like a child and also like a very old man, holding a sprig of holly and a laminated learner's permit.",
+      "{name} burst through the front door and was, quite unaccountably, back in bed. The clock said one. Beside the bed stood a small, strange figure, like a child and also like a very old man, holding a sprig of holly and a slightly bent pitch pipe.",
       '"I am the Ghost of Christmas Past," it said. "Long past?" asked {name}. "Your past. Also Santa\'s." "[[Say less.|Understood.]]" And they flew out of the window to the North Pole of long ago.',
-      'There, at the goods-in dock, sat a gangly young Santa, aged sixteen and three-quarters, with [[zero rizz|no charm whatsoever]] and a very thin moustache, white-knuckled in a sleigh with a trailer full of presents hitched behind. "He failed the parking test four times," said the Ghost fondly. "[[He is so cooked.|He is in a lot of trouble.]]"',
-      'On the pavement an elf in a high-visibility scarf waved both arms. "Bring it to MY right!" it called. "No, MY right!" It was the most [[NPC|robotic]] advice ever given.'
+      'There, in a draughty school hall hung with paper chains, stood a gangly young Santa, aged sixteen and three-quarters, with [[zero rizz|no charm whatsoever]] and a very thin moustache, clutching a handbell at the very end of the North Pole Junior Choir. "He was asked to leave the choir four times," said the Ghost fondly. "[[He is so cooked.|He is in a lot of trouble.]]"',
+      'At the front, the choirmaster, an elf in a velvet waistcoat, tapped her baton. "From the top. And IN TIME, this year." Young Santa\'s handbell rolled off the stage. The choirmaster\'s baton swung round and pointed at {name}. "You. You have hands. You\'re in."'
     ],
-    segue: 'Take the reins. Mirror, signal, reindeer.',
-    game: 'parallel-parking',
+    segue: "The bells aren't the problem. Count yourself in.",
+    game: 'carol-skill-issues',
     decay: 6 / 11,
     endings: {
-      parked: [
-        'Parked. The elf takes full credit. "It was my directions," it says. [[Cap.|That\'s a lie.]]',
-        'Perfect. Young Santa wept. The Ghost wept. A reindeer looked mildly impressed, which for a reindeer is weeping.',
-        'Parked first try? Young Santa is [[lowkey|secretly]] furious.'
+      encore: [
+        'The choirmaster lowers her baton and says nothing, which from a choirmaster is a standing ovation. [[You ate.|You did brilliantly.]]',
+        'Encore! Young Santa claps along, slightly off the beat. The Ghost pretends not to notice.',
+        'Young Santa asks for your autograph. Then asks how you did that. Then sulks.'
       ],
-      'bump-limit': [
-        "The crates have filed a complaint. Jingle Mutual has raised your rates, and you don't even own a sleigh.",
-        'Young Santa failed his test for the fifth time. You have changed history. Badly. [[You fumbled the bag.|You blew it.]]'
+      completed: [
+        'You finished. The carol also finished. Not at the same time, but close.',
+        'The audience applauds politely, the way people applaud at a recital they were made to attend.'
       ],
-      timeout: [
-        'Time\'s up. The trailer is still at ninety degrees. The elf is still shouting "MY right!"',
-        'The Ghost of Christmas Past has seen many things. It has never seen a sleigh parked on a crate before.'
+      failed: [
+        'The choirmaster has snapped her baton. It was her good baton.',
+        'Young Santa is back in the choir. You have been asked to leave. [[Skill issue.|You were not very good.]]'
       ]
     }
   },
@@ -311,6 +311,90 @@ export const STORY = [
   }
 ];
 
+// DELETED SCENES: games that are not in the story order but stay playable,
+// listed under Contents. Same fields as a chapter, plus:
+//   after   the story chapter that unlocks the scene when it is finished
+//           (it also lends the scene its decay and its spelling of {name})
+// Order here is the order on the Contents page. Moving a game between the
+// story and this list is a matter of moving its entry.
+// Runs count like any chapter's: points, tickets and Santa After Hours.
+// Set `penalty: false` on a scene to keep Santa away from it.
+export const EXTRAS = [
+  {
+    id: 'deleted-unstable',
+    title: 'Deleted Scene: The Ornament That Got Away',
+    after: 'stave-1',
+    pages: [
+      "(Editor's note: in an early draft, Grandma's glass ornament rolled off the table in Stave One and kept going, down the hall, down the stairs and into a tabletop maze that the elves insist was always in the basement. Test readers found it upsetting. It is printed here, in the back, where it can't hurt anyone.)",
+      'The ornament rolled. The house tilted. Somewhere below, a gingerbread bridge creaked. [[Gravity has entered the chat.|Gravity was not on your side.]]'
+    ],
+    segue: 'Tilt your phone to roll it home. The elves accept no liability.',
+    game: 'festively-unstable',
+    endings: {
+      flawless: [
+        "Not one fall. Grandma's ornament is home and has no idea anything happened. Keep it that way.",
+        'Flawless. The ornament is [[lowkey|quietly]] smug about it.'
+      ],
+      escaped: [
+        'It reached the star. It is scuffed, dizzy and slightly sticky, but it reached the star.',
+        'Home at last. Grandma counts her ornaments. Grandma counts them again.'
+      ],
+      chaotic: [
+        'It made it, technically, after a tour of every hole in the basement. [[That was chaotic, fr.|That was a mess.]]'
+      ],
+      timeout: [
+        'Time\'s up. The ornament has settled in the basement and is not taking calls.',
+        'You are being outplayed by a sphere.'
+      ]
+    }
+  },
+  {
+    id: 'deleted-parking',
+    title: 'Deleted Scene: The Driving Test',
+    after: 'stave-5',
+    pages: [
+      "(Editor's note: this scene was cut from Stave Five for time, and because the elf in the high-visibility scarf would not stop calling our office. It is printed here, in the back, where nobody reads.)",
+      'The Ghost of Christmas Past took {name} to the goods-in dock of long ago, where a gangly young Santa, aged sixteen and three-quarters, sat white-knuckled in a sleigh with a trailer full of presents hitched behind. "He failed the parking test four times," said the Ghost fondly. "[[He is so cooked.|He is in a lot of trouble.]]"',
+      'On the pavement an elf in a high-visibility scarf waved both arms. "Bring it to MY right!" it called. "No, MY right!" It was the most [[NPC|robotic]] advice ever given.'
+    ],
+    segue: 'Take the reins. Mirror, signal, reindeer.',
+    game: 'parallel-parking',
+    endings: {
+      parked: [
+        'Parked. The elf takes full credit. "It was my directions," it says. [[Cap.|That\'s a lie.]]',
+        'Perfect. Young Santa wept. The Ghost wept. A reindeer looked mildly impressed, which for a reindeer is weeping.',
+        'Parked first try? Young Santa is [[lowkey|secretly]] furious.'
+      ],
+      'bump-limit': [
+        "The crates have filed a complaint. Jingle Mutual has raised your rates, and you don't even own a sleigh.",
+        'Young Santa failed his test for the fifth time. You have changed history. Badly. [[You fumbled the bag.|You blew it.]]'
+      ],
+      timeout: [
+        'Time\'s up. The trailer is still at ninety degrees. The elf is still shouting "MY right!"',
+        'The Ghost of Christmas Past has seen many things. It has never seen a sleigh parked on a crate before.'
+      ]
+    }
+  }
+];
+
+// Every page the book can open: the story, then the deleted scenes.
+// The shell's chapter index runs over this list.
+export const BOOK = [...STORY, ...EXTRAS];
+
+export function isExtra(index) { return index >= STORY.length && index < BOOK.length; }
+
+// The story chapter a page belongs to: itself, or the chapter that unlocks a
+// deleted scene. Used for decay and the spelling of {name}.
+export function homeIndex(index) {
+  return isExtra(index) ? Math.max(0, chapterIndex(BOOK[index].after)) : index;
+}
+
+// A story chapter opens when the one before it is done; a deleted scene
+// opens when its `after` chapter is done.
+export function isOpen(index, completed) {
+  return isExtra(index) ? !!completed[BOOK[index].after] : isUnlocked(index, completed);
+}
+
 // Ending lines for games that are not a chapter's main game (the EULA runs
 // inside Orientation; Santa After Hours is the penalty). Same shape as a
 // chapter's `endings`.
@@ -423,6 +507,8 @@ export const PENALTY = {
     'grandmas-good-ornaments': "Santa found the pickle. [[It's his now, no cap.|It's his now, honestly.]]",
     'fam-photo': 'Santa is in the photo now. Santa was always in the photo.',
     'santas-coming': 'Out of the endless hall, into another one.',
+    'carol-skill-issues': 'Santa heard what you did to that carol. All of it.',
+    'festively-unstable': 'Santa watched you lose an argument with gravity.',
     'parallel-parking': "Santa saw the dent. It is his sleigh. [[You're cooked.|You're in serious trouble.]]",
     'cookie-cutter': 'Santa received your cookies. In crumbs.',
     'hidden-find': 'Santa found your ornament first.',

@@ -26,13 +26,14 @@ Hours nightmare, and finishing a chapter unlocks the next.
 | 3 | Stave Two: The Pickle | Grandma's Good Ornaments |
 | 4 | Stave Three: The Photograph | Family Photo Hostage |
 | 5 | Stave Four: The Hall That Would Not End | Santa's Coming (WebGPU) |
-| 6 | Stave Five: The First of the Three Spirits | Sleigh Parallel Parking |
+| 6 | Stave Five: The First of the Three Spirits | Carol of the Skill Issues |
 | 7 | Stave Six: Old Fuzzywig's | Cookie Cutter Court |
 | 8 | Stave Seven: The Second of the Three Spirits | Lost in the Tinsel |
 | 9 | Stave Eight: The Sorting | Ornament Sorting Arena (WebGPU) |
 | 10 | Stave Nine: The Last of the Spirits | Gift Receipt Required |
 | 11 | Stave Ten: The End of It | Santa's Dubstep Credits |
 | – | Penalty nightmare | Santa After Hours: plays after a failed, low, naughty or abandoned run, harder each visit |
+| – | Deleted Scenes | At the bottom of Contents, outside the story order: Festively Unstable (opens after Stave One) and Sleigh Parallel Parking (opens after Stave Five). They score like chapters. Playing both unlocks The Director's Cut |
 | – | Scratch-Off Kiosk | Every scored run earns a scratch ticket. Prizes are perks and nightmare pardons, offered on a game's start card. The Confession Booth spends naughty points. Ticket achievements are on the Lists page, in Your file |
 
 Chapters 1 and 2 of the storyline run as one book chapter, so the shell

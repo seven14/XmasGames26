@@ -159,6 +159,13 @@ enforce caps.
 Add or edit a chapter in `web/src/core/story.js`. Position in the array sets
 order, unlocks and decay.
 
+A game that is not in the story goes in `EXTRAS` (the Deleted Scenes at the
+bottom of Contents) instead. A scene has the same fields as a chapter plus
+`after`: the story chapter that unlocks it, and whose decay and spelling of
+the player's name it borrows. Scenes score like chapters (points, tickets,
+Santa After Hours). Moving a game between the story and the Deleted Scenes is
+moving its entry from one array to the other.
+
 Santa After Hours is a **penalty nightmare**: after a chapter's game, the
 `PENALTY` rules in `story.js` (failed run, low score, every 500 naughty
 points, quitting; once per game) can send the player into it, and it gets

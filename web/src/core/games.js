@@ -145,6 +145,33 @@ export const GAMES = {
     sensors: [],
     nativePolish: 0.8
   },
+  'carol-skill-issues': {
+    id: 'carol-skill-issues',
+    pointsNice: 'Your share of a perfect performance: up to 4,000 on Participation Trophy and 10,000 on Biblically Accurate Caroler. Timing, combo, holds, survived modifiers, finishing and a full combo all count',
+    pointsNaughty: '5 per missed note, 3 per wrong tap, 8 per early release, 15 per coal note, 20 for button mashing, 100 for a failed performance',
+    title: 'Carol of the Skill Issues',
+    path: 'games/carol-skill-issues/',
+    maxNice: 1000,
+    maxNaughty: 500,    // capped in the game too
+    scale: 0.1,         // a perfect Expert performance is 10,000 native
+    multiplayer: 'none',   // single player for the beta; the bot modes are standalone only
+    sensors: [],
+    nativePolish: 0.85
+  },
+  // Deleted Scenes (story.js EXTRAS): playable outside the story order.
+  'festively-unstable': {
+    id: 'festively-unstable',
+    pointsNice: '1,000 for reaching the star, up to 500 for time, 50 per gift, 250 for no falls or resets, 250 for the challenge certificate, 150 for the pickle, 100 for checkpoints; times 0.4 on easy up to 1 on Crash Out Christmas',
+    pointsNaughty: '50 per fall, 25 per checkpoint reset, 40 per gravity reset, 25 for the challenge certificate, 15 per trap hit, 150 if time runs out',
+    title: 'Festively Unstable',
+    path: 'games/festively-unstable/',
+    maxNice: 1000,
+    maxNaughty: 500,
+    scale: 0.4,         // the hardest maze, perfect, is 2,500 native
+    multiplayer: 'none',
+    sensors: ['orientation'],   // tilt, with a touch pad and WASD/arrows as fallback
+    nativePolish: 0.8
+  },
   'hidden-find': {
     id: 'hidden-find',
     pointsNice: 'Points for every find; 25% more if you finish in the first half of the clock, 10% less after that',
