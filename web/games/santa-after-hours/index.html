@@ -23,10 +23,29 @@
   #door .bar { height: 10px; background: #2a1d20; border: 1px solid #745447; border-radius: 6px; overflow: hidden; margin-top: 4px }
   #door .fill { height: 100%; width: 0; background: repeating-linear-gradient(45deg, #e3bf77 0 8px, #b8913f 8px 16px) }
   #emote-name { position: absolute; top: 50px; right: 10px }
-  #controls { position: absolute; right: 10px; bottom: 52px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end }
+  #controls { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: 52px; display: flex; flex-direction: column; gap: 12px; align-items: center }
   #controls button, #menu button { min-height: 48px; min-width: 48px; border-radius: 8px; border: 1px solid #795346;
     background: #2e2021; color: inherit; font: 700 14px system-ui; padding: 8px 14px; touch-action: none }
-  #crouch[aria-pressed="true"] { background: #4b3a20; border-color: #e3bf77 }
+  #controls #crouch, #controls #sprint { border-radius: 50%; padding: 0; display: grid; place-items: center; align-content: center;
+    gap: 2px; line-height: 1.1; border-width: 2px; border-color: #b08a66; background: #2e2021e6; -webkit-touch-callout: none }
+  #controls #crouch { width: 72px; height: 72px; font-size: 13px }
+  #controls #sprint { width: 104px; height: 104px; font-size: 16px }
+  #controls .ico { font-size: 1.5em; line-height: 1 }
+  #controls .state { font: 700 11px/1 system-ui; letter-spacing: .06em; text-transform: uppercase; color: #d9c4ab }
+  #controls [aria-pressed="true"] { background: #6a4f1f !important; border-color: #ffe2a0 !important; border-style: double !important; border-width: 5px !important }
+  #controls [aria-pressed="true"] .state { color: #fff4dd }
+  #hint { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); width: min(88vw, 420px); text-align: center;
+    background: #1c1418ee; border: 1px solid #b08a66; border-radius: 10px; padding: 10px 14px; font: 700 15px/1.45 system-ui;
+    transition: opacity .4s; pointer-events: none }
+  #hint small { display: block; font-weight: 600; font-size: 13px; color: #e6d3bd; margin-top: 4px }
+  #behind { position: absolute; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 262px); transform: translateX(-50%);
+    width: max-content; max-width: min(88vw, 380px); text-align: center; justify-content: center; flex-wrap: wrap;
+    background: #2a2310f2; border: 2px dashed #ffd27a; color: #fff4dd; font-size: 14px }
+  #behind[data-blocked] { background: #3a2c0cf7; border-style: solid; border-width: 3px }
+  #behind[data-blocked] .bi { animation: xg-nudge .5s ease-in-out infinite alternate }
+  @keyframes xg-nudge { to { transform: scale(1.25) } }
+  @media (prefers-reduced-motion: reduce) { #behind .bi { animation: none !important } }
+  [data-reduce-motion] #behind .bi { animation: none !important }
   #overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #100a0bcc; padding: 18px; overflow: auto }
   #menu { max-width: 460px; width: 100%; text-align: center; background: #1c1418; border: 1px solid #745447; border-radius: 10px; padding: 18px }
   .sah-kicker { font: 700 .69rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: #efcc88 }
@@ -53,11 +72,12 @@
     <span class="chip" id="door-text">☀ Dawn in 45 s</span>
     <div class="bar"><div class="fill" id="door-fill"></div></div>
   </div>
+  <span class="hud chip" id="behind" role="status" hidden><span class="bi" aria-hidden="true">▼</span> <span id="behind-text"></span></span>
+  <div class="hud" id="hint" hidden></div>
   <div id="controls" hidden>
     <button id="pause" type="button" aria-label="Pause">❚❚</button>
-    <button id="emote" type="button">💃 Santa emote (E)</button>
-    <button id="sprint" type="button" aria-pressed="false">Sprint</button>
-    <button id="crouch" type="button" aria-pressed="false">Crouch</button>
+    <button id="crouch" type="button" aria-pressed="false"><span class="ico" aria-hidden="true">⤓</span>Crouch<span class="state" aria-hidden="true">off</span></button>
+    <button id="sprint" type="button" aria-pressed="false"><span class="ico" aria-hidden="true">»</span>Sprint<span class="state" aria-hidden="true">off</span></button>
   </div>
   <div id="overlay">
     <div id="menu">
@@ -66,7 +86,7 @@
       <p id="pitch">You fell asleep with your points under the pillow. Santa wants a toll.</p>
       <p class="small" id="toll-line"></p>
       <p class="small" id="howto">Survive until dawn (45 seconds). If Santa sees you for too long he gives chase and you back away. Step sideways and crouch behind presents to break his line of sight, but don't hide in one spot too long. Every catch, he takes a quarter of your points.</p>
-      <p class="small">Desktop: mouse to steer, <kbd>Shift</kbd> sprint, <kbd>C</kbd> crouch, <kbd>E</kbd> make Santa dance, <kbd>P</kbd> pause. Phone: drag, or tilt if allowed. A dance stops him on the spot for a few seconds, then it needs a cooldown.</p>
+      <p class="small">Desktop: mouse or <kbd>A</kbd>/<kbd>D</kbd> to step sideways, <kbd>S</kbd> to back away, <kbd>Shift</kbd> sprint, <kbd>C</kbd> crouch, <kbd>P</kbd> pause. Phone: thumb stick on the left, Crouch and Sprint on the right. A ▼ warning means a present is right behind you: step sideways around it.</p>
       <div id="result" hidden></div>
       <div class="row">
         <button id="primary" type="button">Start</button>
