@@ -223,6 +223,8 @@ function renderStory() {
     saveProgress(p);
   }
   $('#page-number').textContent = `— ${state.page + 1} of ${totalPages} —`;
+  // The title page offers to continue a book from another device.
+  $('#have-book-row').hidden = !(state.chapter === 0 && state.page === 0);
   drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol', state.chapter);
 }
 
@@ -577,7 +579,99 @@ function rankNews(place) {
 
 async function checkPlace() {
   if (settings().online === false || document.hidden) return;
-  try { await net.flushOutbox().catch(() => 0); rankNews((await net.leaderboard()).place); } catch (_) {}
+  try { await net.flushOutbox().catch(() => 0); await net.syncBook().catch(() => false); rankNews((await net.leaderboard()).place); } catch (_) {}
+}
+
+// ---------- carry the book between devices ----------
+// Plain on purpose: Settings, codes and the choice of book carry no ragebait.
+const link = { code: null, expires: 0, timer: 0, peeked: null };
+const spaced = code => code.length === 8 ? code.slice(0, 4) + ' ' + code.slice(4) : code.slice(0, 3) + ' ' + code.slice(3);
+function stopLinkCode(text = '') {
+  clearInterval(link.timer);
+  link.code = null;
+  $('#link-panel').hidden = true;
+  $('#link-show').textContent = 'Show a code for another device';
+  $('#link-status').textContent = text;
+}
+async function showLinkCode() {
+  const status = $('#link-status');
+  if (settings().online === false) { status.textContent = 'This needs the online lists. Turn on “Send my scores to the online lists” first.'; return; }
+  status.textContent = 'Asking the North Pole for a code…';
+  try {
+    const { code, expires } = await net.newLinkCode();
+    link.code = code; link.expires = expires;
+    $('#link-code').textContent = spaced(code);
+    $('#link-code').setAttribute('aria-label', 'Code: ' + code.split('').join(' '));
+    const qr = qrEncode(net.linkUrl(code), 'M');
+    const canvas = $('#link-qr'), quiet = 4;
+    const moduleSize = Math.max(2, Math.floor(240 / (qr.size + quiet * 2)));
+    canvas.width = canvas.height = moduleSize * (qr.size + quiet * 2);
+    drawQr(canvas.getContext('2d'), qr, 0, 0, moduleSize, { quiet });
+    $('#link-panel').hidden = false;
+    $('#link-show').textContent = 'Show a new code';
+    status.textContent = '';
+    const tick = () => {
+      const left = Math.max(0, Math.round((link.expires - Date.now()) / 1000));
+      if (!left) { stopLinkCode('That code has expired. Show a new one when the other device is ready.'); return; }
+      $('#link-expiry').textContent = `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more.`;
+    };
+    clearInterval(link.timer);
+    link.timer = setInterval(tick, 1000);
+    tick();
+  } catch (e) {
+    stopLinkCode(e.status === 409 || e.status === 429 ? '✗ ' + (e.message || 'Not right now.') : '✗ The North Pole could not be reached. Check the connection and try again.');
+  }
+}
+
+function openHaveBook(code = '') {
+  $('#have-form').hidden = false;
+  $('#have-confirm').hidden = true;
+  $('#have-status').textContent = '';
+  $('#have-code').value = net.normalizeLinkCode(code);
+  link.peeked = null;
+  if (!$('#have-dialog').open) $('#have-dialog').showModal();
+  if (code) checkHaveCode(); else $('#have-code').focus();
+}
+const bookLine = s => `${s.name ? s.name + '’s book' : 'a book with no name yet'}: ${s.chapters === 1 ? '1 chapter' : s.chapters + ' chapters'} done, ★ ${Number(s.nice).toLocaleString()} nice · ◆ ${Number(s.naughty).toLocaleString()} naughty.`;
+async function checkHaveCode() {
+  const code = net.normalizeLinkCode($('#have-code').value);
+  const status = $('#have-status');
+  if (code.length !== 6 && code.length !== 8) { status.textContent = 'Codes are 6 characters, or 8 for a recovery code from the admin.'; return; }
+  if (settings().online === false) { status.textContent = 'This needs the online lists. Turn on “Send my scores to the online lists” in Settings first.'; return; }
+  status.textContent = 'Checking…';
+  try {
+    const { summary } = await net.peekLinkCode(code);
+    link.peeked = code;
+    status.textContent = '';
+    $('#have-summary').textContent = 'This is ' + bookLine(summary);
+    const p = progress();
+    const here = net.hasLocalBook();
+    const mine = { name: profile()?.futureDisplayName, chapters: Object.values(p.completed).filter(Boolean).length, nice: p.total.nice, naughty: p.total.naughty };
+    // A device that already has a book keeps only one: the two are never added together.
+    $('#have-choice').textContent = here
+      ? `This device already has ${bookLine(mine)} You can keep only one here. If you continue the book from the code, the book on this device is thrown away and its points leave the lists.`
+      : 'Continue this book on this device? Both devices keep working afterwards.';
+    $('#have-take').textContent = here ? 'Keep the book from the code' : 'Continue this book';
+    $('#have-keep').textContent = here ? 'Keep the book on this device' : 'Cancel';
+    $('#have-form').hidden = true;
+    $('#have-confirm').hidden = false;
+    $('#have-take').focus();
+  } catch (e) {
+    status.textContent = '✗ ' + (e.status && e.message ? e.message : 'The North Pole could not be reached. Check the connection and try again.');
+  }
+}
+async function takeHaveBook() {
+  const status = $('#have-status');
+  status.textContent = 'Opening your book…';
+  $('#have-take').disabled = true;
+  try {
+    await net.claimLinkCode(link.peeked);
+    status.textContent = '✓ Done. Opening your book…';
+    setTimeout(() => location.replace(location.pathname), 500);
+  } catch (e) {
+    $('#have-take').disabled = false;
+    status.textContent = '✗ ' + (e.status && e.message ? e.message : 'The North Pole could not be reached. Nothing changed on this device. Try again.');
+  }
 }
 
 // Your standing and achievements. Hidden ones stay secret until earned.
@@ -1149,7 +1243,14 @@ function wire() {
     state.chapter = 0; state.page = 0;
     show('story');
   });
-  window.addEventListener('online', () => net.flushOutbox().catch(() => {}));
+  window.addEventListener('online', () => net.flushOutbox().catch(() => {}).then(() => net.syncBook().catch(() => {})));
+  $('#link-show').onclick = showLinkCode;
+  document.querySelectorAll('[data-action="have-book"]').forEach(b => { b.onclick = () => openHaveBook(); });
+  $('#have-form').addEventListener('submit', e => { e.preventDefault(); checkHaveCode(); });
+  $('#have-code').addEventListener('input', e => { e.target.value = net.normalizeLinkCode(e.target.value); });
+  $('#have-cancel').onclick = () => $('#have-dialog').close();
+  $('#have-keep').onclick = () => $('#have-dialog').close();
+  $('#have-take').onclick = takeHaveBook;
 }
 
 function applyMotion() {
@@ -1179,7 +1280,13 @@ function init() {
   }
   const join = net.normalizeCode(params.get('join'));
   const table = net.normalizeCode(params.get('table'));
-  if (join.length === 4 || table.length === 4) {
+  const linkCode = net.normalizeLinkCode(params.get('link'));
+  if (linkCode) {
+    // Opened from a "Continue on another device" QR code.
+    history.replaceState(null, '', location.pathname);
+    show('story');
+    openHaveBook(linkCode);
+  } else if (join.length === 4 || table.length === 4) {
     $('#join-code').value = join || table;
     show('room');
     enterRoom(join || table);
@@ -1201,6 +1308,11 @@ function init() {
   // An admin deleted this player: the book has wiped itself (store.startOver).
   // Open it again from the start, as a new player.
   window.addEventListener('xg26:deleted', () => { setTimeout(() => location.replace(location.pathname), 0); });
+  // Another device moved the book on (a run, a chapter, a ticket): redraw.
+  window.addEventListener('xg26:book', () => {
+    renderHeader();
+    if (state.view && state.view !== 'settings' && state.view !== 'room') show(state.view);
+  });
   window.addEventListener('xg26:reset', () => {
     const box = $('#rank-news');
     box.querySelector('span').textContent = 'Your scores were reset by the North Pole admin. Points, bests and achievements start again from zero. Your chapters stay open.';

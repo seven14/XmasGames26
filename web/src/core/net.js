@@ -1,7 +1,8 @@
 // Online client: leaderboard and multiplayer rooms (Cloudflare Worker, see
 // worker/). Every call fails soft: offline single player never depends on it.
 
-import { KEYS, read, write, deviceId, displayName, settings, applyReset, resetSeen, startOver } from './store.js';
+import { KEYS, read, write, remove, deviceId, displayName, settings, applyReset, resetSeen, startOver } from './store.js';
+import { BOOK_KEYS, NEWEST_KEYS, DEVICE_SETTINGS, fingerprint, countersOf, addCounters, withCounters, mergeBook, travelling, hasBook } from './sync.js';
 
 const API = new URL('api/', new URL('../../', import.meta.url)).href;
 
@@ -51,6 +52,130 @@ export async function flushOutbox() {
   // Re-read: a reset in the reply has already emptied the queue.
   write(KEYS.outbox, read(KEYS.outbox, []).filter(r => !done.has(r.runId)));
   return (data.accepted || []).length;
+}
+
+// ---------- the book on the server (carry your profile between devices) ----------
+// Every book is kept on the server, so a player can continue it on another
+// phone or a PC with a link code, or with a recovery code from the admin when
+// the old phone is gone. See sync.js for how two copies of a book merge.
+// Book key names are the storage keys without "xg26.", except the certificate.
+const bookKey = name => name === 'profile' ? KEYS.profile : 'xg26.' + name;
+function localKeys() {
+  const keys = {};
+  for (const name of BOOK_KEYS) { const v = read(bookKey(name)); if (v != null) keys[name] = v; }
+  return keys;
+}
+const syncState = () => ({ others: null, fp: {}, stamps: {}, ...(read(KEYS.sync, {}) || {}) });
+const zero = () => addCounters();
+
+// Does this device hold a book worth keeping (a name, chapters or points)?
+export function hasLocalBook() { return hasBook(localKeys()); }
+
+let syncing = null, lastSync = 0;
+// Send this device's copy of the book and take back the merged one. At most
+// every 15 seconds unless forced. Resolves true when the book changed here.
+export function syncBook({ force = false } = {}) {
+  if (!onlineAllowed()) return Promise.resolve(false);
+  if (syncing) return syncing;
+  if (!force && Date.now() - lastSync < 15_000) return Promise.resolve(false);
+  syncing = doSync().finally(() => { syncing = null; lastSync = Date.now(); });
+  return syncing;
+}
+
+async function doSync() {
+  const st = syncState();
+  const sent = travelling(localKeys());
+  const now = Date.now();
+  // Newest-wins keys: stamp the ones that changed here since the last sync.
+  const sentFp = {};
+  for (const name of NEWEST_KEYS) {
+    if (sent[name] === undefined) continue;
+    sentFp[name] = fingerprint(sent[name]);
+    if (sentFp[name] !== st.fp[name]) { st.stamps[name] = now; st.fp[name] = sentFp[name]; }
+  }
+  write(KEYS.sync, st);
+  const others = st.others || zero();
+  const own = addCounters(countersOf(sent.progress), others, -1);
+  const stamps = Object.fromEntries(Object.entries(st.stamps).filter(([k]) => sent[k] !== undefined));
+  const data = await call('book', { method: 'POST', body: { device: deviceId(), seen: resetSeen(), book: { keys: sent, stamps, own } } });
+  if (!data?.book?.keys) return false;
+  return applyServerBook(data.book, data.others || zero(), sentFp);
+}
+
+// Fold the server's book into this device's, keeping anything that changed
+// here while the request was out.
+function applyServerBook(book, othersNow, sentFp) {
+  const st = syncState();                       // re-read: a reset may have cleared `others`
+  const othersBefore = st.others || zero();
+  const local = localKeys();
+  const before = fingerprint(local);
+  const merged = mergeBook({ keys: book.keys, stamps: book.stamps }, { keys: local, stamps: {} });
+  for (const name of BOOK_KEYS) {
+    if (name === 'progress') continue;
+    if (NEWEST_KEYS.includes(name)) {
+      const server = book.keys[name];
+      if (server === undefined) continue;
+      const here = local[name] === undefined ? undefined : fingerprint(travelling({ [name]: local[name] })[name]);
+      if (here !== undefined && here !== sentFp[name]) continue;   // changed during the request: send it next time
+      let value = server;
+      if (name === 'settings') { value = { ...server }; for (const k of DEVICE_SETTINGS) if (local.settings && k in local.settings) value[k] = local.settings[k]; }
+      write(bookKey(name), value);
+      st.fp[name] = fingerprint(server);
+      st.stamps[name] = Number(book.stamps?.[name]) || st.stamps[name] || 0;
+    } else if (merged.keys[name] !== undefined) {
+      write(bookKey(name), merged.keys[name]);
+    }
+  }
+  // Totals: the other devices' share from the server plus this device's own,
+  // including any run finished while the request was out.
+  const localProgress = local.progress || {};
+  const ownNow = addCounters(countersOf(localProgress), othersBefore, -1);
+  const progress = withCounters(merged.keys.progress || localProgress, addCounters(othersNow, ownNow));
+  if (localProgress.pending) progress.pending = localProgress.pending;
+  write(KEYS.progress, progress);
+  st.others = othersNow;
+  write(KEYS.sync, st);
+  const changed = fingerprint(localKeys()) !== before;
+  if (changed) window.dispatchEvent(new CustomEvent('xg26:book'));
+  return changed;
+}
+
+// Settings, "Continue on another device": a 6-character code for 10 minutes.
+export async function newLinkCode() {
+  await syncBook({ force: true });   // the server needs the latest book first
+  return call('link/new', { method: 'POST', body: { device: deviceId() } });
+}
+// "I already have a book": whose book a code opens, before using it.
+export function peekLinkCode(code) {
+  return call('link/peek', { method: 'POST', body: { device: deviceId(), code: normalizeLinkCode(code) } });
+}
+// Use the code: this device continues that book. The book that was here is
+// replaced, never added in; its queued results are dropped.
+export async function claimLinkCode(code) {
+  const data = await call('link/claim', { method: 'POST', body: { device: deviceId(), code: normalizeLinkCode(code) } });
+  const local = settings();
+  for (const name of BOOK_KEYS) remove(bookKey(name));
+  for (const key of [KEYS.outbox, 'xg26.place', 'xg26.runMeta', KEYS.result]) remove(key);
+  const st = { others: data.others || zero(), fp: {}, stamps: {} };
+  for (const [name, value] of Object.entries(data.book?.keys || {})) {
+    if (!BOOK_KEYS.includes(name)) continue;
+    let v = value;
+    if (name === 'settings') { v = { ...value }; for (const k of DEVICE_SETTINGS) v[k] = local[k]; }
+    if (name === 'progress') v = withCounters(value, st.others);
+    write(bookKey(name), v);
+    if (NEWEST_KEYS.includes(name)) { st.fp[name] = fingerprint(value); st.stamps[name] = Number(data.book.stamps?.[name]) || 0; }
+  }
+  if (!data.book?.keys?.settings) write(KEYS.settings, local);
+  write(KEYS.sync, st);
+  return data;
+}
+export const LINK_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';
+export function normalizeLinkCode(code) {
+  return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+// The address a link QR opens: the storybook with the code filled in.
+export function linkUrl(code) {
+  return new URL('../../?link=' + code, import.meta.url).href;
 }
 
 // The family's names for the story (see cast.js). No player data is sent.

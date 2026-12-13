@@ -114,12 +114,14 @@ async function players() {
   const q = encodeURIComponent($('#search').value.trim());
   const { players } = await call('players?q=' + q);
   selected.clear(); updateDelete();
-  table($('#players'), ['', 'Name', 'Id', '★', '◆', 'Runs', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
+  table($('#players'), ['', 'Name', 'Id', '★', '◆', 'Runs', 'Devices', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
     const box = document.createElement('input');
     box.type = 'checkbox'; box.className = 'pick'; box.setAttribute('aria-label', 'Select ' + p.name);
     box.onchange = () => { if (box.checked) selected.set(p.id, p.name); else selected.delete(p.id); updateDelete(); };
     cell(tr, box);
-    cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs); cell(tr, when(p.seen));
+    cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs);
+    cell(tr, devicesCell(p));
+    cell(tr, when(p.seen));
     const state = document.createElement('span');
     if (p.banned) state.append(tag('banned', false));
     if (p.hidden) state.append(tag('hidden', false));
@@ -135,10 +137,57 @@ async function players() {
         const name = prompt('New display name', p.name);
         if (name) await call(`players/${p.id}`, { name });
       }),
+      button('Recovery code', () => recoveryCode(p)),
       button('Reset scores', async () => { if (confirm('Reset this player\'s scores? Their game also clears its points, bests and achievements the next time it goes online. Chapters, name and tickets are kept.')) await call(`players/${p.id}`, { resetScores: true }); })
     );
     cell(tr, actions);
   });
+}
+
+// Devices: how many devices play this book. Open it to see them and unlink
+// one that got the book by mistake (that device starts over as someone new).
+function devicesCell(p) {
+  const d = document.createElement('details');
+  const sum = document.createElement('summary');
+  sum.textContent = `${p.devices || 1} device${(p.devices || 1) === 1 ? '' : 's'}`;
+  d.append(sum);
+  d.addEventListener('toggle', async () => {
+    if (!d.open || d.dataset.loaded) return;
+    d.dataset.loaded = '1';
+    const { devices = [], codes = [] } = await call(`players/${p.id}/devices`);
+    for (const dev of devices) {
+      const line = document.createElement('small');
+      line.textContent = `${dev.short} · ${dev.first ? 'first device' : dev.via === 'recovery' ? 'recovery code' : 'link code'}${dev.linked && !dev.first ? ', linked ' + when(dev.linked) : ''}${dev.seen ? ', seen ' + when(dev.seen) : ''} `;
+      if (!dev.first) line.append(button('Unlink', async () => {
+        if (!confirm(`Unlink device ${dev.short} from ${p.name}? That device's book starts over as a new player. The book stays on the other devices.`)) return;
+        await call(`devices/${dev.id}/unlink`, {});
+      }, 'danger'));
+      d.append(line);
+    }
+    for (const c of codes) {
+      const line = document.createElement('small');
+      line.textContent = `${c.kind} code made ${when(c.created)}: ${c.used_at ? '✓ used ' + when(c.used_at) : c.expires < Date.now() ? 'expired' : 'waiting, ends ' + when(c.expires)}`;
+      d.append(line);
+    }
+  });
+  return d;
+}
+
+// Old phone gone: an 8-character recovery code for the player to type into
+// "I already have a book". Works once, for 24 hours. Every code is logged.
+async function recoveryCode(p) {
+  if (!confirm(`Make a recovery code for ${p.name}? Only do this when you know who is asking. Whoever types it in gets this book on their device.`)) return;
+  const r = await call(`players/${p.id}/recovery`, {});
+  const box = $('#recovery');
+  box.hidden = false;
+  if (!r.ok) { box.textContent = '✗ ' + (r.error || 'No code was made.'); return; }
+  box.replaceChildren();
+  const head = document.createElement('p');
+  head.textContent = `Recovery code for ${r.name || p.name}. Pass it on in person or by text. Works once, until ${when(r.expires)}.`;
+  const code = document.createElement('p');
+  code.className = 'code';
+  code.textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
+  box.append(head, code);
 }
 
 // Delete: removes players and everything they posted, for good. Their game

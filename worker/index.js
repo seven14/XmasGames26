@@ -10,8 +10,12 @@
 import { GAMES } from '../web/src/core/games.js';
 import { cleanCastData } from '../web/src/core/cast.js';
 import * as TR from '../web/src/core/table-rules.js';
+import { mergeBook, bookSummary, travelling, addCounters, sumCounters, COUNTERS, MAX_BOOK_BYTES } from '../web/src/core/sync.js';
 
 const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
+// Link and recovery codes: no vowels (no accidental words), no 0/O or 1/I.
+const LINK_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';
+const LINK_MINUTES = 10, RECOVERY_HOURS = 24;
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
@@ -81,6 +85,19 @@ async function api(request, env, url) {
   // The complete Nice or Naughty List, one page at a time.
   if (path === 'lists' && request.method === 'GET') {
     return forward('lists', { device: url.searchParams.get('device') || '', list: url.searchParams.get('list') || '', page: url.searchParams.get('page') || '1' });
+  }
+
+  // Carry a book between devices (notes: "Carry your profile between devices").
+  if (path === 'book' && request.method === 'POST') {
+    const text = await request.text();
+    if (text.length > MAX_BOOK_BYTES + 4000) return json({ error: 'book too big' }, 413);
+    let body; try { body = JSON.parse(text); } catch (_) { return json({ error: 'bad json' }, 400); }
+    return forward('book', body);
+  }
+  if ((path === 'link/new' || path === 'link/peek' || path === 'link/claim') && request.method === 'POST') {
+    const body = await request.json().catch(() => null);
+    if (!body) return json({ error: 'bad json' }, 400);
+    return forward(path, { device: String(body.device || ''), code: String(body.code || '') });
   }
 
   // Anonymous game popularity for the Lists page.
@@ -170,6 +187,14 @@ export class Registry {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS plays (id TEXT PRIMARY KEY, player TEXT, game TEXT, kind TEXT, difficulty TEXT,
       ms INTEGER, failed INTEGER DEFAULT 0, nice INTEGER DEFAULT 0, naughty INTEGER DEFAULT 0, detail TEXT, at INTEGER, received INTEGER)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS plays_game ON plays (game, kind)');
+    // One player, many devices (December 2026). A device with no row here is
+    // its own player (the id it was born with). Linking a device points it at
+    // another player's id, so runs, lists, rank and resets follow the player.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, player TEXT, via TEXT, linked INTEGER, seen INTEGER);
+      CREATE INDEX IF NOT EXISTS devices_player ON devices (player);
+      CREATE TABLE IF NOT EXISTS link_codes (code TEXT PRIMARY KEY, player TEXT, kind TEXT, created INTEGER, expires INTEGER,
+        used_at INTEGER, used_by TEXT);
+      CREATE TABLE IF NOT EXISTS books (player TEXT PRIMARY KEY, data TEXT, updated INTEGER)`);
     if (fresh) {
       // Older runs become plays, so the stats start with the history we have.
       // Kiosk rows in runs are point awards, not tickets.
@@ -218,6 +243,10 @@ export class Registry {
       'leaderboard': () => this.leaderboard(body),
       'lists': () => this.fullList(body),
       'stats': () => this.stats(),
+      'book': () => this.syncBook(body),
+      'link/new': () => this.newLinkCode(body),
+      'link/peek': () => this.useLinkCode(body, false),
+      'link/claim': () => this.useLinkCode(body, true),
       'rooms/create': () => this.createRoom(body),
       'rooms/check': () => this.checkRoom(body),
       'rooms/update': () => this.updateRoom(body),
@@ -250,6 +279,8 @@ export class Registry {
       const ids = (Array.isArray(results) ? results.slice(0, 20) : []).map(r => String(r?.runId || '').slice(0, 32));
       return json({ accepted: [], rejected: ids, deleted: gone });
     }
+    // The device plays for its player (itself, unless it was linked to a book).
+    device = this.seenDevice(device);
     const p = this.player(device, cleanName(name) || 'Unregistered Elf', ip);
     const reset = p.reset_at || 0;
     // Scores were reset by an admin and this book has not caught up yet: its
@@ -350,7 +381,8 @@ export class Registry {
   // One page of the complete Nice or Naughty List.
   fullList({ device, list, page }) {
     const column = list === 'naughty' ? 'naughty' : 'nice';
-    const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
+    const raw = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
+    const me = this.playerOf(raw);
     const total = this.sql.exec(`SELECT COUNT(*) AS n ${Registry.listQuery(column)}`).one().n;
     const pages = Math.max(1, Math.ceil(total / Registry.PAGE));
     const n = Math.min(pages, Math.max(1, Math.floor(Number(page)) || 1));
@@ -361,7 +393,7 @@ export class Registry {
       const row = this.sql.exec(`SELECT pos FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}, first ASC) AS pos ${Registry.listQuery(column)}) WHERE id = ?`, me).toArray()[0];
       if (row) mine = { position: row.pos, page: Math.ceil(row.pos / Registry.PAGE) };
     }
-    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me), deleted: this.deletedAt(me) });
+    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me), deleted: this.deletedAt(raw) });
   }
 
   // This player's list and rank among everyone (not just the top 5), so
@@ -438,8 +470,164 @@ export class Registry {
   }
 
   leaderboard({ device }) {
-    const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
-    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me), deleted: this.deletedAt(me) });
+    const raw = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
+    const me = this.playerOf(raw);
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me), deleted: this.deletedAt(raw) });
+  }
+
+  // ---------- devices: one player, many devices ----------
+  // Which player a device plays for.
+  playerOf(device) {
+    if (!device) return null;
+    return this.sql.exec('SELECT player FROM devices WHERE id = ?', device).toArray()[0]?.player || device;
+  }
+  // Note that a device was here; the first time, it is its own player.
+  seenDevice(device) {
+    this.sql.exec(`INSERT INTO devices (id, player, via, linked, seen) VALUES (?, ?, 'first', ?, ?)
+      ON CONFLICT (id) DO UPDATE SET seen = excluded.seen`, device, device, Date.now(), Date.now());
+    return this.playerOf(device);
+  }
+  devicesOf(player) {
+    return this.sql.exec('SELECT id, via, linked, seen FROM devices WHERE player = ? ORDER BY linked', player).toArray();
+  }
+
+  // ---------- the book on the server ----------
+  loadBook(player) {
+    const row = this.sql.exec('SELECT data FROM books WHERE player = ?', player).toArray()[0];
+    try { return row ? JSON.parse(row.data) : null; } catch (_) { return null; }
+  }
+  saveBook(player, book) {
+    const data = JSON.stringify(book);
+    if (data.length > MAX_BOOK_BYTES * 2) return false;
+    this.sql.exec('INSERT INTO books (player, data, updated) VALUES (?, ?, ?) ON CONFLICT (player) DO UPDATE SET data = excluded.data, updated = excluded.updated',
+      player, data, Date.now());
+    return true;
+  }
+  // An admin reset: the server's copy drops its points too, keeping chapters.
+  resetBook(player, at) {
+    const book = this.loadBook(player);
+    if (!book) return;
+    const progress = book.keys?.progress || {};
+    book.keys = { ...book.keys, progress: { completed: progress.completed || {}, reset: at } };
+    book.counters = {};
+    this.saveBook(player, mergeBook(book, {}));
+  }
+
+  // A device sends its copy of the book; it gets back the merged book and
+  // the other devices' share of the running totals.
+  //   { device, seen, book: { keys, stamps, own } } -> { book: { keys, stamps }, others, reset }
+  syncBook({ device, seen, book, ip }) {
+    if (typeof device !== 'string' || !/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
+    const gone = this.deletedAt(device);
+    if (gone) return json({ deleted: gone });
+    if (this.limited('book-dev:' + device, 20, 60_000) || this.limited('book-ip:' + ip, 120, 60_000)) return json({ error: 'slow down' }, 429);
+    if (!book || typeof book !== 'object' || !book.keys || typeof book.keys !== 'object') return json({ error: 'no book' }, 400);
+    const player = this.seenDevice(device);
+    const keys = travelling(book.keys);
+    // The player shows in the admin console (for a recovery code) even
+    // before their first scored run.
+    this.player(player, cleanName(keys.profile?.futureDisplayName || keys.profile?.username) || 'Unregistered Elf', ip);
+    const reset = this.resetAt(player);
+    // A book that has not caught up with an admin reset sends no points;
+    // the reply's `reset` tells it to clear its own.
+    const stale = reset && !(Number(seen) >= reset);
+    if (keys.progress) keys.progress = { ...keys.progress, reset: Math.max(Number(keys.progress.reset) || 0, stale ? 0 : reset) };
+    const own = addCounters(book.own || {});
+    for (const k of COUNTERS) if (!Number.isFinite(own[k]) || Math.abs(own[k]) > 1e9) own[k] = 0;
+    const stamps = {};
+    for (const [k, v] of Object.entries(book.stamps || {})) if (Number(v) > 0) stamps[k] = Math.min(Number(v), Date.now() + 60_000);
+    const stored = this.loadBook(player) || { keys: {}, stamps: {}, counters: {} };
+    if (reset) stored.keys = { ...stored.keys, progress: { ...(stored.keys?.progress || { completed: {} }), reset: Math.max(Number(stored.keys?.progress?.reset) || 0, reset) } };
+    const merged = mergeBook(stored, { keys, stamps, counters: { [device]: { ...own, reset: stale ? 0 : (Number(seen) || 0) } } });
+    if (!this.saveBook(player, merged)) return json({ error: 'book too big' }, 413);
+    return json({ book: { keys: merged.keys, stamps: merged.stamps }, others: sumCounters(merged.counters, device), reset });
+  }
+
+  // ---------- link and recovery codes ----------
+  makeCode(length) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const bytes = crypto.getRandomValues(new Uint8Array(length));
+      const code = [...bytes].map(b => LINK_ALPHABET[b % LINK_ALPHABET.length]).join('');
+      if (!this.sql.exec('SELECT 1 FROM link_codes WHERE code = ?', code).toArray().length) return code;
+    }
+    return null;
+  }
+  issueCode(player, kind) {
+    const now = Date.now();
+    this.sql.exec('DELETE FROM link_codes WHERE expires < ?', now - 7 * 86400_000);
+    // One live code of each kind per player: a new one replaces the last.
+    this.sql.exec('UPDATE link_codes SET expires = ? WHERE player = ? AND kind = ? AND used_at IS NULL AND expires > ?', now, player, kind, now);
+    const code = this.makeCode(kind === 'recovery' ? 8 : 6);
+    if (!code) return null;
+    const expires = now + (kind === 'recovery' ? RECOVERY_HOURS * 3600_000 : LINK_MINUTES * 60_000);
+    this.sql.exec('INSERT INTO link_codes (code, player, kind, created, expires) VALUES (?, ?, ?, ?, ?)', code, player, kind, now, expires);
+    return { code, expires };
+  }
+  // Is this player still here (not deleted)?
+  livePlayer(player) {
+    return !!player && !this.deletedAt(player) && (this.sql.exec('SELECT 1 FROM players WHERE id = ?', player).toArray().length > 0 || !!this.loadBook(player));
+  }
+
+  // Settings, "Continue on another device": a 6-character code, 10 minutes, once.
+  newLinkCode({ device, ip }) {
+    if (!/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
+    const gone = this.deletedAt(device);
+    if (gone) return json({ deleted: gone });
+    if (this.limited('link-new:' + device, 10, 600_000) || this.limited('link-new-ip:' + ip, 30, 600_000)) return json({ error: 'slow down' }, 429);
+    const player = this.playerOf(device);
+    if (!this.livePlayer(player)) return json({ error: 'This book has not reached the North Pole yet. Go online for a moment, then try again.' }, 409);
+    if (this.sql.exec('SELECT banned FROM players WHERE id = ?', player).toArray()[0]?.banned) return json({ error: 'banned' }, 403);
+    const issued = this.issueCode(player, 'link');
+    if (!issued) return json({ error: 'no free codes' }, 503);
+    return json(issued);
+  }
+
+  // "I already have a book": look at a code (peek), then use it (claim).
+  useLinkCode({ device, code, ip }, claim) {
+    if (!/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
+    // A whole family on one Wi-Fi shares an address; codes are 28^6 and up, so
+    // even the per-network limit leaves guessing hopeless.
+    if (this.limited('link-try:' + ip, 100, 600_000) || this.limited('link-try-dev:' + device, 20, 600_000)) {
+      return json({ error: 'Too many tries. Wait ten minutes, then try again.' }, 429);
+    }
+    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const row = (clean.length === 6 || clean.length === 8)
+      ? this.sql.exec('SELECT * FROM link_codes WHERE code = ?', clean).toArray()[0] : null;
+    const now = Date.now();
+    if (!row || row.used_at || row.expires < now || !this.livePlayer(row.player)) {
+      if (claim) this.log('link', { failed: true, device: device.slice(0, 8), code: clean.slice(0, 8) });
+      return json({ error: 'That code did not work. Codes work once, and only for a short time. Make a new one and try again.' }, 404);
+    }
+    if (this.playerOf(device) === row.player) return json({ error: 'This device already has that book.' }, 409);
+    const book = this.loadBook(row.player) || { keys: {}, stamps: {}, counters: {} };
+    if (!claim) return json({ kind: row.kind, summary: bookSummary(book) });
+    // Claim: this device now plays for that player.
+    this.sql.exec('UPDATE link_codes SET used_at = ?, used_by = ? WHERE code = ?', now, device, clean);
+    this.leaveOldBook(device);
+    this.sql.exec(`INSERT INTO devices (id, player, via, linked, seen) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET player = excluded.player, via = excluded.via, linked = excluded.linked, seen = excluded.seen`,
+      device, row.player, row.kind, now, now);
+    const name = this.sql.exec('SELECT name FROM players WHERE id = ?', row.player).toArray()[0]?.name || null;
+    this.log('link', { player: row.player.slice(0, 8), name, device: device.slice(0, 8), via: row.kind });
+    // No top-level `reset` here: the book's own progress carries it, and the
+    // book on this device is about to be replaced, not reset.
+    return json({ book: { keys: book.keys || {}, stamps: book.stamps || {} }, others: sumCounters(book.counters) });
+  }
+
+  // A device that picks another book leaves its own behind. If nobody else
+  // plays that book, its runs leave the lists (books are never added together).
+  // The device id is not marked deleted: it lives on under the new book.
+  leaveOldBook(device) {
+    const old = this.playerOf(device);
+    const others = this.sql.exec('SELECT COUNT(*) AS n FROM devices WHERE player = ? AND id != ?', old, device).one().n;
+    if (others > 0) return;
+    for (const r of this.sql.exec('SELECT code FROM rooms WHERE host = ? AND closed = 0', old).toArray()) this.closeRoom(r.code);
+    this.sql.exec('DELETE FROM runs WHERE player = ?', old);
+    this.sql.exec('DELETE FROM bests WHERE player = ?', old);
+    this.sql.exec('DELETE FROM plays WHERE player = ?', old);
+    this.sql.exec('DELETE FROM players WHERE id = ?', old);
+    this.sql.exec('DELETE FROM books WHERE player = ?', old);
+    this.sql.exec('UPDATE link_codes SET expires = ? WHERE player = ? AND used_at IS NULL', Date.now(), old);
   }
 
   // When an admin deleted this device's player (0 = not deleted).
@@ -460,7 +648,12 @@ export class Registry {
       this.sql.exec('DELETE FROM bests WHERE player = ?', id);
       this.sql.exec('DELETE FROM plays WHERE player = ?', id);
       this.sql.exec('DELETE FROM players WHERE id = ?', id);
-      this.sql.exec('INSERT INTO deleted (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', id, now);
+      this.sql.exec('DELETE FROM books WHERE player = ?', id);
+      this.sql.exec('UPDATE link_codes SET expires = ? WHERE player = ? AND used_at IS NULL', now, id);
+      // Every device that played this book starts over, and none can link back to it.
+      const devices = new Set([id, ...this.sql.exec('SELECT id FROM devices WHERE player = ?', id).toArray().map(d => d.id)]);
+      this.sql.exec('DELETE FROM devices WHERE player = ? OR id = ?', id, id);
+      for (const d of devices) this.sql.exec('INSERT INTO deleted (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', d, now);
     }
     return removed;
   }
@@ -513,18 +706,20 @@ export class Registry {
       if (!/^[a-f0-9]{16}$/.test(id) || !game?.table || typeof r.device !== 'string' || !/^[a-f0-9]{32}$/.test(r.device)) continue;
       if (this.deletedAt(r.device)) continue;
       if (this.sql.exec('SELECT 1 FROM runs WHERE id = ?', id).toArray().length) { accepted.push(id); continue; }
-      const p = this.player(r.device, cleanName(r.name) || 'Unregistered Elf', 'table');
+      // Shares follow the player, whichever of their devices sat at the table.
+      const pid = this.seenDevice(r.device);
+      const p = this.player(pid, cleanName(r.name) || 'Unregistered Elf', 'table');
       const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
       let status = 'ok';
       if (!(nice >= 0 && nice <= game.maxNice && naughty >= 0 && naughty <= game.maxNaughty)) status = 'over cap';
       else if (p.banned) status = 'banned';
       this.sql.exec('INSERT INTO runs (id, player, game, nice, naughty, at, received, ip, status, toll) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
-        id, r.device, game.id, nice || 0, naughty || 0, Date.now(), Date.now(), 'table', status);
+        id, pid, game.id, nice || 0, naughty || 0, Date.now(), Date.now(), 'table', status);
       if (status !== 'ok') { if (status === 'over cap') this.log('flag', { why: 'table share over cap', code, round, device: r.device, nice, naughty }); continue; }
       this.sql.exec(`INSERT INTO bests (player, game, nice, naughty, at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (player, game) DO UPDATE SET nice = MAX(nice, excluded.nice), naughty = MAX(naughty, excluded.naughty), at = excluded.at`,
-        r.device, game.id, nice, naughty, Date.now());
-      this.play(id, r.device, game.id, 'run', { difficulty: r.difficulty, failed: r.failed, nice, naughty,
+        pid, game.id, nice, naughty, Date.now());
+      this.play(id, pid, game.id, 'run', { difficulty: r.difficulty, failed: r.failed, nice, naughty,
         detail: { table: String(r.mode || '').slice(0, 12), own: Math.max(0, Math.round(Number(r.own)) || 0), walkout: !!r.walkout, code: String(code || '').slice(0, 4) } });
       accepted.push(id);
     }
@@ -564,7 +759,8 @@ export class Registry {
     if (route === 'players') {
       const q = '%' + String(body.query?.q || '') + '%';
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
-        (SELECT COUNT(*) FROM runs r WHERE r.player = p.id) AS runs FROM players p LEFT JOIN bests b ON b.player = p.id
+        (SELECT COUNT(*) FROM runs r WHERE r.player = p.id) AS runs,
+        MAX(1, (SELECT COUNT(*) FROM devices d WHERE d.player = p.id)) AS devices FROM players p LEFT JOIN bests b ON b.player = p.id
         WHERE p.name LIKE ? OR p.id LIKE ? GROUP BY p.id ORDER BY p.seen DESC LIMIT 100`, q, q).toArray() });
     }
     if (route === 'players/delete') {
@@ -575,6 +771,34 @@ export class Registry {
       return json({ ok: true, removed });
     }
     let m;
+    // Old phone gone: an 8-character recovery code, 24 hours, once. Logged.
+    if ((m = route.match(/^players\/([a-f0-9]{32})\/recovery$/))) {
+      const id = m[1];
+      const p = this.sql.exec('SELECT name FROM players WHERE id = ?', id).toArray()[0];
+      if (!this.livePlayer(id)) return json({ error: 'No such player.' }, 404);
+      const issued = this.issueCode(id, 'recovery');
+      if (!issued) return json({ error: 'no free codes' }, 503);
+      this.log('recovery', { player: id.slice(0, 8), name: p?.name || null, code: issued.code, expires: issued.expires });
+      return json({ ok: true, ...issued, name: p?.name || null });
+    }
+    if ((m = route.match(/^players\/([a-f0-9]{32})\/devices$/))) {
+      const id = m[1];
+      const list = this.devicesOf(id);
+      if (!list.some(d => d.id === id) && this.livePlayer(id)) list.unshift({ id, via: 'first', linked: null, seen: null });
+      const codes = this.sql.exec('SELECT kind, created, expires, used_at FROM link_codes WHERE player = ? ORDER BY created DESC LIMIT 10', id).toArray();
+      return json({ devices: list.map(d => ({ id: d.id, short: d.id.slice(0, 8), via: d.via, linked: d.linked, seen: d.seen, first: d.id === id })), codes });
+    }
+    // Unlink a device that got a book by mistake: it starts over as someone new.
+    // A player's first device cannot be unlinked (delete the player instead).
+    if ((m = route.match(/^devices\/([a-f0-9]{32})\/unlink$/))) {
+      const d = m[1];
+      const row = this.sql.exec('SELECT player FROM devices WHERE id = ?', d).toArray()[0];
+      if (!row || row.player === d) return json({ error: 'That is not a linked device.' }, 400);
+      this.sql.exec('DELETE FROM devices WHERE id = ?', d);
+      this.sql.exec('INSERT INTO deleted (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', d, Date.now());
+      this.log('admin', { unlinked: d.slice(0, 8), player: row.player.slice(0, 8) });
+      return json({ ok: true });
+    }
     if ((m = route.match(/^players\/([a-f0-9]{32})$/))) {
       const id = m[1];
       if ('banned' in body) this.sql.exec('UPDATE players SET banned = ? WHERE id = ?', body.banned ? 1 : 0, id);
@@ -584,6 +808,7 @@ export class Registry {
         this.sql.exec('UPDATE players SET reset_at = ? WHERE id = ?', Date.now(), id);
         this.sql.exec('DELETE FROM bests WHERE player = ?', id);
         this.sql.exec("UPDATE runs SET status = 'reset' WHERE player = ? AND status = 'ok'", id);
+        this.resetBook(id, this.resetAt(id));
       }
       if (body.banned) { // banning a player also closes rooms they host
         for (const r of this.sql.exec('SELECT code FROM rooms WHERE host = ? AND closed = 0', id).toArray()) this.closeRoom(r.code);
