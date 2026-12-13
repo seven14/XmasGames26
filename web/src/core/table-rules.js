@@ -1,0 +1,144 @@
+// Table play rules, shared by the Worker's Room (worker/index.js), the table
+// page (web/table/) and the tests. Pure functions only: no DOM, no storage.
+//
+// A table seats up to 4 players. They vote on a game, a mode and a
+// difficulty, play the same seeded round on their own phones, and the round's
+// ★ nice goes into one pot that is split evenly. The host gets what can't be
+// split. ◆ naughty is never split. See notes/multiplayer-design.md (project
+// files) and the "Table play" section of notes/scoring-mechanics.md.
+
+import { GAMES } from './games.js';
+
+export const MAX_SEATS = 4;
+
+// Seats are told apart by shape, pattern and name, never by colour alone.
+export const SEATS = [
+  { shape: 'circle', symbol: '●', colour: '#8fc7ff', pattern: 'stripes' },
+  { shape: 'triangle', symbol: '▲', colour: '#ffb454', pattern: 'dots' },
+  { shape: 'square', symbol: '■', colour: '#ffe07a', pattern: 'checks' },
+  { shape: 'diamond', symbol: '◆', colour: '#c9a8ff', pattern: 'plain' }
+];
+// ◆ is the naughty symbol too, so seat 4 is written "Diamond seat" in text.
+export const seatLabel = i => ['Circle', 'Triangle', 'Square', 'Diamond'][i] + ' seat';
+
+export const MODES = {
+  rivalry: { id: 'rivalry', name: 'Sibling Rivalry', line: 'Same round for everyone. Highest score wins the crown.' },
+  effort: { id: 'effort', name: 'Family Effort', line: 'One team. A team bonus for a strong average.' }
+};
+
+// Family Effort team bonus, per player, by the team's average share of
+// its best possible score.
+export const TIERS = [
+  { id: 'gold', name: 'Gold tray', min: 0.7, bonus: 150 },
+  { id: 'silver', name: 'Silver tray', min: 0.5, bonus: 100 },
+  { id: 'bronze', name: 'Bronze tray', min: 0.3, bonus: 50 }
+];
+
+export const VOTE_MS = 20_000;       // the vote closes early once everyone has voted
+export const READY_MS = 15_000;      // ready check, then everyone goes to the game
+export const LOAD_MS = 20_000;       // waiting for phones to open the game page
+export const COUNTDOWN_MS = 3_000;   // start = server time + this
+export const FINISH_MS = 120_000;    // after the first result, how long the rest get
+export const DROP_MS = 60_000;       // a seat is kept this long after a dropped connection
+export const SANTA_MS = 150_000;     // longest wait for the table's Santa After Hours trip
+
+// Games the table can play right now: those with a `table` entry in games.js.
+export function tableGames(players = 2) {
+  return Object.values(GAMES).filter(g => g.table && players >= g.table.players[0] && players <= g.table.players[1]);
+}
+
+// Tally one field of the ballots. Returns { value, tie, counts }.
+// Ties are broken with `random` (0..1), and the result says it was a tie.
+export function tallyField(values, allowed, fallback, random = Math.random) {
+  const counts = {};
+  for (const v of values) if (allowed.includes(v)) counts[v] = (counts[v] || 0) + 1;
+  const top = Math.max(0, ...Object.values(counts));
+  if (!top) return { value: fallback, tie: false, counts };
+  const leaders = allowed.filter(v => counts[v] === top);
+  if (leaders.length === 1) return { value: leaders[0], tie: false, counts };
+  return { value: leaders[Math.min(leaders.length - 1, Math.floor(random() * leaders.length))], tie: true, tied: leaders, counts };
+}
+
+// Decide the round from the ballots: { game, mode, difficulty } per voter.
+export function tally(ballots, players, random = Math.random) {
+  const games = tableGames(players).map(g => g.id);
+  const list = Object.values(ballots || {}).filter(b => b && games.includes(b.game));
+  if (!list.length) return null;
+  const game = tallyField(list.map(b => b.game), games, games[0], random);
+  const t = GAMES[game.value].table;
+  const mode = tallyField(list.map(b => b.mode), t.modes, t.modes[0], random);
+  const difficulty = tallyField(list.map(b => b.difficulty), t.difficulties.map(d => d.id), t.difficulty, random);
+  return { game: game.value, mode: mode.value, difficulty: difficulty.value, ties: { game: game.tie ? game.tied : null, mode: mode.tie ? mode.tied : null, difficulty: difficulty.tie ? difficulty.tied : null }, counts: game.counts };
+}
+
+// Split a finished round.
+//   rows: [{ seat, nice, naughty, bestPossible, walkout, failed }] for every
+//         player who is in the split (dropped and kicked players are left out
+//         before this is called). nice/naughty are the player's own run.
+//   hostSeat: who gets the leftover (if they are in the split).
+// Returns { pot, share, leftover, tier, bonus, rows: [{ ...row, place, share, lowest }] }.
+export function split(gameId, mode, rows, hostSeat, { santa = false } = {}) {
+  const game = GAMES[gameId];
+  const maxNice = game?.maxNice ?? 1000, maxNaughty = game?.maxNaughty ?? 500;
+  const clean = rows.map(r => ({
+    ...r,
+    nice: r.walkout ? 0 : clampInt(r.nice, 0, maxNice),
+    naughty: clampInt(r.naughty, 0, maxNaughty),
+    bestPossible: clampInt(r.bestPossible, 0, maxNice) || maxNice
+  }));
+  const n = clean.length;
+  if (!n) return { pot: 0, share: 0, leftover: 0, tier: null, bonus: 0, rows: [] };
+  let tier = null, bonus = 0;
+  if (mode === 'effort') {
+    const average = clean.reduce((s, r) => s + r.nice / r.bestPossible, 0) / n;
+    tier = TIERS.find(t => average >= t.min) || null;
+    bonus = tier ? tier.bonus * n : 0;
+  }
+  const pot = clean.reduce((s, r) => s + r.nice, 0) + bonus;
+  const share = Math.min(maxNice, Math.floor(pot / n));
+  const leftover = pot - share * n > 0 && share < maxNice ? Math.min(pot % n, maxNice - share) : 0;
+  const receiver = clean.some(r => r.seat === hostSeat) ? hostSeat : clean[0].seat;
+  // Places by own score; ties share the higher place.
+  const sorted = clean.map(r => r.nice).sort((a, b) => b - a);
+  const low = Math.min(...clean.map(r => r.nice));
+  return {
+    pot, share, leftover, tier: tier && { id: tier.id, name: tier.name, bonus: tier.bonus }, bonus,
+    rows: clean.map(r => ({
+      ...r,
+      place: sorted.indexOf(r.nice) + 1,
+      share: share + (r.seat === receiver ? leftover : 0),
+      host: r.seat === receiver,
+      lowest: santa && n > 1 && r.nice === low
+    }))
+  };
+}
+
+function clampInt(v, lo, hi) {
+  const x = Math.round(Number(v) || 0);
+  return Math.max(lo, Math.min(hi, x));
+}
+
+// Seeded random numbers (mulberry32), the same on every phone.
+export function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// A cookie outline small enough for one room message: at most 64 points,
+// whole numbers inside the 300 × 300 board.
+export function packCookie(points) {
+  if (!Array.isArray(points) || points.length < 8) return null;
+  const step = Math.max(1, Math.ceil(points.length / 64));
+  const out = [];
+  for (let i = 0; i < points.length; i += step) {
+    const [x, y] = points[i] || [];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    out.push([Math.max(0, Math.min(300, Math.round(x))), Math.max(0, Math.min(300, Math.round(y)))]);
+  }
+  return out.length >= 8 ? out : null;
+}

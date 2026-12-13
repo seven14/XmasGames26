@@ -14,6 +14,9 @@
 //   maxNaughty    cap on naughty points for one run
 //   multiplayer   'none' | 'optional' | 'required'
 //   players       [min, max] when multiplayer is not 'none'
+//   table         games a table can vote for (see table-rules.js): players
+//                 [min, max] (a table seats 4), modes (ids in MODES),
+//                 difficulties [{ id, label }] and the default difficulty
 //   sensors       sensors the game can use; all must have a manual fallback
 //   nativePolish  0..1, how polished the imported demo looks on its own.
 //                 The storybook lifts low-polish games up to the shared
@@ -78,7 +81,13 @@ export const GAMES = {
     maxNice: 1000,      // a perfect No Crumbs for Appeals order is about 940
     maxNaughty: 500,    // 50 per rejected cookie, 100 per unboxed cookie at timeout
     scale: 1,
-    multiplayer: 'none',
+    multiplayer: 'optional',
+    players: [2, 4],
+    table: {
+      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'normal',
+      difficulties: [{ id: 'gentle', label: 'Dough Not Panic' }, { id: 'normal', label: 'In Crumbtempt' }, { id: 'hard', label: 'No Crumbs for Appeals' }],
+      twist: { rivalry: 'Bake-Off: every player’s own cookie is in the order, the same order on every phone.', effort: 'Bake Sale Rush: box as many cookies as the team can before the kitchen closes. Every player’s cookie is in the queue.' }
+    },
     sensors: [],
     nativePolish: 0.75
   },
@@ -156,7 +165,13 @@ export const GAMES = {
     maxNice: 1000,
     maxNaughty: 500,    // capped in the game too
     scale: 1,
-    multiplayer: 'none',   // single player for the beta; the bot modes are standalone only
+    multiplayer: 'optional',   // table play; the bot modes stay standalone only
+    players: [2, 4],
+    table: {
+      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'medium',
+      difficulties: [{ id: 'easy', label: 'Participation Trophy' }, { id: 'medium', label: 'Festively Delusional' }, { id: 'hard', label: 'Certified Sleigh Wreck' }, { id: 'expert', label: 'Biblically Accurate Caroler' }],
+      twist: { rivalry: 'Battle of the Bands: the same carol and chart for everyone, scores live at the top.', effort: 'Choir Night: everyone sings the same carol; a strong team average earns the team bonus.' }
+    },
     sensors: [],
     nativePolish: 0.85
   },
@@ -209,7 +224,13 @@ export const GAMES = {
     maxNice: 1000,
     maxNaughty: 500,    // 50 per mismatch past the free ones
     scale: 1,
-    multiplayer: 'none',   // single player for the beta
+    multiplayer: 'optional',
+    players: [2, 4],
+    table: {
+      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'store-credit-only',
+      difficulties: [{ id: 'gift-receipt-enclosed', label: 'Gift Receipt Enclosed' }, { id: 'store-credit-only', label: 'Store Credit Only' }, { id: 'manager-override', label: 'Manager Override' }, { id: 'you-bought-this-where', label: 'You Bought This Where?' }],
+      twist: { rivalry: 'Straight Race: the same deal on every phone. Clear it first and best.', effort: 'Returns Desk: everyone clears the same deal; a strong team average earns the team bonus.' }
+    },
     sensors: [],
     nativePolish: 0.9
   },

@@ -52,11 +52,43 @@ let view = { scale: 1, x: 0, y: 0 };
 const TOUCH = { reach: 64, lift: 38, tolerance: 1.35 };
 let tipOffset = [0, 0], touchStroke = false;
 
-const current = () => order[Math.min(completed, order.length - 1)];
+// ---------- table play (XG26.context.table, see src/core/table.js) ----------
+// Every seated player's own cookie joins the stock cutters, in one seeded
+// order that is the same on every phone. Sibling Rivalry (Bake-Off): cut the
+// whole order, scored per cookie so a longer order pays the same as four.
+// Family Effort (Bake Sale Rush): box as many as you can before the kitchen
+// closes; the queue goes round again.
+const table = ctxInfo.table || null;
+const rush = table?.mode === 'effort';
+const RUSH = { perCookie: 0.75 };   // Bake Sale Rush: each boxed cookie pays 75% of a solo cookie, no time bonus
+let perCookieScale = 1;
+const STAR = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 48 : 105, a = -Math.PI / 2 + i * Math.PI / 5; return [Math.round(150 + r * Math.cos(a)), Math.round(150 + r * Math.sin(a))]; });
+function tableRng(seed) {
+  let x = seed >>> 0;
+  return () => { x = (x + 0x6D2B79F5) | 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function setUpTable() {
+  const random = tableRng(table.seed);
+  const stock = order.slice(0, 3).map(c => ({ name: c.name, angle: c.angle, points: c.points }));
+  const theirs = (table.players || []).map(p => {
+    const pts = table.cookies?.[p.seat];
+    const name = (p.seat === table.seat ? 'Your' : p.name + '’s') + ' Cookie';
+    return pts?.length >= 8 ? { name, points: pts.map(q => rotate(q, 90)), maker: p.seat } : { name: name + ' (stand-in star)', points: STAR, maker: p.seat };
+  });
+  const all = stock.concat(theirs);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  all.forEach(c => { c.angle = c.angle ?? (Math.round(random() * 16) - 8) * 10; c.samples = outline(c.points); });
+  order.splice(0, order.length, ...all);
+  perCookieScale = rush ? RUSH.perCookie : 4 / order.length;
+}
+if (table) setUpTable();
+
+const current = () => order[rush ? completed % order.length : Math.min(completed, order.length - 1)];
 const nearest = (p, samples) => Math.sqrt(samples.reduce((best, q) => Math.min(best, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2), Infinity));
 
 function useCookie(shape) {
   custom = shape;
+  if (table) return;   // at a table the order comes from the table (setUpTable)
   const finale = order.at(-1);
   finale.points = custom.map(p => rotate(p, 90));
   finale.samples = outline(finale.points);
@@ -218,7 +250,7 @@ function setStage(next, message) {
   get('cookie').textContent = settingUp ? 'Your Cookie' : current().name;
   get('settings').hidden = framed || stage !== 'ready';
   get('points').textContent = points + ' pts';
-  get('count').textContent = completed + ' / ' + order.length;
+  get('count').textContent = rush ? completed + ' boxed' : completed + ' / ' + order.length;
   get('actions').replaceChildren();
   get('feedback').textContent = message || '';
   if (next === 'idle') {
@@ -234,7 +266,8 @@ function setStage(next, message) {
     button('Practice', () => start(true), false, 'practice');
     button('Redraw', () => { pad.clear(); setStage('design'); }, false, 'redraw');
   } else if (next === 'trace') {
-    note.textContent = completed === order.length - 1
+    note.textContent = table ? 'Up next: ' + current().name + '. Start at the START pin and trace it in one stroke.'
+      : completed === order.length - 1
       ? 'Surprise! Cut out the cookie you drew. Start at the START pin.'
       : coarse() ? 'Put your finger on the FINGER ring. The cutter tip floats above it. Trace the whole outline in one stroke.' : 'Start at the START pin. Follow the whole dashed outline in one stroke.';
   } else if (next === 'judge') {
@@ -248,7 +281,7 @@ function setStage(next, message) {
     if (accepted) button('Box cookie · +' + cookiePoints + ' pts', box, true, 'box-cookie');
     else { button('Retry cut', () => resetCut(), true, 'retry-cut'); button('Rotate again', () => setStage('judge'), false, 'rotate-again'); }
   } else if (next === 'end') {
-    note.textContent = completed === order.length ? 'All four passed inspection.' : 'Time’s up. Your order needed four approved cookies.';
+    note.textContent = rush ? 'The kitchen is closed. ' + completed + ' boxed.' : completed === order.length ? 'All ' + order.length + ' passed inspection.' : 'Time’s up. Your order needed ' + order.length + ' approved cookies.';
     get('feedback').textContent = (finishBonus ? '+' + finishBonus + ' time bonus · ' : '') + rejects + ' rejected ' + (rejects === 1 ? 'submission' : 'submissions');
     if (!framed) { button('Play again', () => start(practice), true, 'play-again'); button('Menu', () => setStage('ready'), false, 'menu'); }
   }
@@ -267,7 +300,7 @@ function resetCut(message) {
 }
 
 function start(untimed) {
-  if (!custom.length) { startAfterDesign = true; practice = untimed; pad.clear(); setStage('design'); return; }
+  if (!custom.length && !table) { startAfterDesign = true; practice = untimed; pad.clear(); setStage('design'); return; }
   startAfterDesign = false;
   practice = untimed; completed = 0; rejects = 0; points = 0; finishBonus = 0; lastScore = -1;
   if (!framed) difficulty = get('level').value;
@@ -289,7 +322,7 @@ function inspect() {
   const score = quality();
   if (expired()) return;
   accepted = score >= rules.pass;
-  cookiePoints = accepted ? Math.round(score * rules.multiplier) : 0;
+  cookiePoints = accepted ? Math.round(score * rules.multiplier * perCookieScale) : 0;
   if (!accepted) rejects++;
   audio.cue(accepted ? 'success' : 'buzzer');
   setStage('verdict', score + '% match · ' + (accepted ? '✓ The court approves.' : '✗ This cookie is making a statement.'));
@@ -307,7 +340,7 @@ function box() {
   points += cookiePoints;
   completed++;
   audio.cue('click');
-  if (completed === order.length) {
+  if (!rush && completed === order.length) {
     finishBonus = practice ? 0 : Math.round(rules.perSecond * Math.floor((deadline - performance.now()) / 1000));
     points += finishBonus;
     finish();
@@ -315,7 +348,7 @@ function box() {
 }
 
 function naughty() {
-  const unboxed = completed < order.length && !practice ? order.length - completed : 0;
+  const unboxed = completed < order.length && !practice && !rush ? order.length - completed : 0;
   return Math.min(NAUGHTY.cap, rejects * NAUGHTY.perReject + unboxed * NAUGHTY.perUnboxed);
 }
 function emitScore() {
@@ -326,6 +359,7 @@ function emitScore() {
 
 function finish() {
   setStage('end');
+  if (rush) return finishRush();
   const filled = completed === order.length;
   const outcome = practice ? 'practice' : filled ? 'completed' : 'timeout';
   const level = LEVELS[difficulty];
@@ -336,11 +370,11 @@ function finish() {
     practice,
     title: practice ? 'Practice over' : filled ? 'Order filled!' : 'Kitchen closed!',
     summary: filled
-      ? (rejects ? `All four cookies boxed, after ${rejects} rejected ${rejects === 1 ? 'submission' : 'submissions'}.` : 'All four cookies boxed. The court has no notes.')
-      : `Time ran out with ${completed} of 4 cookies boxed. The rest went out as crumbs.`,
+      ? (rejects ? `All ${order.length} cookies boxed, after ${rejects} rejected ${rejects === 1 ? 'submission' : 'submissions'}.` : `All ${order.length} cookies boxed. The court has no notes.`)
+      : `Time ran out with ${completed} of ${order.length} cookies boxed. The rest went out as crumbs.`,
     lines: [
       ['Difficulty', practice ? `${level.label} (practice)` : level.label],
-      ['Cookies boxed', `${completed} of 4`],
+      ['Cookies boxed', `${completed} of ${order.length}`],
       ['Cookie points', String(points - finishBonus)],
       ['Time bonus', practice ? 'None in practice' : `+${finishBonus}`],
       ['Rejected submissions', String(rejects)]
@@ -349,6 +383,20 @@ function finish() {
       outcome, difficulty, mode: practice ? 'practice' : 'timed', total: points, timeBonus: finishBonus,
       cookiesBoxed: completed, rejected: rejects, failed: outcome === 'timeout', bestPossible: bestPossible(level)
     }
+  });
+}
+
+// Bake Sale Rush ends when the kitchen closes; whatever is boxed counts.
+function finishRush() {
+  const level = LEVELS[difficulty];
+  const nice = Math.min(1000, points);
+  XG?.emit('score', { nice, naughty: naughty() });
+  XG?.end({
+    nice, naughty: naughty(),
+    title: completed ? 'Kitchen closed!' : 'Nothing boxed',
+    summary: `You boxed ${completed} ${completed === 1 ? 'cookie' : 'cookies'} for the bake sale before the kitchen closed.`,
+    lines: [['Difficulty', level.label], ['Cookies boxed', String(completed)], ['Cookie points', String(nice)], ['Rejected submissions', String(rejects)]],
+    details: { outcome: 'rush', difficulty, mode: 'table-effort', total: nice, cookiesBoxed: completed, rejected: rejects, failed: completed === 0, bestPossible: bestPossible(level) }
   });
 }
 
@@ -513,6 +561,10 @@ if (framed) {
         c.restore();
       }
     },
+    tableNote: t => t.mode === 'effort'
+      ? 'Bake Sale Rush: every player’s cookie is in the queue. Box as many as you can before the kitchen closes; the team shares the total.'
+      : 'Bake-Off: ' + order.length + ' cookies, including every player’s own, in the same order on every phone.',
+    onPrime: () => audio.unlock(),
     onStart: ({ difficulty: d, options }) => {
       audio.unlock();
       difficulty = LEVELS[d] ? d : 'normal';
