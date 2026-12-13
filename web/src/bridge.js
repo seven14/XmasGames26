@@ -64,6 +64,8 @@
   'use strict';
   var script = document.currentScript;
   var slangUrl = script && script.src ? new URL('slang.js', script.src).href : null;
+  // The shared button glows (css/glow.css), linked into the frame's shadow root.
+  var glowUrl = script && script.src ? new URL('../css/glow.css', script.src).href : null;
   var gameId = (script && script.dataset.game) || 'unknown';
   // Shared with the storybook: full screen and Add to Home Screen help
   // (src/fullscreen.js), and wear and tear on cards (src/wear.js).
@@ -567,6 +569,7 @@
     if (settings.reduceMotion) host.dataset.motion = 'reduce';
     var shadow = host.attachShadow({ mode: 'open' });
     shadow.append(el('style', { text: FRAME_CSS }));
+    if (glowUrl) shadow.append(el('link', { rel: 'stylesheet', href: glowUrl, 'data-xg26': 'glow' }));
 
     // Light-DOM style: games read --xg-frame-h to stay clear of the bar.
     var lightCss = el('style', { 'data-xg26': 'frame', text:
@@ -642,7 +645,7 @@
         });
       }
       var actions = el('div', { class: 'actions' }, [
-        el('button', { type: 'button', class: 'btn', 'data-action': 'start', 'data-autofocus': true, text: started ? 'Start again' : 'Start', on: { click: start } }),
+        el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'start', 'data-autofocus': true, text: started ? 'Start again' : 'Start', on: { click: start } }),
         opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, introCard); } } }) : null
       ]);
       card.append(actions, el('div', { class: 'actions' }, [
@@ -676,7 +679,7 @@
         card.append(el('p', { class: 'small', text: 'You can always open it again from Menu.' }));
       }
       card.append(el('div', { class: 'actions' }, [
-        el('button', { type: 'button', class: 'btn', 'data-action': 'tutorial-done', 'data-autofocus': true, text: firstTime ? 'Got it, start' : 'Back',
+        el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'tutorial-done', 'data-autofocus': true, text: firstTime ? 'Got it, start' : 'Back',
           on: { click: function () {
             if (firstTime) {
               tutorials[gameId] = skip.checked ? 'off' : 'seen';
@@ -726,7 +729,7 @@
     function menuCard() {
       var card = el('section', { class: 'card', 'data-ui': 'menu' });
       card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: phase === 'paused' ? 'Paused' : 'Menu' }));
-      var resume = el('button', { type: 'button', class: 'btn', 'data-action': 'resume', 'data-autofocus': true, text: phase === 'paused' ? 'Resume' : 'Close menu', on: { click: closeMenu } });
+      var resume = el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'resume', 'data-autofocus': true, text: phase === 'paused' ? 'Resume' : 'Close menu', on: { click: closeMenu } });
       var how = opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, menuCard); } } }) : null;
       var dict = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'slang', text: 'Slang dictionary', on: { click: function () { slangCard(menuCard); } } });
       card.append(el('div', { class: 'actions stack' }, [resume, how, dict]));
@@ -799,7 +802,7 @@
       card.append(el('ol', { 'data-ui': 'homescreen-steps' }, (FS ? FS.steps() : []).map(function (t) { return el('li', { text: t }); })));
       card.append(el('p', { class: 'small', text: 'Tip: add it from the storybook page, so the icon opens the book.' }));
       card.append(el('div', { class: 'actions' }, [
-        el('button', { type: 'button', class: 'btn', 'data-action': 'homescreen-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
+        el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'homescreen-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
       ]));
       show(card);
     }
@@ -810,7 +813,7 @@
       card.append(el('p', { class: 'kicker', text: 'For the Uncs' }), el('h2', { text: 'Slang dictionary' }));
       var body = el('div', { 'data-ui': 'slang-list' }, [el('p', { class: 'small', text: 'Loading…' })]);
       card.append(body, el('div', { class: 'actions' }, [
-        el('button', { type: 'button', class: 'btn', 'data-action': 'slang-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
+        el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'slang-done', 'data-autofocus': true, text: 'Back', on: { click: back } })
       ]));
       show(card);
       loadSlang(function (list) {
@@ -902,12 +905,12 @@
       var scratch = null;
       if (record.ticket) {
         card.append(el('p', { class: 'ticket', 'data-ui': 'ticket-earned' }, [el('b', { text: '🎟 Scratch ticket earned: ' }), document.createTextNode(BRACKET_WORDS[record.ticket.bracket] + '. It is waiting in the Scratch-Off Kiosk.')]));
-        scratch = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'scratch-ticket', text: 'Scratch it now',
+        scratch = el('button', { type: 'button', class: 'btn secondary xg-glow', 'data-glow': 'kiosk', 'data-action': 'scratch-ticket', text: 'Scratch it now',
           on: { click: function () { location.href = new URL('../scratch-off/', location.href).href; } } });
       }
-      var cont = el('button', { type: 'button', class: 'btn', 'data-action': 'continue', 'data-autofocus': true,
+      var cont = el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'continue', 'data-autofocus': true,
         text: context.standalone ? 'Open the storybook' : 'Continue the story', on: { click: function () { XG26.returnToBook(); } } });
-      var again = opts.replay === false ? null : el('button', { type: 'button', class: 'btn secondary', 'data-action': 'play-again', text: 'Play again',
+      var again = opts.replay === false ? null : el('button', { type: 'button', class: 'btn secondary xg-glow', 'data-glow': 'replay', 'data-action': 'play-again', text: 'Play again',
         on: { click: function () {
           XG26.newRun();
           if (typeof opts.onRestart === 'function') {
@@ -932,7 +935,7 @@
         el('h2', { text: info.title || 'Your phone is on the naughty list' }),
         el('p', { 'data-ui': 'skip-reason', text: info.text || ('This game needs ' + (info.need || 'a newer browser') + ', and this phone politely declined. It is not you. It is mostly your phone.') }),
         el('p', { class: 'small', text: 'Take the free skip: the chapter counts as done, with no points, no penalty, and no visit from Santa. The family will hear about the phone, though.' }));
-      var go = el('button', { type: 'button', class: 'btn', 'data-action': 'free-skip', 'data-autofocus': true, text: 'Take the free skip',
+      var go = el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'free-skip', 'data-autofocus': true, text: 'Take the free skip',
         on: { click: function () { XG26.skip(info.reason || 'unsupported', device); XG26.returnToBook(); } } });
       card.append(el('div', { class: 'actions' }, [go]));
       show(card);

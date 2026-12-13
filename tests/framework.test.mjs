@@ -315,3 +315,21 @@ test('family cast: private family blocks for the credits', async () => {
   remove(CAST_KEY);
   assert.deepEqual(castCards().map(c => c.title), ['The Cousins', 'The Aunts and Uncles']);
 });
+
+test('glowing buttons: one shared style, linked by the book and the game frame', () => {
+  const read = f => readFileSync(new URL('../web/' + f, import.meta.url), 'utf8');
+  const css = read('css/glow.css'), html = read('index.html'), bridge = read('src/bridge.js'), shell = read('src/core/shell.js');
+  for (const kind of ['kiosk', 'replay']) assert.ok(css.includes(`[data-glow="${kind}"]`), kind + ' glow styled');
+  // Told apart by pattern and mark, not hue alone
+  assert.match(css, /--glow-style: dashed/); assert.match(css, /--glow-style: double/);
+  assert.match(css, /prefers-reduced-motion/); assert.match(css, /data-motion="reduce"/);
+  for (const t of [1, 2, 3, 4]) assert.ok(css.includes(`[data-decay-tier="${t}"]`) && css.includes(`:host([data-tier="${t}"])`), 'tier ' + t + ' in both contexts');
+  assert.ok(html.indexOf('css/glow.css') > html.indexOf('css/book.css'), 'book links glow.css after book.css');
+  assert.match(html, /data-glow="kiosk"[^>]*data-action="open-kiosk"/);
+  assert.match(bridge, /'\.\.\/css\/glow\.css'/);
+  for (const [action, kind] of [['start', 'next'], ['continue', 'next'], ['play-again', 'replay'], ['scratch-ticket', 'kiosk'], ['free-skip', 'next']])
+    assert.ok(bridge.includes(`'data-glow': '${kind}', 'data-action': '${action}'`), action + ' glows as ' + kind);
+  assert.ok(!/'data-glow': '[a-z]+', 'data-action': '(leave|exit|stay)'/.test(bridge), 'the honest exit stays plain');
+  assert.match(shell, /glow\(\$\('#next'\)/);
+  assert.ok(read('sw.js').includes("'css/glow.css'"), 'glow.css cached offline');
+});

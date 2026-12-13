@@ -147,6 +147,16 @@ of literal colours and sizes. The decay tiers restyle them for every game at
 once. Gameplay category colours stay under the game's control, paired with
 shape or text.
 
+### Glowing buttons
+
+The story tells players "the glowing rectangle is a button", so the frame's
+next-step buttons glow (`css/glow.css`). The frame already marks Start,
+Continue, Play again and Scratch it now. If a game has its own next-step
+button, add `class="xg-glow" data-glow="next"` to it (one per screen) and link
+`../../css/glow.css`. `data-glow="kiosk"` and `data-glow="replay"` are kept for
+the Scratch-Off Kiosk and Play again. The three differ by ring pattern, corner
+mark and motion, never by colour alone.
+
 ## 3. Register it
 
 Add an entry to `web/src/core/games.js` (caps, multiplayer, sensors,

@@ -118,6 +118,7 @@ with the deployed Worker or a tunnel, not plain `http://` on your LAN.
 | `web/src/bridge.js` | The per-game contract (`window.XG26`) and the shared game frame: top bar, honest menu, intro, How to play and results. |
 | `web/src/core/decay.js` | The devolving-quality dial and the "lift" for low-polish demos. |
 | `web/css/theme.css` | Shared UI from the EULA game, in five decay tiers. |
+| `web/css/glow.css` | The glowing buttons: one way-on glow per screen, plus Kiosk and Play again glows, decaying with the book. |
 | `web/src/core/audio.js` | Procedural sound effects and music. No audio files. |
 | `web/src/core/input.js` | Touch, keys, mouse, tilt, shake, iOS permission. |
 | `web/src/art/` | Procedural art kit, the shared Santa puppet and the player's cookie (`cookie.js`). No image files. |
