@@ -101,25 +101,31 @@ export function fillCast(text) {
     !KNOWN.has(key) ? all : lc ? castName(key).toLowerCase() : castName(key));
 }
 
-// The credits' family cards: [{ title, names }]. With private family blocks,
-// one card per family (aunts and uncles first, then cousins, as listed), and
-// anyone left over goes last. Without them: cousins, then aunts and uncles.
+// The credits' family cards: [{ title, elders, kids }], each drawn as one
+// block. With private family blocks, one card per family, as listed, and
+// anyone left over last. Without them: the cousins, then the aunts and uncles.
 export function castCards() {
   const families = cleanFamilies(read(CAST_KEY, {})?._families);
   const byKey = new Map(CAST.map(c => [c.key, c]));
-  const elders = k => byKey.get(k).group === 'cousin' ? 1 : 0;
+  const card = (title, keys) => ({
+    title,
+    elders: keys.filter(k => byKey.get(k).group !== 'cousin').map(castName),
+    kids: keys.filter(k => byKey.get(k).group === 'cousin').map(castName)
+  });
   if (families.length) {
     const placed = new Set(families.flatMap(f => f.members));
     const rest = CAST.filter(c => !placed.has(c.key)).map(c => c.key);
-    return [
-      ...families.map(f => ({ title: f.name, names: [...f.members].sort((a, b) => elders(a) - elders(b)).map(castName) })),
-      ...(rest.length ? [{ title: 'And also', names: rest.map(castName) }] : [])
-    ];
+    return [...families.map(f => card(f.name, f.members)), ...(rest.length ? [card('And also', rest)] : [])];
   }
   return [
-    { title: 'The Cousins', names: CAST.filter(c => c.group === 'cousin').map(c => castName(c.key)) },
-    { title: 'The Aunts and Uncles', names: CAST.filter(c => c.group !== 'cousin').map(c => castName(c.key)) }
+    card('The Cousins', CAST.filter(c => c.group === 'cousin').map(c => c.key)),
+    card('The Aunts and Uncles', CAST.filter(c => c.group !== 'cousin').map(c => c.key))
   ];
+}
+
+// "A", "A & B", "A, B & C"
+export function andList(names) {
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' & ' + names.at(-1);
 }
 
 // Fetch the names from the Worker and keep them on this device.

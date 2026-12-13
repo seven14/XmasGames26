@@ -7,7 +7,7 @@ import { SantaPuppet, dancePose, routineMove, EMOTES, RIG } from '../../src/art/
 import { profileFor } from '../../src/core/decay.js';
 import { GAMES } from '../../src/core/games.js';
 import { STORY, EXTRAS } from '../../src/core/story.js';
-import { castCards } from '../../src/core/cast.js';
+import { castCards, andList } from '../../src/core/cast.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -450,7 +450,8 @@ const CREDITS = [
   ['big', 'Game over'],
   ['name', '— thank you for playing —'],
   ['role', 'Starring'], ['name', ctxInfo.displayName || 'Unregistered Elf'],
-  ...family.flatMap(card => [['role', card.title], ...card.names.map(n => ['name', n])]),
+  ['big', 'And the family'],
+  ...family.map(card => ['family', card]),
   ['role', 'With'], ['name', 'Grandpa, and Biscuit the dog'],
   ['role', 'Executive producer'], ['name', 'Saint Nicholas'],
   ['role', 'Lead audio & wobble design'], ['name', 'DJ Krampus'],
@@ -467,7 +468,15 @@ const CREDITS = [
 for (const [kind, text] of CREDITS) {
   const li = document.createElement('li');
   li.className = kind;
-  li.textContent = text;   // names are text, never markup
+  if (kind === 'family') {
+    // One framed block per family: its name, the grown-ups, then the kids.
+    const part = (cls, words) => { if (!words) return; const d = document.createElement('div'); d.className = cls; d.textContent = words; li.append(d); };
+    part('fam-title', text.title);
+    part('fam-elders', andList(text.elders));
+    part('fam-kids', text.kids.join(' · '));
+  } else {
+    li.textContent = text;   // names are text, never markup
+  }
   reelList.append(li);
 }
 let reelY = 0, loops = 0;   // loops: full passes of the credits list

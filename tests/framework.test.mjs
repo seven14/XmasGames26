@@ -307,9 +307,11 @@ test('family cast: private family blocks for the credits', async () => {
   assert.deepEqual(data._families, [{ name: 'The First Family', members: ['teammate', 'candle'] }]);
   write(CAST_KEY, data);
   const cards = castCards();
-  assert.deepEqual(cards[0], { title: 'The First Family', names: ['B', 'A'] }, 'grown-ups first');
+  assert.deepEqual(cards[0], { title: 'The First Family', elders: ['B'], kids: ['A'] });
   assert.equal(cards[1].title, 'And also');
-  assert.equal(cards[1].names.length, CAST.length - 2);
+  assert.equal(cards[1].elders.length + cards[1].kids.length, CAST.length - 2);
+  const { andList } = await import('../web/src/core/cast.js');
+  assert.deepEqual(['A', 'A & B', 'A, B & C'], [['A'], ['A', 'B'], ['A', 'B', 'C']].map(andList));
   remove(CAST_KEY);
   assert.deepEqual(castCards().map(c => c.title), ['The Cousins', 'The Aunts and Uncles']);
 });
