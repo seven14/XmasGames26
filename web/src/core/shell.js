@@ -739,7 +739,7 @@ function openPoints() {
   for (const line of [
     'Every finished run adds its ★ nice and ◆ naughty to your running totals, replays included. Practice runs do not count.',
     'Your score is ★ total nice minus ◆ total naughty. The lists rank everyone by that score.',
-    'Each game converts its own game points so that a near-perfect run on the hardest difficulty is about ★ 1000. The results card shows the conversion.',
+    'Every game counts in the same ★ points. A near-perfect run on a game’s hardest difficulty is worth about ★ 1000; easier difficulties top out lower, so no game is a shortcut. Replays count in full.',
     'One run can earn at most ★ 1000 nice and ◆ 500 naughty.',
     `The ending is decided every time you finish the last chapter. A score of ${NICE_LINE} or more gets the nice ending; below ${NICE_LINE} gets the naughty one. Switching between them unlocks achievements.`
   ]) add('li', line, null, rules);
@@ -758,7 +758,7 @@ function openPoints() {
     'The Welcome Orientation, the End User License Agreement and the Credits never send you there.'
   ]) add('li', line, null, nm);
   add('h3', 'Game by game');
-  add('p', 'Numbers below are each game’s own points, before they are converted to nice.', 'small');
+  add('p', 'All numbers below are ★ nice and ◆ naughty points, the same points your totals use.', 'small');
   const dl = add('dl', null, 'points-games');
   const order = [...new Set(['eula', ...BOOK.map(c => c.game).filter(Boolean), PENALTY.game])];
   for (const id of order) {

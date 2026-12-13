@@ -23,6 +23,7 @@ let reducedMotion = !!(window.XG26?.context?.settings?.reduceMotion) || matchMed
 window.XG26?.on('motion', r => { reducedMotion = r; });
 const TAU = Math.PI * 2;
 const EARLY_BONUS = 25, LATE_PENALTY = 10;
+// Points are ★ list points: a perfect early finish is about 400, 700 or 1000 by mode.
 const MISSED_ITEM_PENALTY = 10;
 const ART_SCALE = .41, ART_CENTER_Y = .53;
 const strokes = [];
@@ -31,9 +32,9 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const random = (lo, hi) => lo + Math.random() * (hi - lo);
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const modes = [
-  {name:'Cozy',size:1500,cols:13,scale:28,ornaments:.23,clutter:1,bonus:3,copies:1,hint:7,time:120,points:100,desc:'A smaller table with big ornaments, 3 bonus finds and a quick hint recharge.'},
-  {name:'Festive',size:2050,cols:19,scale:23,ornaments:.34,clutter:2,bonus:4,copies:1,hint:13,time:300,points:180,desc:'A larger table with more overlapping clutter and 4 bonus finds.'},
-  {name:'North Pole Chaos',size:2500,cols:25,scale:18,ornaments:.45,clutter:3,bonus:5,copies:2,hint:20,time:600,points:300,desc:'Two copies of your tiny ornament, near-match decoys and 5 bonus finds.'}
+  {name:'Cozy',size:1500,cols:13,scale:28,ornaments:.23,clutter:1,bonus:3,copies:1,hint:7,time:120,points:115,desc:'A smaller table with big ornaments, 3 bonus finds and a quick hint recharge.'},
+  {name:'Festive',size:2050,cols:19,scale:23,ornaments:.34,clutter:2,bonus:4,copies:1,hint:13,time:300,points:165,desc:'A larger table with more overlapping clutter and 4 bonus finds.'},
+  {name:'North Pole Chaos',size:2500,cols:25,scale:18,ornaments:.45,clutter:3,bonus:5,copies:2,hint:20,time:600,points:160,desc:'Two copies of your tiny ornament, near-match decoys and 5 bonus finds.'}
 ];
 const bonuses = [
   {kind:'jingle',label:'Bell · diamond seal'},
@@ -558,7 +559,7 @@ function finish(won,remaining=0){
       ['Base points',String(base)],
       ['Time adjustment',timing],
       ...(missedPenalty?[['Missed items',missed+' × −'+MISSED_ITEM_PENALTY]]:[]),
-      ['Game points',String(run.score)],
+      ['★ Nice points',String(run.score)],
       ['Found',found+' of '+run.targets.length],
       ['Hints used',String(run.hints)]
     ],

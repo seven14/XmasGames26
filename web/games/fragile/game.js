@@ -14,11 +14,13 @@ const $ = id => document.getElementById(id);
 const canvas = $('room'), ctx = canvas.getContext('2d');
 ctx.scale(2, 2);
 
+// Points are ★ list points: the multiplier sets each difficulty's best run to
+// about 400, 600, 800 and 1000, so the easy setting is not worth farming.
 const MODES = {
-  family:  { label: 'Just Immediate Family', count: 3, speed: 61, notice: 112, damage: .75, decoys: 4, time: 65, multiplier: 1 },
-  friends: { label: 'They Brought Friends', count: 5, speed: 74, notice: 135, damage: 1, decoys: 3, time: 55, multiplier: 1.25 },
-  helpers: { label: 'Six Certified Helpers', count: 6, speed: 87, notice: 155, damage: 1.2, decoys: 3, time: 48, multiplier: 1.5 },
-  'got-it': { label: 'I Said I GOT IT', count: 9, speed: 96, notice: 176, damage: 1.45, decoys: 2, time: 42, multiplier: 2 }
+  family:  { label: 'Just Immediate Family', count: 3, speed: 61, notice: 112, damage: .75, decoys: 4, time: 65, multiplier: 0.18 },
+  friends: { label: 'They Brought Friends', count: 5, speed: 74, notice: 135, damage: 1, decoys: 3, time: 55, multiplier: 0.28 },
+  helpers: { label: 'Six Certified Helpers', count: 6, speed: 87, notice: 155, damage: 1.2, decoys: 3, time: 48, multiplier: 0.375 },
+  'got-it': { label: 'I Said I GOT IT', count: 9, speed: 96, notice: 176, damage: 1.45, decoys: 2, time: 42, multiplier: 0.51 }
 };
 const IDS = Object.keys(MODES);
 // Naughty: 5 per integrity point lost, 100 if the glass shatters (plan doc).
@@ -94,7 +96,7 @@ function finish(outcome) {
     summary: won ? `Delivered with ${Math.ceil(player.hp)}% of the glass intact.` : outcome === 'shattered' ? 'Grandma’s ornament is now several ornaments.' : 'The glass never made it to the tree.',
     lines: [
       ['Outcome', won ? 'Delivered' : outcome === 'shattered' ? 'Shattered' : 'Out of time'],
-      ['Game points', String(score)],
+      ['★ Nice points', String(score)],
       ['Glass intact', Math.ceil(player.hp) + '%'],
       ['Gold bows', bowsTaken + ' of 6'],
       ['Guests decoyed', String(decoyed)],
@@ -184,7 +186,7 @@ function updateHud() {
   $('decoy').textContent = 'Throw decoy · ' + throws;
   $('decoy').disabled = state !== 'play' || !throws || !!lure;
   // Announce changes, not every tick.
-  const text = messageTime > 0 ? message : low ? '10 seconds left!' : 'Drag to steer · Gold bows +100 base points';
+  const text = messageTime > 0 ? message : low ? '10 seconds left!' : 'Drag to steer · Gold bows are bonus points';
   if (text !== lastStatus) { $('status').textContent = text; lastStatus = text; }
 }
 function tick(dt) {

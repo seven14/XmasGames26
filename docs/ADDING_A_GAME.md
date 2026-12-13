@@ -196,6 +196,13 @@ harder each repeat. Set `penalty: false` on a chapter to exempt it, or
   first tap. Every sensor needs a manual fallback.
 - **Points.** Every game pays ★ nice points and ◆ naughty points. Nice is for
   playing it properly. Naughty is for failures, catches, cheek and trolling.
+- **One scale.** Count in ★ list points directly and keep `scale: 1`: every
+  number a player sees (HUD, How to play, results) must be on the same scale
+  as the totals. A near-perfect run on the hardest difficulty is about 1000;
+  easier difficulties top out lower (about 400, 600, 800 and 1000 for four
+  settings), so a quick, easy run is never the best way to farm points.
+  Replays count in full. Add the game's best runs to the
+  "every scored game explains its points" test.
 - **Colorblind.** No red-vs-green meaning. Check every screen.
 - **No asset files.** Draw it and synthesize it.
 

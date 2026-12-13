@@ -15,15 +15,17 @@ const byId = id => document.getElementById(id);
 const canvas = byId('pit');
 const ctx = canvas.getContext('2d');
 const MODES = {
-  helper:   { name: 'Grandma’s Little Helper', time: 65, count: 29, fakes: 4, mask: 800, cooldown: 1200, bonus: 100 },
-  tinsel:   { name: 'Quit Rattling the Tinsel', time: 55, count: 40, fakes: 8, mask: 1350, cooldown: 1800, bonus: 150 },
-  laundry:  { name: 'That’s the Good Laundry Basket', time: 45, count: 51, fakes: 13, mask: 2000, cooldown: 2400, bonus: 225 },
-  'woke-grandma': { name: 'You Woke Grandma', time: 35, count: 62, fakes: 20, mask: 2800, cooldown: 3000, bonus: 325 }
+  helper:   { name: 'Grandma’s Little Helper', time: 65, count: 29, fakes: 4, mask: 800, cooldown: 1200, bonus: 75 },
+  tinsel:   { name: 'Quit Rattling the Tinsel', time: 55, count: 40, fakes: 8, mask: 1350, cooldown: 1800, bonus: 110 },
+  laundry:  { name: 'That’s the Good Laundry Basket', time: 45, count: 51, fakes: 13, mask: 2000, cooldown: 2400, bonus: 170 },
+  'woke-grandma': { name: 'You Woke Grandma', time: 35, count: 62, fakes: 20, mask: 2800, cooldown: 3000, bonus: 245 }
 };
 const IDS = Object.keys(MODES);
 // Naughty: 10 per missed toss (released above the pit but outside the basket), 150 at timeout.
 const NAUGHTY = { perMiss: 10, timeout: 150, cap: 500 };
-const bestPossible = m => (m.count - m.fakes + 2) * 10 + m.fakes * 25 + m.bonus + m.time * 2;
+// Points are ★ list points: the best runs come to about 440, 590, 780 and 1000.
+const POINTS = { bauble: 7, fake: 20, perSecond: 1.5 };
+const bestPossible = m => Math.round((m.count - m.fakes + 2) * POINTS.bauble + m.fakes * POINTS.fake + m.bonus + m.time * POINTS.perSecond);
 const palette = ['#b93841', '#ce8a38', '#25847d', '#4d66a2', '#a24c70', '#c3a35c', '#d4603b'];
 const basket = { x: 326, y: 34, w: 136, h: 68 };
 const W = 480, H = 474;
@@ -111,7 +113,7 @@ function finish(won) {
     summary: won ? 'Grandma will now wrap it in seventeen layers of tissue paper.' : 'The good pickle is still in there somewhere.',
     lines: [
       ['Outcome', won ? 'Found it' : 'Out of time'],
-      ['Game points', String(score)],
+      ['★ Nice points', String(score)],
       ['Ornaments binned', String(binned)],
       ['Fake pickles binned', String(fakesBinned)],
       ['Missed tosses', String(misses)],
@@ -133,7 +135,7 @@ function squeak(piece) {
 }
 function recover() {
   const seconds = Math.max(0, Math.ceil(remaining / 1000));
-  addPoints(mode.bonus + seconds * 2);
+  addPoints(mode.bonus + Math.round(seconds * POINTS.perSecond));
   tone(530, 650, .18, .10, 'triangle');
   tone(790, 950, .3, .10, 'triangle', .13);
   finish(true);
@@ -197,7 +199,7 @@ canvas.onpointerup = event => {
   if (wasDragged && inBasket(p)) {
     pieces.splice(pieces.indexOf(piece), 1);
     flight = { piece, x: p.x, y: p.y, at: clock };
-    const points = piece.kind === 'fake' ? 25 : 10;
+    const points = piece.kind === 'fake' ? POINTS.fake : POINTS.bauble;
     addPoints(points); binned++;
     pop = { x: basket.x + basket.w / 2, y: basket.y - 4, text: '+' + points, at: clock };
     if (piece.kind === 'fake') {
@@ -365,11 +367,11 @@ if (framed) {
     howTo: {
       steps: [
         'Tap a pickle to check it. The real one ends the round. Fakes squeak.',
-        'Drag ornaments into the laundry basket for points: 10 per bauble, 25 per fake pickle.',
+        `Drag ornaments into the laundry basket for points: ${POINTS.bauble} per bauble, ${POINTS.fake} per fake pickle.`,
         'Jiggle the pit: the real pickle rolls, with a rattle and a ring of ripples where it landed.',
         'A squeak drowns out the rattle and hides the ripple for a moment. Wait it out or keep digging.',
         'Ask Grandma for a rough idea of where to look.',
-        'Finding the real pickle adds a bonus and 2 points per second left. Naughty: 10 per toss that misses the basket, 150 if time runs out.'
+        `Finding the real pickle adds a bonus and ${POINTS.perSecond} points per second left. Naughty: 10 per toss that misses the basket, 150 if time runs out.`
       ],
       phone: 'Drag with one finger. Release over the basket to bin it.',
       desktop: 'Click and drag with the mouse. Esc opens the Menu, which pauses the clock.',

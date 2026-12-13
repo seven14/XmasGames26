@@ -28,12 +28,13 @@ const lookPad = document.querySelector('#look-pad');
 const touchMenu = document.querySelector('#touch-menu');
 
 const difficulties = [
-  {count: 25, clearBonus: 125, seconds: 210, runners: 0, blinkers: 0, cycle: false},
-  {count: 50, clearBonus: 250, seconds: 390, runners: 0, blinkers: 0, cycle: true},
-  {count: 65, clearBonus: 375, seconds: 520, runners: 5, blinkers: 3, cycle: true},
-  {count: 80, clearBonus: 500, seconds: 660, runners: 9, blinkers: 6, cycle: true}
+  {count: 25, clearBonus: 50, seconds: 210, runners: 0, blinkers: 0, cycle: false},
+  {count: 50, clearBonus: 100, seconds: 390, runners: 0, blinkers: 0, cycle: true},
+  {count: 65, clearBonus: 150, seconds: 520, runners: 5, blinkers: 3, cycle: true},
+  {count: 80, clearBonus: 200, seconds: 660, runners: 9, blinkers: 6, cycle: true}
 ];
-const POINTS_PER_SORT = 25;
+// Points are ★ list points: clearing the pit is worth about 300, 600, 800 or 1000 by difficulty.
+const POINTS_PER_SORT = 10;
 const MAX_COUNT = Math.max(...difficulties.map(level => level.count));
 const difficulty = document.querySelector('#difficulty');
 const difficultyDetails = document.querySelector('#difficulty-details');
@@ -266,10 +267,10 @@ function endRound() {
     summary: cleared ? 'Every ornament in its proper pipe. The floor is already planning its revenge.' : 'The pit still has ornaments in it. The pipes are judging you.',
     lines: [
       ['Sorted', sorted + ' / ' + level.count],
-      ['Sorting points', sorted + ' × 25 = ' + sorted * POINTS_PER_SORT],
+      ['Sorting points', sorted + ' × ' + POINTS_PER_SORT + ' = ' + sorted * POINTS_PER_SORT],
       ['Clear bonus', cleared ? String(level.clearBonus) : 'not cleared'],
       ['Wrong pipes', String(wrongPipes)],
-      ['Game points', String(points)]
+      ['★ Nice points', String(points)]
     ],
     details: { gameId: 'ornament-pool', difficulty: IDS[index], outcome: cleared ? 'clear' : 'timeout', failed: !cleared,
       sorted, target: level.count, base: sorted * POINTS_PER_SORT, bonus: cleared ? level.clearBonus : 0, wrongPipes,
@@ -1261,7 +1262,7 @@ if (framed) {
     howTo: {
       steps: [
         'Walk up to an ornament, aim the white dot at it, and hold to grab it.',
-        'Aim at the pipe with the same symbol and name, then let go to throw. 25 points per sort.',
+        `Aim at the pipe with the same symbol and name, then let go to throw. ${POINTS_PER_SORT} points per sort.`,
         'Each kind has its own symbol and pattern: ◆ bands, ▲ chevrons, ★ dots, ☾ waves, ♪ checks, ✻ spokes.',
         'The floor changes every 18 seconds: Ice slides, Mud slows, Snow makes your aim shiver.',
         'Clear the pit before time runs out for a bonus. Wrong pipes bounce the ornament back and cost 15 naughty.'

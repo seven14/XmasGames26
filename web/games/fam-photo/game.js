@@ -29,15 +29,19 @@ const cast = [
   { name: 'Biscuit', x: 293, y: 483, who: null, shirt: '#c57f43' }
 ];
 const MODES = {
-  first: { label: 'First Take', idle: [14, 17], act: [6, 10], hold: 6, parallel: 1, hint: 'One distraction at a time. Tap someone to buy six quiet seconds.' },
-  christmas: { label: 'Christmas Card', idle: [8, 13], act: [3, 7], hold: 3, parallel: 1, reactions: true, hint: 'Expect turned backs, missing relatives, and a stolen chair.' },
-  more: { label: 'One More', idle: [5, 8], act: [2.5, 5], hold: 2.5, parallel: 2, reactions: true, looseProps: true, photobombs: true, hint: 'Two can wander at once. Dropped props stay in play.' },
-  leaving: { label: 'We’re Leaving', idle: [3, 5], act: [1.8, 4], hold: 2, parallel: 2, reactions: true, looseProps: true, photobombs: true, chain: true, hint: 'Watch for the ! above anyone about to move or turn.' }
+  first: { label: 'First Take', idle: [14, 17], act: [6, 10], hold: 6, parallel: 1, weight: 0.4, hint: 'One distraction at a time. Tap someone to buy six quiet seconds.' },
+  christmas: { label: 'Christmas Card', idle: [8, 13], act: [3, 7], hold: 3, parallel: 1, reactions: true, weight: 0.6, hint: 'Expect turned backs, missing relatives, and a stolen chair.' },
+  more: { label: 'One More', idle: [5, 8], act: [2.5, 5], hold: 2.5, parallel: 2, reactions: true, looseProps: true, photobombs: true, weight: 0.8, hint: 'Two can wander at once. Dropped props stay in play.' },
+  leaving: { label: 'We’re Leaving', idle: [3, 5], act: [1.8, 4], hold: 2, parallel: 2, reactions: true, looseProps: true, photobombs: true, chain: true, weight: 0.95, hint: 'Watch for the ! above anyone about to move or turn.' }
 };
 const IDS = Object.keys(MODES);
 // Naughty: 40 per hidden or turned face in the photo you keep, 100 per retake.
 const NAUGHTY = { perFace: 40, retake: 100, cap: 500 };
-const BEST = 1050;
+// Points are ★ list points. Each part of the photo is worth its base value
+// times the difficulty's weight, so the best photo is about 420, 630, 840 or 1000.
+const BASE = { frame: 500, face: 40, forward: 20, sleigh: 250 };
+const worth = part => Math.round(BASE[part] * (mode?.weight ?? 1));
+const BEST_BASE = BASE.frame + 5 * BASE.face + 5 * BASE.forward + BASE.sleigh;
 let modeId = 'christmas', mode = MODES[modeId];
 const olive = '#363d32', ink = '#2d2522';
 const chair = { x: 444, y: 349 };
@@ -526,13 +530,13 @@ el('shutter').onclick = playing(() => {
   const proof = sleighVisible(foreground);
   if (proof) badgeEarned = true;
   const photobombed = siblingCovers(foreground, 280, 260);
-  const points = 500 + visible * 40 + forward * 20 + (proof ? 250 : 0);
+  const points = worth('frame') + visible * worth('face') + forward * worth('forward') + (proof ? worth('sleigh') : 0);
   shot = { id: serial, points, visible, forward, proof, photobombed };
   el('badge').hidden = !proof;
   el('resultTitle').textContent = photobombed ? 'Photobombed by your little sibling.' : visible === 5 ? 'An actual family photo.' : 'Technically a family photo.';
   el('caption').textContent = points + ' points · ' + (5 - visible) + ' face' + (5 - visible === 1 ? '' : 's') + ' missing (+' + (5 - visible) * 40 + ' ◆)';
-  el('breakdown').textContent = '500 for all five in frame · ' + (visible * 40) + ' for ' + visible + ' visible faces · ' +
-    (forward * 20) + ' for ' + forward + ' facing forward' + (proof ? ' · 250 sleigh bonus' : '');
+  el('breakdown').textContent = worth('frame') + ' for all five in frame · ' + (visible * worth('face')) + ' for ' + visible + ' visible faces · ' +
+    (forward * worth('forward')) + ' for ' + forward + ' facing forward' + (proof ? ' · ' + worth('sleigh') + ' sleigh bonus' : '');
   const flash = el('flash');
   if (!reduced) { flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go'); }
   state = 'review';
@@ -576,15 +580,15 @@ function finish() {
       : 'All five are technically in the picture. Some of them are technically faces.',
     lines: [
       ['Photo points', String(s.points)],
-      ['In frame', '500'],
-      ['Visible faces', s.visible + ' × 40'],
-      ['Facing forward', s.forward + ' × 20'],
-      ['Sleigh in the window', s.proof ? '★ 250' : 'missed'],
+      ['In frame', String(worth('frame'))],
+      ['Visible faces', s.visible + ' × ' + worth('face')],
+      ['Facing forward', s.forward + ' × ' + worth('forward')],
+      ['Sleigh in the window', s.proof ? '★ ' + worth('sleigh') : 'missed'],
       ['Hidden or turned faces', String(5 - s.visible)],
       ['Retakes', String(retakes)]
     ],
     details: { gameId: 'fam-photo', difficulty: modeId, outcome: s.proof ? 'sleigh' : s.visible === 5 ? 'clean' : 'kept', captureId: s.id,
-      visible: s.visible, forward: s.forward, sleigh: s.proof, retakes, bestPossible: BEST }
+      visible: s.visible, forward: s.forward, sleigh: s.proof, retakes, bestPossible: Math.round(BEST_BASE * mode.weight) }
   };
   XG?.end(result);
 }
@@ -606,8 +610,8 @@ if (framed) {
         'Drag each relative into the viewfinder. Their name tag shows ✓ when they are fully in frame and ✗ when they are not.',
         'Tap someone to turn them toward the camera or make them put down the gift hiding their face.',
         'Drop someone on the chair to seat them. The chair holds one person, and Biscuit will steal it.',
-        'Take the photo once all five are in frame: 500 points, plus 40 per visible face and 20 per person facing forward.',
-        'Catch Santa’s sleigh in the window for 250 more. Keep the photo to finish, or retake it for 100 naughty.'
+        'Take the photo once all five are in frame. On We’re Leaving that is 475 points, plus 38 per visible face and 19 per person facing forward; easier settings pay less (First Take pays 40%).',
+        'Catch Santa’s sleigh in the window for a bonus (238 on We’re Leaving). Keep the photo to finish, or retake it for 100 naughty.'
       ],
       phone: 'Drag with one finger; tap to fix a pose. The buttons under the shutter do the same without dragging.',
       desktop: 'Drag and click with the mouse, or use the controls under the shutter. Esc opens the Menu, which pauses the family.',
