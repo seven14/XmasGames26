@@ -188,4 +188,23 @@ export function progress() {
   };
 }
 
+// An admin reset this player's scores on the server (see worker: players.reset_at).
+// Clears the points side of the book: totals, bests, run count, endings and
+// achievements, the nightmare's escalation and any nightmare waiting, plus
+// results not yet sent and the remembered rank. Keeps the chapters already
+// opened, the certificate name, settings, and scratch tickets and perks.
+// `reset` remembers which reset was applied, so it runs once per reset and a
+// save code from before the reset is cleared again on its next sync.
+// Returns true when something was cleared.
+export function applyReset(at) {
+  const when = Number(at) || 0;
+  const raw = read(KEYS.progress, {}) || {};
+  if (!(when > 0) || (Number(raw.reset) || 0) >= when) return false;
+  write(KEYS.progress, { completed: raw.completed && typeof raw.completed === 'object' ? raw.completed : {}, reset: when });
+  remove(KEYS.outbox);
+  remove('xg26.place');
+  return true;
+}
+export function resetSeen() { return Number(read(KEYS.progress, {})?.reset) || 0; }
+
 export function saveProgress(value) { write(KEYS.progress, { ...read(KEYS.progress, {}), ...value }); }

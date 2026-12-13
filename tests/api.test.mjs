@@ -207,3 +207,26 @@ test('game stats: popularity for players, a usage breakdown for the admin', opts
   assert.ok(f.difficulties.some(d => d.id === 'got-it') && f.medianMs > 0);
   assert.equal((await fetch(BASE + '/api/admin/games')).status, 401);
 });
+
+test('admin reset: the book is told, old queued runs are dropped, new ones count', opts, async () => {
+  const device = dev(), name = 'Reset ' + device.slice(0, 4);
+  const get = () => fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  let r = await post('scores', { device, name, results: [{ runId: run(), gameId: 'eula', nice: 500, naughty: 100 }] });
+  assert.equal(r.body.reset, 0, 'never reset');
+  assert.equal((await get()).place.nice, 500);
+  await admin('players/' + device, { resetScores: true });
+  const lb = await get();
+  assert.ok(lb.reset > 0, 'the leaderboard reply carries the reset time');
+  assert.equal(lb.place, null, 'no points left on the server');
+  // A book that has not seen the reset still has old runs queued: all dropped.
+  const old = run();
+  r = await post('scores', { device, name, seen: 0, results: [{ runId: old, gameId: 'eula', nice: 400, naughty: 0 }] });
+  assert.deepEqual(r.body.accepted, []);
+  assert.deepEqual(r.body.rejected, [old]);
+  assert.equal(r.body.reset, lb.reset);
+  assert.equal((await get()).place, null);
+  // Once the book has applied the reset, new runs count again.
+  r = await post('scores', { device, name, seen: lb.reset, results: [{ runId: run(), gameId: 'eula', nice: 300, naughty: 0 }] });
+  assert.equal(r.body.accepted.length, 1);
+  assert.equal((await get()).place.nice, 300);
+});

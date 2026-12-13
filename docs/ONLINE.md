@@ -73,6 +73,15 @@ scores and new rooms, open rooms with Close, players with Hide, Ban, Rename
 and Reset scores, recent runs with Void, and an event log including flags
 for over-cap scores and many new devices from one network.
 
+Reset scores clears the player's runs and bests on the server and stamps
+`players.reset_at`. The leaderboard, lists and scores replies carry that time
+as `reset`; the book (`store.applyReset`) then clears its own totals, bests,
+run count, endings, achievements, nightmare escalation, queued results and
+remembered rank, once per reset. Opened chapters, the certificate name,
+settings, and scratch tickets and perks are kept. Until the book reports the
+reset as `seen`, `POST /api/scores` drops everything it sends, so runs queued
+before the reset cannot come back.
+
 The Games table (`GET /api/admin/games`) breaks usage down per game: runs,
 players, players who came back, runs in the last 24 h and 7 days, quits
 (started and left with no result), bounces (opened and left before Start),

@@ -154,6 +154,12 @@ export class Registry {
       this.sql.exec('ALTER TABLE runs ADD COLUMN toll INTEGER DEFAULT 0');
     }
     this.sql.exec('CREATE INDEX IF NOT EXISTS runs_player ON runs (player, status)');
+    // Migration: players.reset_at, when an admin last reset this player's
+    // scores (December 2026). The book clears its own totals when it sees a
+    // newer reset than the one it last applied.
+    if (!this.sql.exec('PRAGMA table_info(players)').toArray().some(c => c.name === 'reset_at')) {
+      this.sql.exec('ALTER TABLE players ADD COLUMN reset_at INTEGER DEFAULT 0');
+    }
     // Plays: usage for the Games tab and the admin breakdown (December 2026).
     // One row per scored run, practice run, quit, bounce (opened, never
     // started), free skip or scratched kiosk ticket. Never used for points.
@@ -226,7 +232,7 @@ export class Registry {
     return this.sql.exec('SELECT * FROM players WHERE id = ?', device).one();
   }
 
-  scores({ device, name, results, ip }) {
+  scores({ device, name, results, ip, seen }) {
     if (!this.setting('scoresOpen', true)) return json({ error: 'scores paused' }, 503);
     if (typeof device !== 'string' || !/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
     if (this.limited('score-ip:' + ip, 60, 60_000) || this.limited('score-dev:' + device, 30, 60_000)) return json({ error: 'slow down' }, 429);
@@ -235,6 +241,14 @@ export class Registry {
       return json({ error: 'slow down' }, 429);
     }
     const p = this.player(device, cleanName(name) || 'Unregistered Elf', ip);
+    const reset = p.reset_at || 0;
+    // Scores were reset by an admin and this book has not caught up yet: its
+    // queue still holds runs from before the reset. Drop them all; the reply
+    // tells the book to clear its totals.
+    if (reset && !(Number(seen) >= reset)) {
+      const ids = (Array.isArray(results) ? results.slice(0, 20) : []).map(r => String(r?.runId || '').slice(0, 32));
+      return json({ accepted: [], rejected: ids, reset });
+    }
     const accepted = [], rejected = [];
     for (const r of Array.isArray(results) ? results.slice(0, 20) : []) {
       const id = String(r?.runId || '').slice(0, 32);
@@ -284,7 +298,7 @@ export class Registry {
       this.play(id, device, r.gameId, game.maxConfession ? 'award' : 'run', r);
       accepted.push(id);
     }
-    return json({ accepted, rejected });
+    return json({ accepted, rejected, reset });
   }
 
   // Running totals: every good run adds up (replays included); a nightmare
@@ -337,7 +351,7 @@ export class Registry {
       const row = this.sql.exec(`SELECT pos FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}, first ASC) AS pos ${Registry.listQuery(column)}) WHERE id = ?`, me).toArray()[0];
       if (row) mine = { position: row.pos, page: Math.ceil(row.pos / Registry.PAGE) };
     }
-    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine });
+    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me) });
   }
 
   // This player's list and rank among everyone (not just the top 5), so
@@ -415,7 +429,13 @@ export class Registry {
 
   leaderboard({ device }) {
     const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
-    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me) });
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me) });
+  }
+
+  // When an admin last reset this player's scores (0 = never).
+  resetAt(device) {
+    if (!device) return 0;
+    return this.sql.exec('SELECT reset_at FROM players WHERE id = ?', device).toArray()[0]?.reset_at || 0;
   }
 
   // ---------- rooms ----------
@@ -490,6 +510,7 @@ export class Registry {
       if ('hidden' in body) this.sql.exec('UPDATE players SET hidden = ? WHERE id = ?', body.hidden ? 1 : 0, id);
       if (typeof body.name === 'string') this.sql.exec("UPDATE players SET name = ?, note = 'renamed by admin' WHERE id = ?", cleanName(body.name), id);
       if (body.resetScores) {
+        this.sql.exec('UPDATE players SET reset_at = ? WHERE id = ?', Date.now(), id);
         this.sql.exec('DELETE FROM bests WHERE player = ?', id);
         this.sql.exec("UPDATE runs SET status = 'reset' WHERE player = ? AND status = 'ok'", id);
       }
