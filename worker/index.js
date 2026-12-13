@@ -8,6 +8,7 @@
 // The games never depend on this. Offline single player always works.
 
 import { GAMES } from '../web/src/core/games.js';
+import { cleanCast } from '../web/src/core/cast.js';
 
 const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 const MAX_PLAYERS = 8;
@@ -57,6 +58,15 @@ async function api(request, env, url) {
   });
 
   if (path === 'health') return json({ ok: true });
+
+  // The family's names for the story. They live only in the CAST_NAMES
+  // secret (JSON: {"role": "Name"}), never in the repo. No secret, no names:
+  // the storybook then uses its stand-ins.
+  if (path === 'cast' && request.method === 'GET') {
+    let names = {};
+    try { names = cleanCast(JSON.parse(env.CAST_NAMES || '{}')); } catch (_) { /* bad JSON: stand-ins */ }
+    return json(names);
+  }
 
   if (path === 'scores' && request.method === 'POST') {
     const body = await request.json().catch(() => null);

@@ -6,6 +6,7 @@ import { Pen, Snow } from '../../src/art/kit.js';
 import { SantaPuppet, dancePose, routineMove, EMOTES, RIG } from '../../src/art/santa.js';
 import { profileFor } from '../../src/core/decay.js';
 import { GAMES } from '../../src/core/games.js';
+import { castByGroup } from '../../src/core/cast.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -439,10 +440,14 @@ XG?.on('settings', applyLevel);
 const reelList = document.getElementById('credits');
 const reelBox = reelList.parentElement;
 const playable = Object.values(GAMES).filter(g => !['credits'].includes(g.id));
+const family = castByGroup();   // real names if the storybook fetched them, else stand-ins
 const CREDITS = [
   ['big', 'Game over'],
   ['name', '— thank you for playing —'],
   ['role', 'Starring'], ['name', ctxInfo.displayName || 'Unregistered Elf'],
+  ['role', 'The Cousins'], ...family.cousins.map(n => ['name', n]),
+  ['role', 'The Aunts and Uncles'], ...family.grownUps.map(n => ['name', n]),
+  ['role', 'With'], ['name', 'Grandpa, and Biscuit the dog'],
   ['role', 'Executive producer'], ['name', 'Saint Nicholas'],
   ['role', 'Lead audio & wobble design'], ['name', 'DJ Krampus'],
   ['role', 'Naughty list compliance'], ['name', 'North Pole Legal Dept.'],

@@ -42,6 +42,11 @@ export async function flushOutbox() {
   return (data.accepted || []).length;
 }
 
+// The family's names for the story (see cast.js). No player data is sent.
+export function fetchCast() {
+  return call('cast');
+}
+
 export function leaderboard() {
   return call('leaderboard?device=' + deviceId());
 }

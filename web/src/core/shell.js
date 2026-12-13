@@ -11,6 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
+import { fillCast, loadCast } from './cast.js';
 import { standing, recordEnding, recordScenes, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
 import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
 import '../slang.js';   // sets window.XG26_SLANG
@@ -106,6 +107,7 @@ function applyDecay() {
 let lastResultInfo = null;
 
 // Story text can say {name}: the player's (mangled) name from the EULA, as text.
+// {@role} is a family cast member (cast.js); the real names come from the Worker.
 // [[slang|plain]] shows the slang, or the plain words in Unc mode.
 function nameHere() {
   return chapterName(homeIndex(state.chapter), decayHere());
@@ -116,7 +118,7 @@ function decayHere() {
 }
 function fillName(text) {
   const unc = !!settings().unc;
-  return String(text || '').replaceAll('{name}', nameHere())
+  return fillCast(text).replaceAll('{name}', nameHere())
     .replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, (_, slang, plain) => unc ? plain : slang);
 }
 
@@ -1075,6 +1077,8 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPlace(); });
   $('#rank-news button').onclick = () => { $('#rank-news').hidden = true; };
   requestAnimationFrame(loop);
+  // The family's real names arrive from the Worker; until then, stand-ins.
+  loadCast(net.fetchCast).then(changed => { if (changed && state.view) show(state.view); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url), { scope: new URL('../../', import.meta.url).pathname }).catch(() => {});
   }

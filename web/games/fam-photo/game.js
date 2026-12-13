@@ -3,6 +3,7 @@
 import { profileFor } from '../../src/core/decay.js';
 import { XAudio } from '../../src/core/audio.js';
 import { FAMILY, sweater } from '../../src/art/people.js';
+import { castName } from '../../src/core/cast.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -16,11 +17,14 @@ const room = el('room'), photo = el('photo'), ctx = room.getContext('2d');
 const frame = { x: 56, y: 115, w: 448, h: 286 };
 const spots = [[130, 377], [207, 374], [286, 350], [367, 372], [446, 378]];
 const fam = id => FAMILY.find(p => p.id === id);
-// Aunt Jo wears Aunt Carol's striped sweater; the rest are the shared family.
+// The photo aunt and the cookie cousin are the story's family cast (cast.js):
+// the real names if the storybook fetched them, else stand-ins.
+const AUNT = 'Aunt ' + castName('photo'), COUSIN = castName('cookie');
+const isCookieCousin = p => p.who?.id === 'cousin-max';
 const cast = [
   { name: 'Grandpa', x: 122, y: 498, who: fam('grandpa') },
-  { name: 'Aunt Jo', x: 280, y: 346, who: { ...fam('aunt-carol'), name: 'Aunt Jo' } },
-  { name: 'Cousin Max', x: 437, y: 489, who: fam('cousin-max') },
+  { name: AUNT, x: 280, y: 346, who: fam('aunt-carol') },
+  { name: 'Cousin ' + COUSIN, x: 437, y: 489, who: fam('cousin-max') },
   { name: 'Grandma', x: 403, y: 343, who: fam('grandma') },
   { name: 'Biscuit', x: 293, y: 483, who: null, shirt: '#c57f43' }
 ];
@@ -139,7 +143,7 @@ function limb(c, x, y, upper, lower, a, b, color, w, tip, shoe = false) {
 }
 function character(c, p) {
   c.save(); c.translate(p.x, p.y);
-  const dog = !p.who, max = p.name === 'Cousin Max', who = p.who;
+  const dog = !p.who, max = isCookieCousin(p), who = p.who;
   oval(c, 0, -2, dog ? 34 : 28, 7, '#261a1a62');
   const beat = reduced ? 0 : Math.sin(time * (p.target ? 12 : 4) + p.phase);
   const swing = p.target ? .42 : .10;
@@ -213,7 +217,7 @@ function character(c, p) {
   c.restore();
 }
 function inside(p) {
-  const dog = !p.who, max = p.name === 'Cousin Max';
+  const dog = !p.who, max = isCookieCousin(p);
   const left = dog ? 36 : max ? 37 : 42, right = dog ? 43 : left, height = dog ? 61 : max ? 105 : 122;
   return p.x - left >= frame.x && p.x + right <= frame.x + frame.w && p.y - height >= frame.y && p.y + 3 <= frame.y + frame.h;
 }
@@ -280,7 +284,7 @@ function render(c, capture = false) {
     if (foreground) label(c, 'TAP THE PHOTOBOMBER TO SHOO', x + w, y + h + 17, 12, '#ffdfae', 'right');
     label(c, '●  VIEWFINDER', x + 1, y - 14, 12, '#ffdfae');
     for (const p of people) {
-      const py = p.y - (!p.who ? (p.seated ? 94 : 70) : (p.name === 'Cousin Max' ? 109 : 128) - (p.seated ? 10 : 0));
+      const py = p.y - (!p.who ? (p.seated ? 94 : 70) : (isCookieCousin(p) ? 109 : 128) - (p.seated ? 10 : 0));
       if (siblingCovers(foreground, p.x, py)) continue;
       const ok = inside(p);
       plate(c, (p.leaveAt || p.turnAt ? '! ' : '') + (ok ? '✓ ' : '✗ ') + p.name, p.x, py, ok);
@@ -303,7 +307,7 @@ function reset() {
   moves = 0; chairTaken = false; reactions = new Set(); drag = null;
   flyby = null; warning = false; nextFlyby = time + range(7, 12);
   sibling = null; siblingPress = null; nextSibling = mode.photobombs ? time + range(15, 20) : Infinity;
-  update('Aunt Jo and Grandma are ready. The rest of the family has other plans. ' + mode.hint);
+  update(AUNT + ' and Grandma are ready. The rest of the family has other plans. ' + mode.hint);
 }
 function react(p) {
   moves++;
@@ -318,19 +322,19 @@ function react(p) {
   if (!mode.reactions) { update(p.name + ' is back in position.'); return; }
   if (!mode.chain && moves >= 2 && p !== aunt && inside(aunt) && !reactions.has('aunt')) {
     reactions.add('aunt'); aunt.seated = false; nudge(aunt, 255, 486); aunt.mood = 'Jazz hands';
-    update('Aunt Jo stepped out to tell everyone where to stand.'); return;
+    update(AUNT + ' stepped out to tell everyone where to stand.'); return;
   }
   if (!mode.chain && moves >= 4 && p !== max && inside(max) && !reactions.has('max')) {
     reactions.add('max'); max.seated = false; nudge(max, 478, 474); max.mood = 'Head tilt';
-    update('Max spotted an unguarded cookie. Max has left the frame.'); return;
+    update(COUSIN + ' spotted an unguarded cookie. ' + COUSIN + ' has left the frame.'); return;
   }
   const gags = [
     [grandma, 'Blinking', 'Grandma is practicing blinking on cue.'],
-    [max, 'Tongue out', 'Max has a new idea for the family Christmas card.'],
+    [max, 'Tongue out', COUSIN + ' has a new idea for the family Christmas card.'],
     [dog, 'Tongue out', 'Biscuit has stopped posing and started panting.'],
-    [aunt, 'Yelling', 'Aunt Jo is yelling “ACT NATURAL.”'],
+    [aunt, 'Yelling', AUNT + ' is yelling “ACT NATURAL.”'],
     [people[0], 'Head tilt', 'Grandpa is trying to see through his bifocals.'],
-    [aunt, 'Jazz hands', 'Aunt Jo thinks the picture needs jazz hands.']
+    [aunt, 'Jazz hands', AUNT + ' thinks the picture needs jazz hands.']
   ];
   const [member, mood, message] = gags[(moves - 1) % gags.length];
   member.mood = mood; update(message);
@@ -464,7 +468,7 @@ room.addEventListener('pointerdown', e => {
     return;
   }
   const p = [...people].sort((a, b) => b.y - a.y).find(p => {
-    const h = !p.who ? (p.seated ? 91 : 65) : (p.name === 'Cousin Max' ? 107 : 126) - (p.seated ? 10 : 0);
+    const h = !p.who ? (p.seated ? 91 : 65) : (isCookieCousin(p) ? 107 : 126) - (p.seated ? 10 : 0);
     return Math.abs(p.x - x) < 41 && y >= p.y - h && y <= p.y + 9;
   });
   if (!p) return;
@@ -516,7 +520,7 @@ el('shutter').onclick = playing(() => {
   const forward = people.filter(p => !p.turned).length;
   const foreground = siblingPosition();
   const visible = people.filter(p => {
-    const faceY = p.y - (!p.who ? (p.seated ? 66 : 40) : p.name === 'Cousin Max' ? 74 : 87) + (p.seated && p.who ? 10 : 0);
+    const faceY = p.y - (!p.who ? (p.seated ? 66 : 40) : isCookieCousin(p) ? 74 : 87) + (p.seated && p.who ? 10 : 0);
     return !p.turned && !p.prop && !siblingCovers(foreground, p.x, faceY);
   }).length;
   const proof = sleighVisible(foreground);
@@ -587,14 +591,14 @@ function finish() {
 
 people = cast.map((p, i) => ({ ...p, mood: '', phase: i * 1.5, seated: false, turned: false, prop: null, confusedUntil: 0, idleAt: 0, actAt: 0, target: null, leaveAt: 0, turnAt: 0 }));
 flyby = null;
-update('Aunt Jo and Grandma are ready. The rest of the family has other plans.');
+update(AUNT + ' and Grandma are ready. The rest of the family has other plans.');
 requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => { lastFrame = undefined; });
 
 if (framed) {
   XG.frame({
     title: 'Family Photo Hostage',
-    pitch: 'Get Grandpa, Aunt Jo, Cousin Max, Grandma and Biscuit into one usable Christmas card photo. Everyone else has somewhere better to be.',
+    pitch: 'Get Grandpa, ' + AUNT + ', Cousin ' + COUSIN + ', Grandma and Biscuit into one usable Christmas card photo. Everyone else has somewhere better to be.',
     difficulties: IDS.map(id => ({ id, label: MODES[id].label })),
     difficulty: 'christmas',
     howTo: {

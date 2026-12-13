@@ -94,6 +94,13 @@ secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `ADMIN_TOKEN`,
 `IP_SALT`. The admin console (`/admin.html`) asks for `ADMIN_TOKEN`; it is
 never stored in the repo.
 
+The story's family cast is private too. Story text names cast members by
+role (`{@teammate}`), the repo ships stand-in names
+([web/src/core/cast.js](web/src/core/cast.js)), and the optional `CAST_NAMES`
+repository secret holds the real ones as JSON (`{"teammate": "Name", ...}`).
+The deploy uploads it as a Worker secret, `/api/cast` serves it, and the
+storybook keeps it on the device. Without it, the book uses the stand-ins.
+
 Manual deploy: `npx wrangler deploy`, then `npx wrangler secret put ADMIN_TOKEN`
 and `npx wrangler secret put IP_SALT`. See [docs/ONLINE.md](docs/ONLINE.md).
 
