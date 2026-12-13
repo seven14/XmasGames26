@@ -109,6 +109,7 @@
 .ach-art { flex: none; display: inline-flex }
 .ach-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .ach-state { font: 700 .7rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em }
+.ach-progress { width: 100%; height: 8px; margin-top: 3px; accent-color: #8a6a22 }
 
 /* How points work */
 .points-dialog { width: min(640px, calc(100% - 24px)); max-height: 88vh; overflow: auto }

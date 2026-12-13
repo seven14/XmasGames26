@@ -33,6 +33,7 @@ Hours nightmare, and finishing a chapter unlocks the next.
 | 10 | Stave Nine: The Last of the Spirits | Gift Receipt Required |
 | 11 | Stave Ten: The End of It | Santa's Dubstep Credits |
 | – | Penalty nightmare | Santa After Hours: plays after a failed, low, naughty or abandoned run, harder each visit |
+| – | Scratch-Off Kiosk | Every scored run earns a scratch ticket. Prizes are perks and nightmare pardons, offered on a game's start card. The Confession Booth spends naughty points. Ticket achievements are on the Lists page, in Your file |
 
 Chapters 1 and 2 of the storyline run as one book chapter, so the shell
 shows 11. The order lives in `web/src/core/story.js`; the story text comes

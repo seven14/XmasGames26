@@ -84,7 +84,8 @@ function reset() {
     player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
     facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
     sightTime: -1.5 /* a moment for your eyes to adjust */, catchGrace: 0, scareAge: -1,  hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
-    emote: null, nextEmote: 4, emoteIndex: 0, emoteReady: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false
+    emote: null, nextEmote: 4, emoteIndex: 0, emoteReady: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false,
+    forgive: 0, forgiven: 0   // Nightmare Head Start perk: catches Santa lets go
   });
   runTime = 0;
   finished = false;
@@ -331,7 +332,8 @@ function step(dt) {
     S.scareAge = 0;
     S.emote = null;
     S.nextEmote = time + 6;
-    if (caught) S.catches++;
+    if (caught && S.forgive > 0) { S.forgive--; S.forgiven++; }
+    else if (caught) S.catches++;
     if (effectsOn) audio.cue('sting');
     navigator.vibrate?.(caught ? [80, 40, 160] : 60);
   }
@@ -415,7 +417,7 @@ function score(survived) {
   return {
     nice: kept(),
     naughty: Math.min(500, S.catches * GOAL.naughtyPerCatch),
-    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, seconds: Math.round(runTime),
+    details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, forgiven: S.forgiven, seconds: Math.round(runTime),
       cut: stake - kept(), ending: !S.catches ? 'clean' : level >= 3 ? 'rent' : 'caught' }
   };
 }
@@ -587,12 +589,17 @@ if (framed) {
       phone: 'Drag to move, or tilt if allowed. Sprint and Crouch buttons on the right.',
       desktop: 'Mouse to steer, Shift to sprint, C to crouch, Esc for Menu.'
     },
-    onStart: ({ options }) => {
+    // Pardons won on scratch tickets that this game applies itself (see PERKS in src/bridge.js).
+    perks: ['head-start', 'short-shift'],
+    onStart: ({ options, perks = [] }) => {
       audio.unlock();               // inside the gesture, for iOS
       input.requestSensors();       // inside the gesture, for iOS
       applySound();
       $('#random').checked = !!options.random;
       if (finished) reset();
+      // Perks last one run: Short Shift brings dawn forward, Head Start forgives the first catch.
+      GOAL.dawn = perks.includes('short-shift') ? 35 : HARDER.dawn;
+      S.forgive = perks.includes('head-start') ? 1 : 0;
       finished = false;
       started = true;
       setRunning(true);

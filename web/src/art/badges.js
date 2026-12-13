@@ -207,3 +207,35 @@ export function listIcon(list, size = 22) {
     ? svg(size, `<circle cx="50" cy="50" r="46" fill="#1f4e8c"/><polygon points="${star(50, 52, 34)}" fill="#ffd76a"/>`, 'Nice')
     : svg(size, `<polygon points="${poly(50, 50, 46, 6)}" fill="#2b2320"/><polygon points="${coal(50, 52, 22)}" fill="#6b625c"/>`, 'Naughty');
 }
+
+// Scratch ticket achievements (Scratch-Off Kiosk): a gold scratch ticket with
+// a scratched window showing what the achievement is about. `kind` picks the
+// symbol from a fixed set; the title is escaped because it is read back from
+// the kiosk's saved file.
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const TICKET_SYMBOL = {
+  count: () => `<path d="M38 40 h24 M38 50 h24 M38 60 h16" stroke="#3d2a06" stroke-width="5" stroke-linecap="round"/>`,
+  streak: () => `<path d="M50 30 C60 42 64 48 60 60 C58 66 42 66 40 60 C37 50 46 46 44 38 C48 42 50 40 50 30Z" fill="#e3bf77" stroke="#3d2a06" stroke-width="2.5"/>`,
+  cold: () => `<polygon points="${coal(50, 50, 14)}" fill="#2b2320" stroke="#000"/>`,
+  nice: () => `<polygon points="${star(50, 50, 15)}" fill="#ffd76a" stroke="#1f4e8c" stroke-width="2.5" stroke-linejoin="round"/>`,
+  naughty: () => `<polygon points="${poly(50, 50, 15, 6)}" fill="#2b2320" stroke="#000"/><polygon points="${coal(50, 51, 7)}" fill="#6b625c"/>`,
+  day: () => `<rect x="35" y="36" width="30" height="28" rx="3" fill="#fffdf4" stroke="#3d2a06" stroke-width="2.5"/><path d="M35 44 h30 M42 32 v8 M58 32 v8" stroke="#3d2a06" stroke-width="2.5"/><text x="50" y="60" text-anchor="middle" font-family="monospace" font-weight="700" font-size="13" fill="#3d2a06">3</text>`,
+  swap: () => `<path d="M36 44 h26 l-6 -6 M64 56 h-26 l6 6" fill="none" stroke="#3d2a06" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  stamp: () => `<circle cx="50" cy="50" r="14" fill="none" stroke="#3d2a06" stroke-width="3" stroke-dasharray="4 2"/><path d="M43 50 l5 5 l10 -11" fill="none" stroke="#3d2a06" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  booth: () => `<path d="M36 64 V40 Q50 28 64 40 V64Z" fill="#3a2550" stroke="#1a0f24" stroke-width="2"/><path d="M50 36 V64" stroke="#e3bf77" stroke-width="2"/>`,
+  pardon: () => `<circle cx="42" cy="50" r="8" fill="none" stroke="#3d2a06" stroke-width="4"/><path d="M50 50 h16 M60 50 v6 M66 50 v5" stroke="#3d2a06" stroke-width="4" stroke-linecap="round"/>`
+};
+export function ticketBadge(kind, got, size = 56, title = '') {
+  const draw = TICKET_SYMBOL[kind] || TICKET_SYMBOL.nice;
+  const label = esc((got ? 'Badge: ' : 'Locked badge: ') + (title || 'scratch ticket achievement'));
+  const notch = 'M14 26 H86 V42 A8 8 0 0 0 86 58 V74 H14 V58 A8 8 0 0 0 14 42Z';
+  let body = `<path d="${notch}" fill="#e3bf77" stroke="#8a6a22" stroke-width="2.5"/>`
+    + `<rect x="30" y="31" width="40" height="38" rx="4" fill="#fffdf4" stroke="#8a6a22" stroke-width="1.5"/>`
+    + `<path d="M22 32 v36 M78 32 v36" stroke="#8a6a22" stroke-width="1.5" stroke-dasharray="3 3"/>` + draw();
+  if (!got) {
+    const f = id('tlock');
+    body = `<defs><filter id="${f}"><feColorMatrix type="saturate" values="0"/></filter></defs><g filter="url(#${f})" opacity=".35">${body}</g>`
+      + `<rect x="38" y="48" width="24" height="20" rx="3" fill="#4a3f37"/><path d="M42 48 v-6 a8 8 0 0 1 16 0 v6" fill="none" stroke="#4a3f37" stroke-width="4"/><circle cx="50" cy="57" r="2.6" fill="#f8edd6"/>`;
+  }
+  return svg(size, body, label);
+}

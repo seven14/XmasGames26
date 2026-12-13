@@ -21,6 +21,11 @@
 //   unscored      true while a game has no agreed scoring rule
 //   pointsNice    plain words: what earns nice (game points, before `scale`).
 //   pointsNaughty plain words: what earns naughty. Both show in How points work.
+//   hub           true for a page that is not a chapter game and earns no
+//                 scratch ticket of its own (the Scratch-Off Kiosk)
+//   maxConfession most naughty one entry can take OFF the total (the
+//                 Confession Booth spends naughty points; the Worker allows it
+//                 only for games that set this)
 
 export const GAMES = {
   'eula': {
@@ -192,6 +197,25 @@ export const GAMES = {
     sensors: ['orientation'],
     nativePolish: 0.8,
     nightmare: true
+  },
+  // Scratch tickets: earned by finishing any scored game run (see TICKETS in
+  // src/bridge.js), scratched here. Prizes are perks and nightmare pardons,
+  // offered on a game's intro card. Its own points are small: the ticket's
+  // vibe check, and the Confession Booth, which spends naughty points.
+  'scratch-off': {
+    id: 'scratch-off',
+    pointsNice: 'A Nice vibe check on a ticket, up to 40',
+    pointsNaughty: 'A Naughty vibe check on a ticket, up to 40. The Confession Booth spends 50 naughty instead',
+    title: 'Scratch-Off Kiosk',
+    path: 'games/scratch-off/',
+    maxNice: 40,
+    maxNaughty: 40,
+    maxConfession: 50,
+    scale: 1,
+    multiplayer: 'none',
+    sensors: [],
+    nativePolish: 0.85,
+    hub: true
   }
 };
 

@@ -206,7 +206,10 @@ export class Registry {
       }
       const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
       // A nightmare run's toll (points Santa took) comes off the running total.
-      const toll = game?.nightmare ? Math.max(0, Math.min(game.maxNice, Math.round(Number(r.toll)) || 0)) : 0;
+      // On the Scratch-Off Kiosk the same column holds naughty spent in the
+      // Confession Booth, which comes off the naughty total instead.
+      const toll = game?.nightmare ? Math.max(0, Math.min(game.maxNice, Math.round(Number(r.toll)) || 0))
+        : game?.maxConfession ? Math.max(0, Math.min(game.maxConfession, Math.round(Number(r.toll)) || 0)) : 0;
       let status = 'ok';
       if (!game) status = 'unknown game';
       else if (!(nice >= 0 && nice <= game.maxNice && naughty >= 0 && naughty <= game.maxNaughty)) status = 'over cap';
@@ -238,6 +241,9 @@ export class Registry {
   // (toll 0) from counting the whole stake as a bonus.
   static NIGHTMARES = Object.values(GAMES).filter(g => g.nightmare).map(g => `'${g.id}'`).join(', ') || "''";
   static NICE = `MAX(0, SUM(CASE WHEN r.game IN (${Registry.NIGHTMARES}) THEN -r.toll ELSE r.nice END))`;
+  // Naughty spent in the Confession Booth (games with maxConfession) comes off naughty.
+  static CONFESSIONS = Object.values(GAMES).filter(g => g.maxConfession).map(g => `'${g.id}'`).join(', ') || "''";
+  static NAUGHTY = `MAX(0, SUM(CASE WHEN r.game IN (${Registry.CONFESSIONS}) THEN r.naughty - r.toll ELSE r.naughty END))`;
 
   // The lists show the global top 5 on each side; place() gives everyone else their rank.
   static TOP = 5;
@@ -246,7 +252,7 @@ export class Registry {
     const nice = Registry.NICE;
     const order = column === 'nice' ? 'score DESC' : 'score ASC';
     const keep = column === 'nice' ? 'score >= 0 AND (nice > 0 OR naughty > 0)' : 'score < 0';
-    const rows = this.sql.exec(`SELECT * FROM (SELECT p.id, p.name, ${nice} AS nice, SUM(r.naughty) AS naughty, ${nice} - SUM(r.naughty) AS score,
+    const rows = this.sql.exec(`SELECT * FROM (SELECT p.id, p.name, ${nice} AS nice, ${Registry.NAUGHTY} AS naughty, ${nice} - ${Registry.NAUGHTY} AS score,
       COUNT(*) AS runs, MIN(r.received) AS first FROM runs r JOIN players p ON p.id = r.player
       WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep} ORDER BY ${order}, first ASC LIMIT ${Registry.TOP}`).toArray();
     return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty, score: r.score, runs: r.runs }));
@@ -257,14 +263,14 @@ export class Registry {
   place(device) {
     if (!device) return null;
     const nice = Registry.NICE;
-    const mine = this.sql.exec(`SELECT ${nice} AS nice, SUM(r.naughty) AS naughty FROM runs r WHERE r.player = ? AND r.status = 'ok'`, device).toArray()[0];
+    const mine = this.sql.exec(`SELECT ${nice} AS nice, ${Registry.NAUGHTY} AS naughty FROM runs r WHERE r.player = ? AND r.status = 'ok'`, device).toArray()[0];
     if (!mine || mine.nice == null) return null;
     const score = mine.nice - mine.naughty;
     const list = score >= 0 ? 'nice' : 'naughty';
     const better = list === 'nice' ? 'score > ? AND score >= 0' : 'score < ?';
-    const ahead = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - SUM(r.naughty) AS score FROM runs r JOIN players p ON p.id = r.player
+    const ahead = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - ${Registry.NAUGHTY} AS score FROM runs r JOIN players p ON p.id = r.player
       WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 AND p.id != ? GROUP BY p.id) WHERE ${better}`, device, score).one().n;
-    const on = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - SUM(r.naughty) AS score FROM runs r JOIN players p ON p.id = r.player
+    const on = this.sql.exec(`SELECT COUNT(*) AS n FROM (SELECT p.id, ${nice} - ${Registry.NAUGHTY} AS score FROM runs r JOIN players p ON p.id = r.player
       WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${list === 'nice' ? 'score >= 0' : 'score < 0'}`).one().n;
     return { list, rank: ahead + 1, of: Math.max(on, ahead + 1), score, nice: mine.nice, naughty: mine.naughty };
   }
