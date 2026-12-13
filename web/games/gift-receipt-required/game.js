@@ -34,8 +34,11 @@ const write = (el, value) => { if (el.textContent !== String(value)) el.textCont
 const excess = g => Math.max(0, g.misses - g.deck.length / 2);
 const naughty = g => Math.min(NAUGHTY.cap, excess(g) * NAUGHTY.perExcess);
 
+// At a table every phone gets the same deal from the table's seed
+// (XG26.context.table, see src/core/table.js).
+const table = info.table || null;
 function config(level) {
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const seed = table ? table.seed >>> 0 : crypto.getRandomValues(new Uint32Array(1))[0];
   return { seed, level, seconds: R.levels[level][3], points: R.defaults, scripted: level === 3, id: 'solo-' + Date.now() + '-' + seed };
 }
 function start(id) {
@@ -179,6 +182,10 @@ if (framed) {
         c.restore();
       }
     },
+    tableNote: t => t.mode === 'effort'
+      ? 'Returns Desk: everyone gets the same deal. A strong team average earns the team bonus, and the team shares the pot.'
+      : 'Straight Race: the same deal on every phone. Clear it first and best.',
+    onPrime: () => xa.unlock(),
     onStart: ({ difficulty }) => start(difficulty),
     onPause: pause,
     onResume: resume,

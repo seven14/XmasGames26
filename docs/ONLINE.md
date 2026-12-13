@@ -5,7 +5,7 @@ the static site and the API. Two Durable Objects hold state:
 
 - **Registry** (one instance, SQLite): players, runs, best scores, bans,
   rate limits, room directory, admin event log, kill switches.
-- **Room** (one per code): WebSocket relay using the Hibernation API.
+- **Room** (one per code): a table of up to 4 players, the referee for votes, rounds and the pot split (Hibernation API WebSockets).
 
 ## Deploy
 
@@ -53,11 +53,43 @@ Best-per-game (not sum of all runs) means grinding one game does not win.
 | POST | `/api/link/peek` | `{ device, code }` → `{ kind, summary: { name, chapters, nice, naughty } }`: whose book a code opens |
 | POST | `/api/link/claim` | `{ device, code }` → `{ book, others }`: this device now plays that book |
 | POST | `/api/rooms` | `{ device }` → `{ code }` |
-| GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | relay: `{type:'message', data}` |
+| GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | a seat at the table (see Tables below) |
 | * | `/api/admin/*` | Bearer `ADMIN_TOKEN` |
 
 Room codes are four consonants (no vowels, so no accidental words), up to
-eight players, closed after three idle hours.
+four players, closed after three idle hours.
+
+## Tables (multiplayer)
+
+A room is a **table**: up to 4 seats, a vote on what to play, and one round
+at a time. The `Room` Durable Object is the referee; every phone plays the
+round on its own from the shared seed. Rules shared by the Worker, the table
+screen and the tests live in `web/src/core/table-rules.js`; the screen is
+`web/src/core/table.js`; a game's side is the bridge (`context.table`).
+
+Phases: `lobby` → `voting` (20 s, or until everyone votes) → `ready`
+(15 s, or until everyone taps ready) → `playing` (every phone opens the game;
+it starts 3 s after everyone taps *I'm ready* on the game page, or after 20 s)
+→ `results`, or `santa` while the lowest scorer is in Santa After Hours
+(at most 150 s) → back to the vote.
+
+Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`,
+`options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty}`,
+`ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
+second), `result {round, nice, naughty, failed, bestPossible}`,
+`walkout {round}`, `pause` / `resume` (host), `kick {seat}` (host, once per
+game), `santa-done`, and `message {data}` (the bell, passed on as is).
+
+From the Room: `welcome {seat, state}`, `state {state}` on every change,
+`pong`, `start {round, startAt, now}`, `score {seat, ...}`, `pause`,
+`resume`, `results {last}`, `kicked`, `error {error, fatal?}`.
+
+When everyone has finished (or two minutes after the first result), the
+Room splits the pot (`split()` in table-rules.js) and files each player's
+share with the Registry itself (`rooms/results`), so a phone can't claim a
+share it didn't get. A run over the game's caps is refused and flagged. A
+seat is kept for a minute after a dropped connection; a dropped player is
+left out of the split; the host role moves on after a minute away.
 
 ## Abuse controls
 

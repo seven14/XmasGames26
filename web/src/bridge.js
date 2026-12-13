@@ -155,6 +155,9 @@
   decay = Math.max(0, Math.min(1, decay));
   var nativePolish = polish[gameId] != null ? polish[gameId] : BASELINE;
 
+  // A table round (launched from the table screen, core/table.js).
+  var tableLaunch = fresh && launch.table && launch.table.round && launch.table.game === gameId ? launch.table : null;
+
   var rawProfile = read('xg26.playerProfile');
   var profile = null;
   if (rawProfile && text(rawProfile.username, 32)) {
@@ -176,7 +179,10 @@
     nativePolish: nativePolish,
     lift: Math.max(0, BASELINE - nativePolish),
     standalone: !fresh,
-    mode: fresh && launch.room ? 'multi' : 'solo',
+    mode: tableLaunch ? 'table' : fresh && launch.room ? 'multi' : 'solo',
+    // Table play (see TABLE below): { code, round, game, mode, difficulty,
+    // seed, seat, host, santa, players: [{ seat, name }], cookies }.
+    table: tableLaunch,
     room: fresh ? launch.room || null : null,
     nightmare: fresh ? launch.nightmare || null : null,
     stake: fresh && isFinite(launch.stake) ? Number(launch.stake) : null,   // nightmare toll
@@ -284,6 +290,158 @@
 
   var frame = null;   // set by XG26.frame()
 
+  // ---------- TABLE: a round played at a table (see core/table.js) ----------
+  // The table screen launched this page with the round in xg26.launch.table.
+  // This page keeps its own connection to the Room: it says it has loaded,
+  // starts on the Room's clock, sends live scores, sends the result, and
+  // shows the split when everyone is done. The host can pause everyone.
+  var SEAT_SYMBOLS = ['●', '▲', '■', '◆'];
+  var tableLink = null;
+  function tableSeatName(seat) {
+    var p = (tableLaunch.players || []).filter(function (x) { return x.seat === seat; })[0];
+    return p ? p.name : 'Someone';
+  }
+  // Add this round's share to the running totals, once (the table screen
+  // does the same for a player who left mid-round).
+  function applyTableShare(last, record) {
+    var me8 = String(read('xg26.device') || '').slice(0, 8);
+    var mine = (last.rows || []).filter(function (r) { return r.seat === tableLaunch.seat && r.who === me8; })[0];
+    if (!mine) return null;
+    var done = read('xg26.tableApplied');
+    if (!Array.isArray(done)) done = [];
+    if (done.indexOf(last.round) >= 0) return mine;
+    done.push(last.round);
+    write('xg26.tableApplied', done.slice(-40));
+    var progress = read('xg26.progress') || {};
+    progress.best = progress.best || {};
+    progress.runs = (progress.runs || 0) + 1;
+    var total = progress.total && typeof progress.total === 'object' ? progress.total : { nice: 0, naughty: 0 };
+    total.nice = Math.max(0, (Number(total.nice) || 0) + mine.share);
+    total.naughty = (Number(total.naughty) || 0) + mine.naughty;
+    progress.total = total;
+    if (record && !mine.walkout) {
+      // Personal best is your own score, not your share.
+      var best = progress.best[gameId];
+      record.personalBest = !best ? record.nice > 0 : record.nice > best.nice || (record.nice === best.nice && record.naughty > best.naughty);
+      if (record.personalBest) progress.best[gameId] = { nice: record.nice, naughty: record.naughty, at: record.at };
+    }
+    write('xg26.progress', progress);
+    if (record) {
+      record.share = mine.share;
+      write('xg26.lastResult', record);
+      record.ticket = earnTicket(record);   // the bracket is judged on your own score
+    }
+    return mine;
+  }
+  function makeTableLink() {
+    var t = tableLaunch, ws = null, tries = 0, offset = 0, closed = false, started = false, startTimer = 0;
+    var state = null, pending = null, applied = false, sendTimer = 0, queued = null, lastSent = 0, here = false;
+    var standings = {};
+    var api = script && script.src ? new URL('../api/', script.src).href : null;
+    function call(name) {
+      var fn = frame && frame.table && frame.table[name];
+      if (fn) fn.apply(null, Array.prototype.slice.call(arguments, 1));
+    }
+    function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+    function connect() {
+      if (!api) return;
+      var url = new URL('rooms/' + t.code + '/ws', api);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      url.searchParams.set('device', read('xg26.device') || '');
+      url.searchParams.set('name', context.displayName);
+      try { ws = new WebSocket(url.href); } catch (_) { return; }
+      ws.onopen = function () { tries = 0; send({ type: 'ping', t: Date.now() }); };
+      ws.onmessage = function (e) { var m; try { m = JSON.parse(e.data); } catch (_) { return; } on(m); };
+      ws.onclose = function (e) {
+        if (closed || [4000, 4003, 4004, 4005].indexOf(e.code) >= 0) return;
+        tries++;
+        if (tries < 8) setTimeout(connect, Math.min(8000, 500 * Math.pow(2, tries)));
+        else call('gone', 'Lost the connection to the table.');
+      };
+    }
+    function on(m) {
+      if (m.type === 'welcome' || m.type === 'state') {
+        state = m.state;
+        if (!m.pong) offset = (state.now || Date.now()) - Date.now();
+        var r = state.round;
+        if (m.type === 'welcome') {
+          if (state.last && state.last.round === t.round) { results(state.last); return; }
+          if (state.phase !== 'playing' || !r || r.id !== t.round) { if (!pending) call('over'); return; }
+          if (pending) sendResult(); else if (here) send({ type: 'loaded', round: t.round });
+          if (r.startAt) scheduleStart(r.startAt);
+          if (r.paused) call('pause');
+        }
+        call('state', state);
+        return;
+      }
+      if (m.type === 'pong') { offset = m.now - Math.round((m.t + Date.now()) / 2); return; }
+      if (m.type === 'start' && m.round === t.round) { scheduleStart(m.startAt); return; }
+      if (m.type === 'score') { standings[m.seat] = { nice: m.nice, naughty: m.naughty }; call('standings', standings); return; }
+      if (m.type === 'pause' && m.round === t.round) { call('pause', m.by); return; }
+      if (m.type === 'resume' && m.round === t.round) { call('resume'); return; }
+      if (m.type === 'results' && m.last && m.last.round === t.round) { results(m.last); return; }
+      if (m.type === 'kicked') { closed = true; call('kicked', m.reason); return; }
+      if (m.type === 'error') {
+        if (m.fatal) { closed = true; call('gone', m.error); }
+        else if (/limit/.test(m.error || '')) call('refused', m.error);
+      }
+    }
+    function scheduleStart(at) {
+      if (started) return;
+      var local = at - offset;
+      clearTimeout(startTimer);
+      call('countdown', local);
+      startTimer = setTimeout(function () { started = true; call('begin'); }, Math.max(0, local - Date.now()));
+    }
+    function sendResult() {
+      var d = pending.record.details || {};
+      send({ type: 'result', round: t.round, nice: pending.record.nice, naughty: pending.record.naughty, failed: d.failed === true,
+        bestPossible: Number(d.bestPossible) > 0 ? Math.round(d.bestPossible) : 0 });
+    }
+    function results(last) {
+      if (applied) return;
+      applied = true;
+      var mine = applyTableShare(last, pending ? pending.record : null);
+      call('results', last, mine, pending ? pending.record : null, pending ? pending.result : {});
+    }
+    connect();
+    return {
+      get state() { return state; },
+      get standings() { return standings; },
+      get started() { return started; },
+      get here() { return here; },
+      // The player tapped I'm ready on this page (which also unlocks sound).
+      loaded: function () { here = true; send({ type: 'loaded', round: t.round }); },
+      isHost: function () {
+        var me = state && state.seats.filter(function (x) { return x.seat === t.seat; })[0];
+        return me ? !!me.host : !!t.host;
+      },
+      score: function (v) {
+        if (!v) return;
+        standings[t.seat] = { nice: clamp(v.nice, 0, 1e6), naughty: clamp(v.naughty, 0, 1e6) };
+        call('standings', standings);
+        queued = standings[t.seat];
+        if (sendTimer) return;
+        var wait = Math.max(0, 800 - (Date.now() - lastSent));
+        sendTimer = setTimeout(function () { sendTimer = 0; lastSent = Date.now(); send({ type: 'score', nice: queued.nice, naughty: queued.naughty }); }, wait);
+      },
+      finish: function (record, result) {
+        pending = { record: record, result: result };
+        standings[t.seat] = { nice: record.nice, naughty: record.naughty, done: true };
+        sendResult();
+        call('waiting');
+      },
+      walkout: function (then) {
+        send({ type: 'walkout', round: t.round });
+        closed = true;
+        setTimeout(function () { try { ws.close(1000, 'left'); } catch (_) {} then(); }, 200);
+      },
+      pause: function () { send({ type: 'pause' }); },
+      resume: function () { send({ type: 'resume' }); }
+    };
+  }
+  if (tableLaunch) tableLink = makeTableLink();
+
   // Usage, for the Games tab and the admin view (never for points): when
   // this run started and at which difficulty. Written to xg26.runMeta too, so
   // the storybook can tell a quit (started, never finished) from a bounce.
@@ -325,6 +483,7 @@
         var cap = caps[gameId] || [1000, 1000], k = scales[gameId] || 1;
         frame.score({ nice: clamp((value && value.nice) * k, 0, cap[0]), naughty: clamp(value && value.naughty, 0, cap[1]) });
       }
+      if (name === 'score' && tableLink) tableLink.score(value);
       try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
@@ -354,6 +513,14 @@
         practice: !!(result && result.practice),
         at: Date.now()
       };
+      // At a table the run goes to the Room; the split comes back as 'results'.
+      if (tableLink) {
+        record.table = { code: tableLaunch.code, round: tableLaunch.round, mode: tableLaunch.mode };
+        record.perks = [];
+        tableLink.finish(record, result || {});
+        fire('end', record);
+        return record;
+      }
       // Perks switched on at Start change this run's points.
       record.perks = context.perks.slice();
       if (hasPerk('grandma-blessing') || hasPerk('double-blessing')) record.nice = clamp(record.nice * 2, 0, cap[0]);
@@ -498,6 +665,11 @@
     '.bar { pointer-events: auto; position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;',
     '  height: calc(var(--bar) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));',
     '  background: linear-gradient(#173c31f2, #102c24f2); border-bottom: 2px solid var(--gold2); color: var(--cream) }',
+    '.standings { pointer-events: none; position: absolute; z-index: 2; left: 0; right: 0; top: calc(var(--bar) + env(safe-area-inset-top)); height: 26px; display: flex; gap: 10px;',
+    '  align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; padding: 0 8px; background: #0b201aee; color: var(--cream); font: 700 11.5px/1 var(--mono) }',
+    '.standings .me { text-decoration: underline; text-underline-offset: 3px }',
+    'ul.seats { list-style: none; padding: 0; margin: 8px 0 } ul.seats li { padding: 4px 0; border-bottom: 1px dotted var(--edge) }',
+    'tr.me td { font-weight: 700 }',
     '.bar .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font: 15px/1.2 var(--serif) }',
     '.bar .title small { display: block; font: 700 9.5px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #efcc88 }',
     '.menu-btn { min-height: 38px; min-width: 44px; padding: 6px 12px; border: 1px solid var(--gold2); background: #0b201a; color: var(--cream);',
@@ -607,7 +779,8 @@
 
     // ---- top bar ----
     var menuBtn = el('button', { type: 'button', class: 'menu-btn', 'data-action': 'menu', 'aria-haspopup': 'dialog', text: '☰ Menu' });
-    var chapterLine = context.nightmare ? (context.level > 1 ? 'Nightmare #' + context.level : 'Nightmare') : context.standalone ? 'Practice' : 'XG26';
+    var T = tableLaunch;
+    var chapterLine = T ? 'Table ' + T.code : context.nightmare ? (context.level > 1 ? 'Nightmare #' + context.level : 'Nightmare') : context.standalone ? 'Practice' : 'XG26';
     var titleEl = el('div', { class: 'title', 'data-ui': 'title' }, [el('small', { text: chapterLine }), document.createTextNode(title)]);
     var niceChip = el('span', { class: 'n', 'data-ui': 'score-nice', text: '0' });
     var naughtyChip = el('span', { class: 'x', 'data-ui': 'score-naughty', text: '0' });
@@ -615,6 +788,9 @@
     var spacer = el('div', { class: 'spacer', 'aria-hidden': 'true' });
     var bar = el('header', { class: 'bar', 'data-ui': 'bar' }, [menuBtn, titleEl, scoreEl, spacer]);
     shadow.append(bar);
+    // At a table: everyone's live score under the bar, by seat shape and name.
+    var strip = T ? el('div', { class: 'standings', 'data-ui': 'standings', role: 'status', 'aria-label': 'Table scores' }) : null;
+    if (strip) shadow.append(strip);
     menuBtn.addEventListener('click', function () { menuOpen ? closeMenu() : openMenu(); });
 
     var layer = el('div', { 'data-ui': 'layer' });
@@ -725,6 +901,17 @@
       begin();
     }
     function begin() {
+      if (T) {
+        hide();
+        started = true;
+        phase = 'playing';
+        menuOpen = false;
+        XG26.newRun();
+        markStart(T.difficulty);
+        if (typeof opts.onStart === 'function') opts.onStart({ difficulty: T.difficulty, options: {}, perks: [], table: T });
+        if (pausedByHost) tablePause();
+        return;
+      }
       hide();
       started = true;
       phase = 'playing';
@@ -778,8 +965,16 @@
       // Settings also change the frame's own motion.
       card.addEventListener('change', function () { if (settings.reduceMotion) host.dataset.motion = 'reduce'; else delete host.dataset.motion; });
 
+      if (T) {
+        card.append(el('h3', { text: 'Table' }));
+        card.append(el('p', { class: 'small', 'data-ui': 'table-menu-note', text: 'A table game keeps going while this menu is open. Only the host can pause it for everyone.' }));
+        if (tableLink.isHost() && phase === 'playing') {
+          card.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn secondary', 'data-action': 'host-pause', text: 'Pause for everyone',
+            on: { click: function () { menuOpen = false; tableLink.pause(); } } })]));
+        }
+      }
       card.append(el('h3', { text: 'Leave' }));
-      var exit = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'exit', text: 'Exit to the storybook', on: { click: exitAsk } });
+      var exit = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'exit', text: T ? 'Back to the table' : 'Exit to the storybook', on: { click: exitAsk } });
       card.append(el('div', { class: 'actions' }, [exit]));
       show(card);
     }
@@ -858,6 +1053,18 @@
 
     // Honest exit: say plainly what leaving costs before it happens.
     function exitAsk() {
+      if (T) {
+        if (ended || !started) { if (!started && !ended) { tableLink.walkout(function () { XG26.returnToBook(); }); return; } XG26.returnToBook(); return; }
+        var tc = el('section', { class: 'card', 'data-ui': 'exit-confirm' });
+        tc.append(el('p', { class: 'kicker', text: title }), el('h2', { text: 'Leave this game?' }),
+          el('p', { class: 'note', 'data-ui': 'exit-cost', text: 'Leaving now puts 0 ★ in the table’s pot. You still count in the split, so everyone’s share goes down, yours too. Leaving does not send you to Santa After Hours, but 0 ★ may make you the lowest score.' }));
+        tc.append(el('div', { class: 'actions' }, [
+          el('button', { type: 'button', class: 'btn', 'data-action': 'stay', 'data-autofocus': true, text: 'Stay and keep playing', on: { click: menuCard } }),
+          el('button', { type: 'button', class: 'btn secondary', 'data-action': 'leave', text: 'Leave anyway', on: { click: function () { ended = true; tableLink.walkout(function () { XG26.returnToBook(); }); } } })
+        ]));
+        show(tc);
+        return;
+      }
       var midRun = phase === 'paused' && !ended;
       if (!midRun) { XG26.returnToBook(); return; }
       var card = el('section', { class: 'card', 'data-ui': 'exit-confirm' });
@@ -880,7 +1087,7 @@
       menuOpen = true;
       lastFocus = document.activeElement;
       menuBtn.setAttribute('aria-expanded', 'true');
-      if (phase === 'playing') {
+      if (phase === 'playing' && !T) {
         phase = 'paused';
         if (typeof opts.onPause === 'function') opts.onPause();
         fire('pause');
@@ -891,7 +1098,9 @@
       if (!menuOpen) return;
       menuOpen = false;
       menuBtn.setAttribute('aria-expanded', 'false');
-      if (phase === 'paused') {
+      if (T && tableCard) { tableCard(); }
+      else if (T && phase === 'playing') hide();
+      else if (phase === 'paused') {
         hide();
         phase = 'playing';
         if (typeof opts.onResume === 'function') opts.onResume();
@@ -938,7 +1147,7 @@
           on: { click: function () { location.href = new URL('../scratch-off/', location.href).href; } } });
       }
       var cont = el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'continue', 'data-autofocus': true,
-        text: context.standalone ? 'Open the storybook' : 'Continue the story', on: { click: function () { XG26.returnToBook(); } } });
+        text: context.standalone ? 'Open the storybook' : fresh && /[?&]table=/.test(launch.returnUrl || '') ? 'Back to the table' : 'Continue the story', on: { click: function () { XG26.returnToBook(); } } });
       var again = opts.replay === false ? null : el('button', { type: 'button', class: 'btn secondary xg-glow', 'data-glow': 'replay', 'data-action': 'play-again', text: 'Play again',
         on: { click: function () {
           XG26.newRun();
@@ -997,14 +1206,183 @@
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !menuOpen && (phase === 'playing' || phase === 'ended' || opts.intro === false)) { e.preventDefault(); openMenu(); }
     });
-    document.addEventListener('visibilitychange', function () { if (document.hidden && phase === 'playing') openMenu(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && phase === 'playing' && !T) openMenu(); });
+
+
+    // ---- table cards (plain and honest: no ragebait at the table) ----
+    var tableCard = null, pausedByHost = false, countdownAt = 0, countdownTimer = 0;
+    var MODE_NAMES = { rivalry: 'Sibling Rivalry', effort: 'Family Effort' };
+    function seatLine(seat) { return SEAT_SYMBOLS[seat] + ' ' + tableSeatName(seat) + (seat === (T && T.seat) ? ' (you)' : ''); }
+    function difficultyLabel() {
+      var d = (opts.difficulties || []).filter(function (x) { return x.id === T.difficulty; })[0];
+      return d ? d.label : T.difficulty;
+    }
+    function renderStandings() {
+      if (!strip) return;
+      var st = tableLink.standings;
+      strip.replaceChildren.apply(strip, (T.players || []).map(function (p) {
+        var v = st[p.seat];
+        return el('span', { class: 'who' + (p.seat === T.seat ? ' me' : ''), text: SEAT_SYMBOLS[p.seat] + ' ' + p.name + ' ★' + (v ? v.nice : 0) + (v && v.done ? ' ✓' : '') });
+      }));
+    }
+    function tableWait() {
+      tableCard = tableWait;
+      phase = 'intro';
+      var state = tableLink.state, r = state && state.round;
+      var card = el('section', { class: 'card', 'data-ui': 'table-wait' });
+      card.append(el('p', { class: 'kicker', text: 'Table game · ' + T.code }), el('h2', { text: title }),
+        el('p', { 'data-ui': 'table-mode', text: (MODE_NAMES[T.mode] || T.mode) + ' · ' + difficultyLabel() }));
+      if (opts.tableNote) card.append(el('p', { class: 'small', text: typeof opts.tableNote === 'function' ? opts.tableNote(T) : opts.tableNote }));
+      card.append(el('ul', { class: 'seats' }, (T.players || []).map(function (p) {
+        var loaded = r && r.loaded && r.loaded.indexOf(p.seat) >= 0;
+        return el('li', { text: seatLine(p.seat) + (loaded ? ' · ready' : ' · opening the game…') });
+      })));
+      var status = el('p', { 'data-ui': 'table-status', role: 'status' });
+      card.append(status);
+      if (!tableLink.here) {
+        card.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'table-ready', 'data-autofocus': true,
+          text: 'I’m ready to play', on: { click: function () {
+            // A tap is the only way phones allow sound, so the game primes its audio here.
+            if (typeof opts.onPrime === 'function') { try { opts.onPrime(); } catch (e) { console.error(e); } }
+            tableLink.loaded();
+            tableWait();
+          } } })]));
+      }
+      function tickCount() {
+        if (!status.isConnected) { clearInterval(countdownTimer); return; }
+        if (countdownAt) {
+          var left = Math.ceil((countdownAt - Date.now()) / 1000);
+          status.textContent = left > 0 ? 'Starting in ' + left + '…' : 'Go!';
+        } else status.textContent = tableLink.here ? 'Waiting for the others. It starts for everyone at the same moment.' : 'Tap I’m ready. The game starts for everyone at the same moment.';
+      }
+      tickCount();
+      clearInterval(countdownTimer);
+      countdownTimer = setInterval(tickCount, 250);
+      card.append(el('div', { class: 'actions' }, [
+        opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, tableWait); } } }) : null,
+        el('button', { type: 'button', class: 'btn quiet', 'data-action': 'exit', text: 'Back to the table', on: { click: exitAsk } })
+      ]));
+      card.append(el('p', { class: 'small', text: 'Table games use no perks, so everyone plays by the same rules.' }));
+      show(card);
+    }
+    function tablePause(by) {
+      pausedByHost = true;
+      if (phase !== 'playing') { if (tableCard === tableWait && phase === 'intro') tableWait(); return; }
+      phase = 'paused';
+      if (typeof opts.onPause === 'function') opts.onPause();
+      fire('pause');
+      tableCard = pausedCard;
+      pausedCard(by);
+    }
+    function pausedCard(by) {
+      var card = el('section', { class: 'card', 'data-ui': 'table-paused' });
+      card.append(el('p', { class: 'kicker', text: 'Table ' + T.code }), el('h2', { text: 'Paused by the host' }),
+        el('p', { text: 'The game is paused on every phone. The clock is stopped.' }));
+      if (tableLink.isHost()) card.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'host-resume', 'data-autofocus': true,
+        text: 'Resume for everyone', on: { click: function () { tableLink.resume(); } } })]));
+      else card.append(el('p', { class: 'small', text: 'Only the host can resume it.' }));
+      show(card);
+    }
+    function tableResume() {
+      pausedByHost = false;
+      if (phase !== 'paused') return;
+      tableCard = null;
+      menuOpen = false;
+      hide();
+      phase = 'playing';
+      if (typeof opts.onResume === 'function') opts.onResume();
+      fire('resume');
+    }
+    function waitingCard() {
+      tableCard = waitingCard;
+      phase = 'ended';
+      var state = tableLink.state, r = state && state.round, done = r ? r.done || [] : [];
+      var card = el('section', { class: 'card', 'data-ui': 'table-waiting' });
+      card.append(el('p', { class: 'kicker', text: 'Table ' + T.code + ' · ' + title }), el('h2', { text: 'Waiting for the others' }),
+        el('p', { text: 'Your score is in. The split shows when everyone has finished (or in two minutes at most).' }),
+        el('ul', { class: 'seats' }, (T.players || []).map(function (p) {
+          return el('li', { text: seatLine(p.seat) + (done.indexOf(p.seat) >= 0 || p.seat === T.seat ? ' · finished ✓' : ' · still playing') });
+        })));
+      show(card);
+    }
+    function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+    function tableResults(last, mine, record, result) {
+      tableCard = function () { tableResults(last, mine, record, result); };
+      phase = 'ended';
+      menuOpen = false;
+      var card = el('section', { class: 'card', 'data-ui': 'table-results' });
+      card.append(el('p', { class: 'kicker', text: 'Table results · ' + title }), el('h2', { text: (result && result.title) || 'Game over' }),
+        el('p', { class: 'small', text: (MODE_NAMES[last.mode] || last.mode) + ' · ' + difficultyLabel() }));
+      if (result && result.summary) card.append(el('p', { 'data-ui': 'summary', text: result.summary }));
+      var rows = last.rows.slice().sort(function (a, b) { return a.place - b.place || a.seat - b.seat; });
+      card.append(el('table', { class: 'lines', 'data-ui': 'table-standings' }, [
+        el('thead', {}, [el('tr', {}, ['Place', 'Player', 'Own ★', '◆'].map(function (h) { return el('th', { text: h }); }))]),
+        el('tbody', {}, rows.map(function (x) {
+          return el('tr', { class: x.seat === T.seat ? 'me' : '' }, [
+            el('td', { text: (last.mode === 'rivalry' && x.place === 1 ? '👑 ' : '') + ordinal(x.place) }),
+            el('td', { text: SEAT_SYMBOLS[x.seat] + ' ' + x.name + (x.walkout ? ' (left)' : '') }),
+            el('td', { text: String(x.nice) }), el('td', { text: String(x.naughty) })]);
+        }))]));
+      var n = last.rows.length;
+      card.append(el('p', { 'data-ui': 'table-pot', text: 'Table pot: ' + last.pot + ' ★' + (last.bonus ? ' (with the ' + last.tier.name + ' bonus of ' + last.bonus + ')' : '') +
+        ' ÷ ' + n + ' = ' + last.share + ' ★ each' + (last.leftover ? ', +' + last.leftover + ' ★ to the host' : '') + '.' }));
+      if (mine) {
+        card.append(el('div', { class: 'stats' }, [
+          el('div', { class: 'stat nice', 'data-ui': 'result-nice' }, [el('span', { text: 'Your share' }), el('b', { text: String(mine.share) })]),
+          el('div', { class: 'stat naughty', 'data-ui': 'result-naughty' }, [el('span', { text: 'Your naughty' }), el('b', { text: String(mine.naughty) })])
+        ]));
+        card.append(el('p', { class: 'small', text: 'You scored ' + mine.nice + ' ★ yourself. Naughty points are never split.' }));
+      } else card.append(el('p', { class: 'note', text: 'You were left out of this game’s split.' }));
+      if (last.mode === 'effort') card.append(el('p', { class: 'small', text: last.tier ? 'Team result: ' + last.tier.name + '.' : 'Team result: no tray this time.' }));
+      if (last.mode === 'rivalry') card.append(el('p', { class: 'small', text: '👑 The crown goes to ' + rows.filter(function (x) { return x.place === 1; }).map(function (x) { return x.name; }).join(' and ') + '. Winning earns the crown, not extra points.' }));
+      if (record && record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
+      if (record && record.ticket) card.append(el('p', { class: 'ticket', 'data-ui': 'ticket-earned' }, [el('b', { text: '🎟 Scratch ticket earned: ' }), document.createTextNode(BRACKET_WORDS[record.ticket.bracket] + ', judged on your own score. It is waiting in the Scratch-Off Kiosk.')]));
+      var santa = mine && mine.lowest;
+      var back = location.href;
+      if (santa) {
+        card.append(el('p', { class: 'note', 'data-ui': 'santa-line', text: 'Lowest score this game: you. The table has Santa After Hours on, so that is next. Survive 45 seconds to keep your points.' }));
+        card.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'go-santa', 'data-autofocus': true,
+          text: 'Go to Santa After Hours', on: { click: function () { back = launch.returnUrl + (launch.returnUrl.indexOf('?') >= 0 ? '&' : '?') + 'santa=go'; location.href = back; } } })]));
+      } else {
+        var lows = last.rows.filter(function (x) { return x.lowest; }).map(function (x) { return x.name; });
+        if (lows.length) card.append(el('p', { class: 'small', text: 'Lowest score this game: ' + lows.join(' and ') + '. Santa After Hours is next for them.' }));
+        card.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-action': 'back-to-table', 'data-autofocus': true,
+          text: 'Back to the table', on: { click: function () { XG26.returnToBook(); } } })]));
+      }
+      show(card);
+    }
+    function noticeCard(kind, heading, text, toTable) {
+      tableCard = function () { noticeCard(kind, heading, text, toTable); };
+      phase = 'ended';
+      var card = el('section', { class: 'card', 'data-ui': 'table-' + kind });
+      card.append(el('p', { class: 'kicker', text: 'Table ' + T.code }), el('h2', { text: heading }), el('p', { text: text }),
+        el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn xg-glow', 'data-glow': 'next', 'data-autofocus': true, 'data-action': toTable ? 'back-to-table' : 'exit',
+          text: toTable ? 'Back to the table' : 'Back to the storybook',
+          on: { click: function () { if (toTable) XG26.returnToBook(); else location.href = new URL('../../', location.href).href; } } })]));
+      show(card);
+    }
+    var tableApi = {
+      state: function () { if (tableCard === tableWait && !menuOpen) tableWait(); else if (tableCard === waitingCard && !menuOpen) waitingCard(); },
+      countdown: function (at) { countdownAt = at; },
+      begin: function () { if (phase === 'intro' || tableCard === tableWait) { tableCard = null; begin(); } },
+      standings: renderStandings,
+      pause: tablePause,
+      resume: tableResume,
+      waiting: function () { if (phase === 'paused') { pausedByHost = false; } waitingCard(); },
+      results: function (last, mine, record, result) { renderStandings(); tableResults(last, mine, record, result); },
+      kicked: function (reason) { noticeCard('kicked', 'Removed from the table', reason || 'The host removed you from this game.', false); },
+      gone: function (reason) { if (phase === 'playing') return; noticeCard('gone', 'The table is unavailable', reason || 'The table closed.', false); },
+      over: function () { noticeCard('over', 'This game has finished', 'The table has moved on without this round. Head back to see what is next.', true); },
+      refused: function (text) { noticeCard('refused', 'Score not counted', text, true); }
+    };
 
     function mount() {
       document.head.append(lightCss);
       root.dataset.xg26Framed = '';
       root.style.setProperty('--xg-frame-h', 'calc(46px + env(safe-area-inset-top))');
       document.body.append(host);
-      if (opts.intro === false) { phase = 'playing'; started = true; }
+      if (T) { root.style.setProperty('--xg-frame-h', 'calc(72px + env(safe-area-inset-top))'); renderStandings(); tableWait(); }
+      else if (opts.intro === false) { phase = 'playing'; started = true; }
       else introCard();
     }
     if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
@@ -1018,6 +1396,6 @@
       set: function (patch) { assign(opts, patch); if (phase === 'intro' && !menuOpen && host.isConnected) introCard(); },
       get phase() { return phase; }
     };
-    return { api: api, openMenu: openMenu, closeMenu: closeMenu, results: results, score: score };
+    return { api: api, openMenu: openMenu, closeMenu: closeMenu, results: results, score: score, table: T ? tableApi : null };
   }
 })();

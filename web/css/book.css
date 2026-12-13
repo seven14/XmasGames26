@@ -276,3 +276,29 @@
 #link-qr { display: block; background: #fff; width: min(240px, 70vw); height: auto; image-rendering: pixelated; margin: 6px 0 }
 .code-input { font: 700 1.5rem/1 var(--mono); width: 10ch; max-width: 100%; text-transform: uppercase; letter-spacing: .15em; padding: 6px 8px; min-height: 48px; display: block; margin: 4px 0 }
 .have-summary { font-weight: 700 }
+
+/* ---------- the table (Play together) ----------
+   Seats are told apart by shape, pattern and name; the colour only backs them up. */
+.table-seats { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px }
+.table-seat { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 8px; border: 2px solid var(--edge); border-radius: 8px; background: #fffaf0; color: #242e25 }
+.table-seat.me { border-width: 3px; border-style: double }
+.table-seat.empty { border-style: dashed; opacity: .75 }
+.table-seat .seat-shape { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 2px solid #242e25; border-radius: 6px;
+  font-size: 1.4rem; color: #242e25; background: var(--seat) }
+.table-seat.pattern-stripes .seat-shape { background: repeating-linear-gradient(45deg, var(--seat) 0 6px, #fffaf0 6px 9px) }
+.table-seat.pattern-dots .seat-shape { background: radial-gradient(circle, #fffaf0 2px, transparent 2.5px) 0 0 / 9px 9px, var(--seat) }
+.table-seat.pattern-checks .seat-shape { background: conic-gradient(var(--seat) 25%, #fffaf0 0 50%, var(--seat) 0 75%, #fffaf0 0) 0 0 / 12px 12px }
+.table-seat .seat-name { display: flex; flex-direction: column; min-width: 0; flex: 1 }
+.table-seat .seat-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tiny-inline { font-size: .75rem; min-height: 40px; padding: 4px 8px }
+.table-options, .table-vote, .table-results, .table-tally { margin-top: 14px }
+.vote-game { border: 2px solid var(--edge); border-radius: 8px; margin: 8px 0; padding: 8px 10px; background: #fffaf0; color: #242e25 }
+.vote-game.chosen { border-width: 3px; border-style: double }
+.vote-game legend { font-weight: 700; padding: 0 4px }
+.vote-game .seg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 }
+.vote-game .seg label { min-height: 44px; display: inline-flex; align-items: center; gap: 6px }
+.vote-game select { min-height: 44px; font-size: 1rem }
+.next-up { font: 700 1.2rem/1.3 var(--serif) }
+.table-standings tr.me td { font-weight: 700 }
+.table-standings td:first-child { white-space: nowrap }
+.note { border-left: 4px solid currentColor; padding-left: 8px }

@@ -126,23 +126,23 @@
 
     <!-- ROOM -->
     <section class="view panel" id="view-room" hidden>
-      <p class="phase">Multiplayer · each player on their own phone</p>
+      <p class="phase">Multiplayer · up to 4 players, each on their own phone</p>
       <h2>Play together</h2>
       <div id="room-lobby">
-        <p>Host a room on one phone and let everyone else scan the code, or type the four letters.</p>
+        <p>One phone sets the table. Everyone else scans the code or types the four letters, then the table votes on what to play.</p>
         <div class="actions">
-          <button type="button" class="button" id="host">Host a room</button>
+          <button type="button" class="button" id="host">Set a table</button>
         </div>
         <form id="join-form" class="join">
-          <label for="join-code">Room code</label>
+          <label for="join-code">Table code</label>
           <input id="join-code" autocomplete="off" autocapitalize="characters" maxlength="4" inputmode="text" placeholder="BCDF">
           <button type="submit" class="button secondary">Join</button>
         </form>
       </div>
       <div id="room-live" hidden>
-        <p class="room-code">Room <strong id="room-code"></strong></p>
+        <p class="room-code">Table <strong id="room-code"></strong></p>
         <div id="qr-wrap" class="qr-wrap" hidden>
-          <canvas id="qr" width="300" height="300" aria-label="QR code to join this room"></canvas>
+          <canvas id="qr" width="300" height="300" aria-label="QR code to join this table"></canvas>
           <div id="consent" class="consent" role="dialog" aria-label="Festive cookie consent">
             <strong>🍪 We value your festive privacy</strong>
             <p class="small">This QR code uses cookies (gingerbread, shortbread and one suspicious fruitcake) to improve your scanning experience.</p>
@@ -155,15 +155,11 @@
           <button type="button" class="button secondary tiny" id="hold-rudolph" hidden>Hold still, Rudolph</button>
         </div>
         <p id="room-status" class="small" role="status"></p>
-        <h3>Players</h3>
-        <ul id="room-players" class="players"></ul>
+        <div id="table"></div>
         <div class="actions">
           <button type="button" class="button secondary" id="bell">🔔 Ring the bell</button>
-          <select id="room-game" aria-label="Game to play together"></select>
-          <button type="button" class="button" id="room-start">Start game for everyone</button>
-          <button type="button" class="button danger" id="leave">Leave room</button>
+          <button type="button" class="button danger" id="leave">Leave the table</button>
         </div>
-        <p class="small" id="room-hint"></p>
       </div>
       <p class="small" id="room-offline" hidden>Multiplayer needs a connection. Every game still works single player offline.</p>
     </section>

@@ -11,6 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
+import { mountTable, goToSanta } from './table.js';
 import { fillCast, loadCast } from './cast.js';
 import { standing, recordEnding, recordScenes, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
 import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
@@ -25,7 +26,7 @@ const state = {
   chapter: 0,
   page: 0,
   room: null,
-  isHost: false
+  table: null
 };
 
 const audio = new XAudio({ muted: settings().muted, musicVolume: settings().musicVolume ?? 0.3 });
@@ -950,12 +951,7 @@ function renderRoom() {
   $('#room-lobby').hidden = live;
   $('#room-live').hidden = !live;
   $('#room-offline').hidden = navigator.onLine !== false;
-  const select = $('#room-game');
-  const multi = Object.values(GAMES).filter(g => g.multiplayer !== 'none');
-  select.replaceChildren(...multi.map(g => Object.assign(document.createElement('option'), { value: g.id, textContent: g.title })));
-  select.hidden = !state.isHost || !multi.length;
-  $('#room-start').hidden = !state.isHost || !multi.length;
-  $('#room-hint').textContent = multi.length ? '' : 'No multiplayer games are in the book yet. The room works, and the bell is a fine test.';
+  state.table?.render();
 }
 
 function showQr(code) {
@@ -1033,43 +1029,32 @@ function acceptConsent() {
 
 function setRoomStatus(text) { $('#room-status').textContent = text; }
 
-function renderPlayers(players = []) {
-  const ul = $('#room-players');
-  ul.replaceChildren();
-  for (const pl of players) {
-    const li = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = '👤 ' + pl.name + (pl.id === state.room?.self ? ' (you)' : '');
-    if (pl.host) name.className = 'host';
-    li.append(name);
-    ul.append(li);
-  }
-}
-
-function enterRoom(code, isHost) {
+// Take a seat at a table. The table screen itself is table.js; the QR (with
+// its Rudolph) shows on the host's phone, and while seats are free.
+function enterRoom(code) {
   state.room?.close();
+  cancelAnimationFrame(rudolph?.frame);
   const room = new net.Room(code);
   state.room = room;
-  state.isHost = isHost;
   $('#room-code').textContent = room.code;
+  $('#qr-wrap').hidden = true;
+  let qrShown = false;
   room.on('status', s => setRoomStatus({ connecting: 'Connecting…', open: 'Connected.', reconnecting: 'Reconnecting…',
-    offline: 'Lost the connection. Try again in a moment.', closed: 'The room has closed.' }[s] || s));
-  room.on('players', renderPlayers);
+    offline: 'Lost the connection. Try again in a moment.', closed: 'The table has closed.' }[s] || s));
   room.on('error', e => toast(String(e)));
-  room.on('message', ({ from, data }) => {
-    const sender = room.players.find(p => p.id === from)?.name || 'Someone';
-    if (data?.kind === 'bell') {
-      audio.unlock();
-      audio.cue('jingle');
-      navigator.vibrate?.([60, 40, 60]);
-      setRoomStatus(`🔔 ${sender} rang the bell.`);
-      $('#view-room').classList.remove('bell-flash');
-      void $('#view-room').offsetWidth;
-      $('#view-room').classList.add('bell-flash');
-    }
-    if (data?.kind === 'launch' && GAMES[data.gameId]) launch(data.gameId, { room: room.code });
+  const qr = st => {
+    const me = st?.seats.find(x => x.seat === room.seat);
+    const want = !!me?.host && st.seats.length < 4;
+    if (want && !qrShown) { showQr(room.code); qrShown = true; }
+    if (!want && qrShown) { $('#qr-wrap').hidden = true; cancelAnimationFrame(rudolph?.frame); qrShown = false; }
+  };
+  room.on('welcome', ({ state: st }) => {
+    qr(st);
+    // Sent back from the game's results card to go to Santa After Hours.
+    if (params.get('santa') === 'go' && st.phase === 'santa' && st.santa?.seats.includes(room.seat) && !st.santa.done.includes(room.seat)) goToSanta(st);
   });
-  if (isHost) showQr(room.code); else $('#qr-wrap').hidden = true;
+  room.on('state', qr);
+  state.table = mountTable(room, $('#table'), { toast, audio });
   renderRoom();
 }
 
@@ -1177,7 +1162,7 @@ function wire() {
     setRoomStatus('');
     try {
       const { code } = await net.createRoom();
-      enterRoom(code, true);
+      enterRoom(code);
     } catch (e) {
       toast(e.status === 429 ? 'Too many rooms from this phone. Try again in a few minutes.'
         : e.status === 503 ? 'Rooms are closed right now.' : 'Could not reach the North Pole. Multiplayer needs a connection.');
@@ -1188,19 +1173,14 @@ function wire() {
     audio.unlock();
     const code = net.normalizeCode($('#join-code').value);
     if (code.length !== 4) { toast('Room codes are four letters.'); return; }
-    enterRoom(code, false);
+    enterRoom(code);
   });
   $('#join-code').addEventListener('input', e => { e.target.value = net.normalizeCode(e.target.value); });
   $('#consent-accept').onclick = acceptConsent;
   $('#consent-manage').onclick = managePrefs;
   $('#hold-rudolph').onclick = () => { if (rudolph) rudolph.holdUntil = performance.now() + 3000; };
   $('#bell').onclick = () => { audio.unlock(); audio.cue('jingle'); state.room?.send({ kind: 'bell' }); };
-  $('#room-start').onclick = () => {
-    const id = $('#room-game').value;
-    state.room?.send({ kind: 'launch', gameId: id });
-    launch(id, { room: state.room.code });
-  };
-  $('#leave').onclick = () => { state.room?.close(); state.room = null; cancelAnimationFrame(rudolph?.frame); renderRoom(); };
+  $('#leave').onclick = () => { state.room?.close(); state.room = null; state.table = null; cancelAnimationFrame(rudolph?.frame); $('#table').replaceChildren(); renderRoom(); };
   $('#set-muted').onchange = e => { saveSettings({ muted: e.target.checked }); audio.setMuted(e.target.checked); };
   $('#set-tilt').onchange = e => saveSettings({ tilt: e.target.checked });
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
@@ -1299,16 +1279,17 @@ function init() {
     state.chapter = firstOpen < 0 ? STORY.length - 1 : firstOpen;
   }
   const join = net.normalizeCode(params.get('join'));
+  const table = net.normalizeCode(params.get('table'));
   const linkCode = net.normalizeLinkCode(params.get('link'));
   if (linkCode) {
     // Opened from a "Continue on another device" QR code.
     history.replaceState(null, '', location.pathname);
     show('story');
     openHaveBook(linkCode);
-  } else if (join.length === 4) {
-    $('#join-code').value = join;
+  } else if (join.length === 4 || table.length === 4) {
+    $('#join-code').value = join || table;
     show('room');
-    enterRoom(join, false);
+    enterRoom(join || table);
   } else if (params.get('view') === 'leaderboard') {
     // Deep link from the Scratch-Off Kiosk: ?view=leaderboard&sub=file
     listsTab = LISTS_TABS.includes(params.get('sub')) ? params.get('sub') : 'board';

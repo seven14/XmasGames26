@@ -197,8 +197,8 @@ export function fullList(list, page = 1) {
   return call(`lists?list=${list === 'naughty' ? 'naughty' : 'nice'}&page=${Math.max(1, Math.floor(page) || 1)}&device=${deviceId()}`);
 }
 
-export function createRoom(gameId = null) {
-  return call('rooms', { method: 'POST', body: { device: deviceId(), gameId } });
+export function createRoom() {
+  return call('rooms', { method: 'POST', body: { device: deviceId() } });
 }
 
 export const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels: no accidental words
@@ -210,16 +210,18 @@ export function joinUrl(code) {
   return new URL('../../?join=' + code, import.meta.url).href;
 }
 
-// A room connection with light auto-reconnect.
+// A table connection with light auto-reconnect.
 //   const room = new Room('BCDF');
-//   room.on('players', list => ...); room.on('message', ({ from, data }) => ...)
-//   room.send({ kind: 'bell' })
+//   room.on('welcome', ({ seat, state }) => ...); room.on('state', state => ...)
+//   room.raw({ type: 'vote', game, mode, difficulty })
+// Every message from the Room is also emitted by its type ('results',
+// 'kicked', 'start', 'pause', ...). See the Room in worker/index.js.
 export class Room extends EventTarget {
   constructor(code) {
     super();
     this.code = normalizeCode(code);
-    this.players = [];
-    this.self = null;
+    this.seat = null;
+    this.state = null;
     this.closed = false;
     this.tries = 0;
     this.connect();
@@ -240,28 +242,33 @@ export class Room extends EventTarget {
     ws.onmessage = e => {
       let msg;
       try { msg = JSON.parse(e.data); } catch (_) { return; }
-      if (msg.type === 'welcome') { this.self = msg.id; this.players = msg.players; this.emit('players', this.players); }
-      if (msg.type === 'players') { this.players = msg.players; this.emit('players', this.players); }
-      if (msg.type === 'message') this.emit('message', msg);
-      if (msg.type === 'error') this.emit('error', msg.error);
-      if (msg.type === 'closed') { this.closed = true; this.emit('status', 'closed'); }
+      if (msg.type === 'welcome') { this.seat = msg.seat; this.state = msg.state; this.emit('welcome', msg); return; }
+      if (msg.type === 'state') { this.state = msg.state; this.emit('state', msg.state); return; }
+      if (msg.type === 'error') { this.emit('error', msg.error); if (msg.fatal) this.closed = true; return; }
+      if (msg.type === 'kicked') this.closed = true;
+      if (msg.type === 'closed') { this.closed = true; this.emit('status', 'closed'); return; }
+      this.emit(msg.type, msg);
     };
     ws.onclose = e => {
-      if (this.closed || e.code === 4000 || e.code === 4004 || e.code === 4003) {
+      if (this.closed || [4000, 4003, 4004, 4005].includes(e.code)) {
         this.closed = true;
         this.emit('status', e.reason || 'closed');
         return;
       }
       this.emit('status', 'reconnecting');
       const wait = Math.min(8000, 500 * 2 ** this.tries++);
-      if (this.tries < 6) setTimeout(() => this.connect(), wait);
+      if (this.tries < 8) setTimeout(() => this.connect(), wait);
       else this.emit('status', 'offline');
     };
   }
 
-  send(data) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'message', data }));
+  // A message for the Room itself (vote, ready, kick, ...).
+  raw(msg) {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
   }
+
+  // A message passed on to everyone else at the table (the bell).
+  send(data) { this.raw({ type: 'message', data }); }
 
   close() {
     this.closed = true;

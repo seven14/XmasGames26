@@ -1,10 +1,11 @@
 // Offline support: the whole storybook and every game work with no network.
 // Bump VERSION when files change so phones pick up the new build.
-const VERSION = 'xg26-v1';
+const VERSION = 'xg26-v2';
 const FILES = [
   './', 'index.html', 'css/theme.css', 'css/book.css', 'css/glow.css',
   'src/bridge.js', 'src/core/shell.js', 'src/core/story.js', 'src/core/games.js', 'src/core/decay.js',
   'src/core/store.js', 'src/core/audio.js', 'src/core/input.js', 'src/core/net.js', 'src/core/sync.js', 'src/core/qr.js', 'src/core/cast.js',
+  'src/core/table.js', 'src/core/table-rules.js', 'src/art/cookie.js',
   'src/art/kit.js', 'src/art/santa.js', 'src/art/badges.js',
   'games/eula/', 'games/eula/index.html',
   'games/santa-after-hours/', 'games/santa-after-hours/index.html', 'games/santa-after-hours/game.js'
