@@ -637,10 +637,11 @@ function renderTickets() {
   $('#ticket-achievements-empty').hidden = !!(file?.achievements || []).length;
 }
 
-function fillBoard(list, rows = [], key, me) {
+// rows carry their rank from the server (the full list is paged); the top 5 count from 1.
+function fillBoard(list, rows = [], key, me, limit = 5) {
   list.replaceChildren();
-  rows.slice(0, 5).forEach((row, i) => {
-    const rank = i + 1;
+  rows.slice(0, limit).forEach((row, i) => {
+    const rank = Number.isFinite(row.rank) ? row.rank : i + 1;
     const li = document.createElement('li');
     li.className = 'rank-' + rank + (me && row.id === me ? ' me' : '');
     const place = document.createElement('span');
@@ -679,6 +680,47 @@ function fillBoard(list, rows = [], key, me) {
     li.className = 'empty';
     li.textContent = 'Nobody yet. Be the first.';
     list.append(li);
+  }
+}
+
+// ---------- the complete lists ----------
+// Every player on one list, 50 to a page, same rows and badges as the top 5.
+const full = { list: 'nice', page: 1, pages: 1, mine: null };
+async function openFullList(list, page = 1) {
+  full.list = list === 'naughty' ? 'naughty' : 'nice';
+  const dialog = $('#full-dialog'), board = $('#full-board'), count = $('#full-count');
+  const title = $('#full-title');
+  title.className = 'badge list-title verdict-' + full.list;
+  title.textContent = full.list === 'nice' ? 'The full Nice List' : 'The full Naughty List';
+  board.dataset.list = full.list;
+  if (!dialog.open) dialog.showModal();
+  count.textContent = 'Fetching the list from the North Pole…';
+  for (const b of ['#full-prev', '#full-next', '#full-me']) $(b).disabled = true;
+  try {
+    await net.flushOutbox().catch(() => 0);
+    const data = await net.fullList(full.list, page);
+    Object.assign(full, { page: data.page, pages: data.pages, mine: data.mine });
+    fillBoard(board, data.rows, full.list, data.me, data.per);
+    const first = (data.page - 1) * data.per + 1, last = first + data.rows.length - 1;
+    count.textContent = data.total
+      ? `${data.total} ${data.total === 1 ? 'player' : 'players'} on this list. Showing #${first} to #${last}.`
+      : 'Nobody on this list yet.';
+    $('#full-page').textContent = `Page ${data.page} of ${data.pages}`;
+    $('#full-prev').disabled = data.page <= 1;
+    $('#full-next').disabled = data.page >= data.pages;
+    const meBtn = $('#full-me');
+    meBtn.hidden = !data.mine;
+    meBtn.disabled = !data.mine;
+    if (data.mine) meBtn.textContent = `Find me (#${data.mine.position})`;
+    // Start at the top of the page, or at your own row when it is on this page.
+    dialog.scrollTop = 0;
+    board.querySelector('li.me')?.scrollIntoView?.({ block: 'center' });
+  } catch (e) {
+    board.replaceChildren();
+    $('#full-page').textContent = '';
+    count.textContent = settings().online === false
+      ? 'Online lists are turned off in Settings. Your scores are kept on this device.'
+      : 'The lists are offline right now. Try again in a moment.';
   }
 }
 
@@ -996,6 +1038,11 @@ function wire() {
   $('#open-slang').onclick = openSlang;
   document.querySelectorAll('[data-action="how-points"]').forEach(b => { b.onclick = openPoints; });
   $('#points-ok').onclick = () => $('#points-dialog').close();
+  document.querySelectorAll('[data-action="full-list"]').forEach(b => { b.onclick = () => { audio.cue('click'); openFullList(b.dataset.list); }; });
+  $('#full-prev').onclick = () => openFullList(full.list, full.page - 1);
+  $('#full-next').onclick = () => openFullList(full.list, full.page + 1);
+  $('#full-me').onclick = () => full.mine && openFullList(full.list, full.mine.page);
+  $('#full-ok').onclick = () => $('#full-dialog').close();
   document.querySelectorAll('.subtab').forEach(t => {
     t.addEventListener('click', () => { audio.cue('click'); showListsTab(t.dataset.sub); });
     t.addEventListener('keydown', e => {

@@ -85,8 +85,10 @@
         <p class="small">The top 5 players in the world on each list. Score is ★ nice minus ◆ naughty, over every run.</p>
         <div id="lists-status" class="notice" hidden></div>
         <div class="lists">
-          <div><h3 class="list-title verdict-nice badge">Nice List · Top 5</h3><ol id="nice-list" class="board" data-list="nice"></ol></div>
-          <div><h3 class="list-title verdict-naughty badge">Naughty List · Top 5</h3><ol id="naughty-list" class="board" data-list="naughty"></ol></div>
+          <div><h3 class="list-title verdict-nice badge">Nice List · Top 5</h3><ol id="nice-list" class="board" data-list="nice"></ol>
+            <button type="button" class="button secondary full-open" data-action="full-list" data-list="nice">★ See the full Nice List</button></div>
+          <div><h3 class="list-title verdict-naughty badge">Naughty List · Top 5</h3><ol id="naughty-list" class="board" data-list="naughty"></ol>
+            <button type="button" class="button secondary full-open" data-action="full-list" data-list="naughty">◆ See the full Naughty List</button></div>
         </div>
         <p id="my-place" class="small my-place" data-ui="my-place" hidden></p>
       </div>
@@ -201,6 +203,21 @@
   <p class="small">Turn on Unc mode in Settings and the story uses the plain words instead.</p>
   <dl id="slang-list" data-ui="slang-list"></dl>
   <div class="actions"><button class="button xg-glow" data-glow="next" type="button" id="slang-ok">Back</button></div>
+</dialog>
+<dialog class="ruling full-dialog" id="full-dialog" aria-labelledby="full-title">
+  <p class="phase">Department of Naughty-List Adjudication</p>
+  <h2 id="full-title" class="badge list-title">The full list</h2>
+  <p class="small" id="full-count" data-ui="full-count" role="status" aria-live="polite"></p>
+  <ol id="full-board" class="board" data-ui="full-board"></ol>
+  <nav class="pager" aria-label="Pages of the list">
+    <button class="button secondary" type="button" id="full-prev" data-action="full-prev">‹ Previous</button>
+    <span id="full-page" class="small" data-ui="full-page"></span>
+    <button class="button secondary" type="button" id="full-next" data-action="full-next">Next ›</button>
+  </nav>
+  <div class="actions">
+    <button class="button secondary" type="button" id="full-me" data-action="full-me" hidden>Find me</button>
+    <button class="button" type="button" id="full-ok">Back</button>
+  </div>
 </dialog>
 <dialog class="ruling points-dialog" id="points-dialog" aria-labelledby="points-title">
   <p class="phase">The plain version</p>

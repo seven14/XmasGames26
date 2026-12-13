@@ -78,6 +78,11 @@ async function api(request, env, url) {
     return forward('leaderboard', { device: url.searchParams.get('device') || '' });
   }
 
+  // The complete Nice or Naughty List, one page at a time.
+  if (path === 'lists' && request.method === 'GET') {
+    return forward('lists', { device: url.searchParams.get('device') || '', list: url.searchParams.get('list') || '', page: url.searchParams.get('page') || '1' });
+  }
+
   if (path === 'rooms' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     return forward('rooms/create', { device: String(body.device || '') });
@@ -173,6 +178,7 @@ export class Registry {
     const handler = {
       'scores': () => this.scores(body),
       'leaderboard': () => this.leaderboard(body),
+      'lists': () => this.fullList(body),
       'rooms/create': () => this.createRoom(body),
       'rooms/check': () => this.checkRoom(body),
       'rooms/update': () => this.updateRoom(body)
@@ -258,14 +264,41 @@ export class Registry {
   // The lists show the global top 5 on each side; place() gives everyone else their rank.
   static TOP = 5;
 
-  board(column, device) {
+  // The full lists are paged: this many players per page.
+  static PAGE = 50;
+
+  // Everyone on one list, in list order. The FROM part is shared by the
+  // board, the full list and its count, so they always agree.
+  static listQuery(column) {
     const nice = Registry.NICE;
-    const order = column === 'nice' ? 'score DESC' : 'score ASC';
     const keep = column === 'nice' ? 'score >= 0 AND (nice > 0 OR naughty > 0)' : 'score < 0';
-    const rows = this.sql.exec(`SELECT * FROM (SELECT p.id, p.name, ${nice} AS nice, ${Registry.NAUGHTY} AS naughty, ${nice} - ${Registry.NAUGHTY} AS score,
+    return `FROM (SELECT p.id, p.name, ${nice} AS nice, ${Registry.NAUGHTY} AS naughty, ${nice} - ${Registry.NAUGHTY} AS score,
       COUNT(*) AS runs, MIN(r.received) AS first FROM runs r JOIN players p ON p.id = r.player
-      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep} ORDER BY ${order}, first ASC LIMIT ${Registry.TOP}`).toArray();
-    return rows.map(r => ({ id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty, score: r.score, runs: r.runs }));
+      WHERE r.status = 'ok' AND p.hidden = 0 AND p.banned = 0 GROUP BY p.id) WHERE ${keep}`;
+  }
+
+  board(column, device, limit = Registry.TOP, offset = 0) {
+    const order = column === 'nice' ? 'score DESC' : 'score ASC';
+    const rows = this.sql.exec(`SELECT * ${Registry.listQuery(column)} ORDER BY ${order}, first ASC LIMIT ? OFFSET ?`, limit, offset).toArray();
+    // Other players' device ids are cut short; only your own comes back whole.
+    return rows.map((r, i) => ({ rank: offset + i + 1, id: r.id === device ? device : r.id.slice(0, 8), name: r.name, nice: r.nice, naughty: r.naughty, score: r.score, runs: r.runs }));
+  }
+
+  // One page of the complete Nice or Naughty List.
+  fullList({ device, list, page }) {
+    const column = list === 'naughty' ? 'naughty' : 'nice';
+    const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
+    const total = this.sql.exec(`SELECT COUNT(*) AS n ${Registry.listQuery(column)}`).one().n;
+    const pages = Math.max(1, Math.ceil(total / Registry.PAGE));
+    const n = Math.min(pages, Math.max(1, Math.floor(Number(page)) || 1));
+    // Where you are in this exact order (ties go to whoever scored first), so "Find me" lands on your row.
+    let mine = null;
+    if (me) {
+      const order = column === 'nice' ? 'score DESC' : 'score ASC';
+      const row = this.sql.exec(`SELECT pos FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}, first ASC) AS pos ${Registry.listQuery(column)}) WHERE id = ?`, me).toArray()[0];
+      if (row) mine = { position: row.pos, page: Math.ceil(row.pos / Registry.PAGE) };
+    }
+    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine });
   }
 
   // This player's list and rank among everyone (not just the top 5), so
