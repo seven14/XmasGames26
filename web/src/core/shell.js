@@ -12,7 +12,7 @@ import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
 import { standing, recordEnding, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
-import { prestigeBadge, achievementBadge, listIcon, PRESTIGE } from '../art/badges.js';
+import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
 import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
@@ -161,6 +161,7 @@ function renderStory() {
   if (!res.hidden) {
     const r = lastResultInfo.result;
     res.textContent = lastResultInfo.quit ? 'You left before the end. The book noticed.'
+      : lastResultInfo.result?.doOver ? 'Do-Over Voucher: that run did not beat your best, so the book did not count it. Try again.'
       : lastResultInfo.practice ? 'That was practice. The book did not count it.'
       : r?.skipped ? `${game(r.gameId)?.title || r.gameId}: skipped. Your phone sat this one out, and the book let it slide.`
       : [game(r.gameId)?.maxNice === 0 ? '' : `${game(r.gameId)?.title || r.gameId}: ★ ${r.nice} nice · ◆ ${r.naughty} naughty.`,
@@ -466,7 +467,7 @@ async function renderLeaderboard() {
   const p = progress();
   const table = $('#bests');
   table.innerHTML = '<tr><th>Game</th><th>★ Nice</th><th>◆ Naughty</th></tr>';
-  for (const g of Object.values(GAMES)) {
+  for (const g of Object.values(GAMES).filter(g => !g.hub)) {
     const best = p.best[g.id];
     const tr = document.createElement('tr');
     for (const v of [g.title, best ? best.nice : '–', best ? best.naughty : '–']) {
@@ -477,6 +478,7 @@ async function renderLeaderboard() {
     table.append(tr);
   }
   renderAchievements(p);
+  renderTickets();
   const status = $('#lists-status');
   status.hidden = false;
   status.textContent = 'Fetching the lists from the North Pole…';
@@ -559,6 +561,52 @@ function renderAchievements(p) {
     li.append(art, text);
     list.append(li);
   }
+}
+
+// Scratch ticket achievements and the collection book. The Scratch-Off Kiosk
+// keeps the ticket ledger and copies a summary to xg26.ticketFile for here.
+function renderTickets() {
+  const file = read('xg26.ticketFile');
+  const box = $('#ticket-file');
+  const list = $('#ticket-achievements');
+  list.replaceChildren();
+  const vouchers = read('xg26.ticketVouchers');
+  const waiting = (Array.isArray(vouchers) ? vouchers.length : 0) + (file?.waiting || 0);
+  const perks = (read('xg26.perks') || []).filter(it => it && it.status !== 'used').length;
+  const parts = [];
+  parts.push(waiting ? `🎟 ${waiting} ticket${waiting === 1 ? '' : 's'} waiting to be scratched.` : '🎟 No tickets waiting. Finish a chapter game to earn one.');
+  if (file) parts.push(`Collection book: ${file.stamps} of ${file.designs} stamps. Tickets scratched: ${file.scratched}.`);
+  parts.push(`Perks and pardons ready: ${perks}.`);
+  box.textContent = parts.join(' ');
+  for (const a of file?.achievements || []) {
+    const got = !!a.unlockedAt;
+    const li = document.createElement('li');
+    li.className = got ? 'ach-got' : 'ach-locked';
+    const art = document.createElement('span');
+    art.className = 'ach-art';
+    art.innerHTML = ticketBadge(a.kind, got, 56, a.name);
+    const text = document.createElement('span');
+    text.className = 'ach-text';
+    const title = document.createElement('strong');
+    title.textContent = a.name;
+    const state = document.createElement('span');
+    state.className = 'ach-state';
+    state.textContent = got ? '✓ Unlocked' : `🔒 ${Math.min(a.have, a.need)} of ${a.need}`;
+    const how = document.createElement('span');
+    how.className = 'ach-how';
+    how.textContent = a.desc;
+    text.append(title, state, how);
+    if (!got && a.need > 1) {
+      const bar = document.createElement('progress');
+      bar.className = 'ach-progress';
+      bar.max = a.need; bar.value = Math.min(a.have, a.need);
+      bar.setAttribute('aria-label', `${a.name}: ${Math.min(a.have, a.need)} of ${a.need}`);
+      text.append(bar);
+    }
+    li.append(art, text);
+    list.append(li);
+  }
+  $('#ticket-achievements-empty').hidden = !!(file?.achievements || []).length;
 }
 
 function fillBoard(list, rows = [], key, me) {
@@ -980,6 +1028,10 @@ function init() {
     $('#join-code').value = join;
     show('room');
     enterRoom(join, false);
+  } else if (params.get('view') === 'leaderboard') {
+    // Deep link from the Scratch-Off Kiosk: ?view=leaderboard&sub=file
+    listsTab = params.get('sub') === 'file' ? 'file' : 'board';
+    show('leaderboard');
   } else {
     show('story');
   }

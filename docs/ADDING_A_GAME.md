@@ -77,6 +77,37 @@ panel and results screen. Keep their behaviour in the callbacks. A game must
 still run without the bridge, so keep a minimal fallback start if the demo has
 one (Santa After Hours keeps its own overlay for that case).
 
+### Scratch tickets and perks
+
+Every scored run of a chapter game earns a scratch ticket. `end()` files a
+voucher and the results card says which ticket it was: a rough run gets a
+basic ticket, a solid run a standard one, a great run (70% of `bestPossible`
+or the cap) a premium one with better odds. The Scratch-Off Kiosk
+(`web/games/scratch-off/`) turns vouchers into tickets. Its prizes are
+perks and nightmare pardons, stored in `xg26.perks`.
+
+The intro card offers the perks that fit this run, before Start, and uses up
+the ticked ones when Start is pressed (a practice run gives them back). The
+bridge applies these itself, so every game gets them for free:
+
+| Perk | Effect |
+| --- | --- |
+| `grandma-blessing` | ×2 nice this run (still capped) |
+| `elf-insurance` | No naughty points this run |
+| `do-over` | The run only counts if it beats your best; otherwise it is treated like practice |
+| `double-blessing` | ×2 nice and no naughty |
+| `nightmare-skip` | On a nightmare: it ends before it starts, nothing taken |
+
+A perk with `own: true` in `PERKS` (`src/bridge.js`) needs the game to apply
+it. List the ids the game supports in `frame({ perks: [...] })` and read them
+from `onStart({ perks })` (or `XG26.context.perks`). Santa After Hours
+applies `head-start` (forgives the first catch) and `short-shift` (dawn at 35
+seconds). A new game-specific perk needs an entry in `PERKS`, a prize in the
+kiosk's `PRIZES`, and the game's opt-in; `npm test` checks the two lists match.
+
+Ticket achievements live on the Lists page, in Your file. The kiosk copies a
+summary to `xg26.ticketFile` for it.
+
 ### Handing off to another game
 
 `XG26.handoff('eula', '../eula/')` sends the player to another game and brings them back to this page when it ends (the other game's Continue returns here, not to the book). On return, `XG26.context.handedBack` holds the other game's result record, or `{ quit: true }` if they left without finishing, and this page's own launch is restored, so its `end()` still counts for the chapter. Orientation uses it for the EULA interruption.

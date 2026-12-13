@@ -224,3 +224,30 @@ test('badges: a prestige badge for the top 3 of each list, and one per achieveme
     assert.match(achievementBadge(a.id, false, 56, a.title), /Locked badge/);
   }
 });
+
+test('scratch tickets: every prize is a perk the bridge knows, and the kiosk caps match the registry', () => {
+  const bridge = readFileSync(new URL('../web/src/bridge.js', import.meta.url), 'utf8');
+  const kiosk = readFileSync(new URL('../web/games/scratch-off/index.html', import.meta.url), 'utf8');
+  const block = kiosk.slice(kiosk.indexOf('const PRIZES = {'), kiosk.indexOf('const ODDS ='));
+  const prizeIds = [...block.matchAll(/id:'([a-z-]+)'/g)].map(m => m[1]);
+  const perkBlock = bridge.slice(bridge.indexOf('var PERKS = {'), bridge.indexOf('var TICKET_MIN_CAP'));
+  const perkIds = [...perkBlock.matchAll(/'([a-z-]+)': \{ where/g)].map(m => m[1]);
+  assert.ok(prizeIds.length >= 5, 'prize table found');
+  assert.deepEqual([...prizeIds].sort(), [...perkIds].sort(), 'kiosk prizes and bridge perks are the same set');
+  // A perk the game applies itself must be listed by that game.
+  const sah = readFileSync(new URL('../web/games/santa-after-hours/game.js', import.meta.url), 'utf8');
+  for (const [, id] of perkBlock.matchAll(/'([a-z-]+)': \{ where: '[a-z]+', own: true/g)) assert.ok(sah.includes(`'${id}'`), id + ' is applied by Santa After Hours');
+  const g = GAMES['scratch-off'];
+  assert.ok(g.hub && g.maxConfession > 0);
+  assert.ok(bridge.includes(`'scratch-off': ${g.maxConfession} }`), 'bridge confession cap out of date');
+  assert.ok(kiosk.includes('data-game="scratch-off"'), 'kiosk loads the bridge');
+});
+
+test('scratch ticket badges: one symbol per kind, titles escaped', async () => {
+  const { ticketBadge } = await import('../web/src/art/badges.js');
+  const kinds = ['count', 'streak', 'cold', 'nice', 'naughty', 'day', 'swap', 'stamp', 'booth', 'pardon'];
+  const seen = new Set(kinds.map(k => ticketBadge(k, true, 56, 'x').replace(/xgb-[a-z]+-\d+/g, '')));
+  assert.equal(seen.size, kinds.length);
+  assert.match(ticketBadge('count', false, 56, 'x'), /Locked badge/);
+  assert.ok(!ticketBadge('count', true, 56, '<img src=x>').includes('<img'));
+});

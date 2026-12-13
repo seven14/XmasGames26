@@ -139,3 +139,19 @@ test('running totals: replays add up, tolls come off, place is reported', opts, 
   assert.equal(lb2.place.score, -700);
   assert.ok(!lb2.nice.some(p => p.id === sinner), 'one list per player');
 });
+
+test('scratch-off: the Confession Booth takes naughty off, within its cap', opts, async () => {
+  const device = dev();
+  const r = await post('scores', { device, name: 'Booth ' + device.slice(0, 4), results: [
+    { runId: run(), gameId: 'eula', nice: 300, naughty: 400 },
+    { runId: run(), gameId: 'scratch-off', nice: 12, naughty: 0, toll: 0 },
+    { runId: run(), gameId: 'scratch-off', nice: 0, naughty: 0, toll: 50 },
+    { runId: run(), gameId: 'scratch-off', nice: 0, naughty: 0, toll: 9999 },   // clamped to 50
+    { runId: run(), gameId: 'eula', nice: 0, naughty: 0, toll: 300 }             // only the kiosk can spend naughty
+  ] });
+  assert.equal(r.body.accepted.length, 5);
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(x => x.json());
+  assert.equal(lb.place.nice, 312);
+  assert.equal(lb.place.naughty, 300);
+  assert.equal(lb.place.score, 12);
+});

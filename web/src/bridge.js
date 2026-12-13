@@ -48,6 +48,15 @@
  *   }
  *   XG26.pause() / XG26.resume() open and close the menu from game code.
  *
+ * SCRATCH TICKETS AND PERKS (games/scratch-off)
+ *   Every scored run of a chapter game earns a scratch ticket: end() files a
+ *   voucher in xg26.ticketVouchers and the results card says so. The kiosk
+ *   turns vouchers into tickets. Prizes land in xg26.perks, and the intro
+ *   card offers the ones that fit this run before Start (PERKS below). The
+ *   bridge applies the generic ones itself; a game opts in to its own with
+ *   frame({ perks: ['head-start'] }) and reads them from onStart({ perks })
+ *   or context.perks. award() lets the kiosk add or spend points.
+ *
  * Nothing in here needs the network. Results queue in localStorage and the
  * storybook sends them to the leaderboard when it is online.
  */
@@ -78,14 +87,31 @@
     'hidden-find': [1000, 500],
     'ornament-pool': [1000, 500],
     'gift-receipt-required': [1000, 500],
-    'santa-after-hours': [1500, 500]
+    'santa-after-hours': [1500, 500],
+    'scratch-off': [40, 40]
   };
+  var confessionCaps = { 'scratch-off': 50 };   // mirrors games.js maxConfession
   // Native game points × scale = list points (mirrors games.js `scale`).
-  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1 };
-  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8 };
-  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours' };
+  var scales = { 'gift-receipt-required': 0.48, 'ornament-pool': 0.4, 'hidden-find': 0.53, 'parallel-parking': 0.68, 'santas-coming': 0.067, 'fam-photo': 0.95, 'grandmas-good-ornaments': 0.75, 'fragile': 0.28, 'orientation': 1, 'credits': 1, 'eula': 1, 'cookie-cutter': 1.06, 'santa-after-hours': 1, 'scratch-off': 1 };
+  var polish = { 'gift-receipt-required': 0.9, 'ornament-pool': 0.85, 'hidden-find': 0.9, 'parallel-parking': 0.8, 'santas-coming': 0.85, 'fam-photo': 0.9, 'grandmas-good-ornaments': 0.8, 'fragile': 0.8, 'orientation': 0.95, 'credits': 0.8, 'eula': 0.9, 'cookie-cutter': 0.75, 'santa-after-hours': 0.8, 'scratch-off': 0.85 };
+  var titles = { 'gift-receipt-required': "Gift Receipt Required", 'ornament-pool': "Ornament Sorting Arena", 'hidden-find': "Lost in the Tinsel", 'parallel-parking': "Sleigh Parallel Parking", 'santas-coming': "Santa's Coming", 'fam-photo': "Family Photo Hostage", 'grandmas-good-ornaments': "Grandma's Good Ornaments", 'fragile': "Fragile, in All Caps", 'orientation': 'Welcome Orientation', 'credits': "Santa's Dubstep Credits", 'eula': 'End User License Agreement', 'cookie-cutter': 'Cookie Cutter Court', 'santa-after-hours': 'Santa After Hours', 'scratch-off': 'Scratch-Off Kiosk' };
   var BASELINE = 0.85;
   var TIERS = ['stationery', 'flicker', 'budget', 'cardboard', 'crayon'];
+  // Perks won on scratch tickets. `where`: 'run' = any scored chapter game,
+  // 'nightmare' = Santa After Hours when it comes for you. `own: true` means
+  // the game must list the id in frame({ perks }) because it applies it.
+  // Ids match the prize table in games/scratch-off.
+  var PERKS = {
+    'grandma-blessing': { where: 'run', effect: '×2 nice this run' },
+    'elf-insurance': { where: 'run', effect: 'No naughty points this run' },
+    'do-over': { where: 'run', effect: 'This run only counts if it beats your best' },
+    'double-blessing': { where: 'run', effect: '×2 nice and no naughty this run' },
+    'head-start': { where: 'nightmare', own: true, effect: 'Santa forgives your first catch' },
+    'short-shift': { where: 'nightmare', own: true, effect: 'Dawn comes at 35 seconds, not 45' },
+    'nightmare-skip': { where: 'nightmare', effect: 'Skip this nightmare and keep every point' }
+  };
+  // A run earns a ticket when its game can score at least this many nice.
+  var TICKET_MIN_CAP = 100;
   var SETTINGS_DEFAULT = { muted: false, musicVolume: 0.3, reduceMotion: false, tilt: true, online: true, unc: false };
 
   function read(key) {
@@ -154,7 +180,8 @@
     reason: fresh ? launch.reason || null : null,                          // 'penalty' | 'pairing' | 'practice'
     stakeFrom: fresh ? launch.stakeFrom || null : null,
     quitPenalty: !!(fresh && launch.quitPenalty),   // leaving mid-run would start the nightmare
-    handedBack: handedBack,   // the result of a game this one handed off to, once, on return
+    handedBack: handedBack,
+    perks: [],              // perk ids switched on for the current run (see PERKS)   // the result of a game this one handed off to, once, on return
     muted: !!settings.muted,
     settings: settings,
     profile: profile,
@@ -189,6 +216,66 @@
     if (key === 'reduceMotion') { if (value) root.dataset.reduceMotion = 'on'; else delete root.dataset.reduceMotion; }
     if (event) fire(event, value);
     fire('settings', assign({}, settings));
+  }
+
+  // ---------- perks and tickets ----------
+  var activePerks = [];   // inventory items switched on at Start, for this run only
+  function perkStore() { var list = read('xg26.perks'); return Array.isArray(list) ? list : []; }
+  // Unused perks that fit this run, one entry per perk id with a count.
+  function availablePerks(gameOwn) {
+    if (context.reason === 'practice') return [];
+    var where = context.nightmare ? 'nightmare' : (caps[gameId] || [0])[0] >= TICKET_MIN_CAP && gameId !== 'scratch-off' ? 'run' : null;
+    if (!where) return [];
+    var seen = {}, out = [];
+    perkStore().forEach(function (it) {
+      var def = PERKS[it && it.id];
+      if (!def || it.status === 'used' || def.where !== where) return;
+      if (def.own && (gameOwn || []).indexOf(it.id) < 0) return;
+      if (seen[it.id]) { seen[it.id].count++; return; }
+      seen[it.id] = { id: it.id, itemId: it.itemId, name: text(it.name, 60) || it.id, effect: def.effect, count: 1 };
+      out.push(seen[it.id]);
+    });
+    return out;
+  }
+  // Use up the chosen perks (one item each) as the run starts.
+  function usePerks(ids) {
+    var list = perkStore(), used = [];
+    ids.forEach(function (id) {
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        if (it && it.id === id && it.status !== 'used') { it.status = 'used'; it.usedAt = Date.now(); it.usedIn = gameId; used.push({ itemId: it.itemId, id: it.id, name: text(it.name, 60) || it.id }); break; }
+      }
+    });
+    write('xg26.perks', list);
+    activePerks = used;
+    context.perks = used.map(function (u) { return u.id; });
+    return context.perks.slice();
+  }
+  // A practice run gives its perks back.
+  function refundPerks() {
+    if (!activePerks.length) return;
+    var list = perkStore(), ids = activePerks.map(function (u) { return u.itemId; });
+    list.forEach(function (it) { if (it && ids.indexOf(it.itemId) >= 0) { it.status = 'unused'; delete it.usedAt; delete it.usedIn; } });
+    write('xg26.perks', list);
+    activePerks = []; context.perks = [];
+  }
+  function hasPerk(id) { return context.perks.indexOf(id) >= 0; }
+  // Which ticket a run earns: a rough run gets basic odds, a great run premium.
+  function ticketBracket(record) {
+    if (record.details && record.details.failed) return 'basic';
+    var top = Number(record.details && record.details.bestPossible) > 0 ? Number(record.details.bestPossible) : (caps[gameId] || [1000])[0];
+    var share = top > 0 ? record.nice / top : 0;
+    return share >= 0.7 ? 'premium' : share >= 0.35 ? 'standard' : 'basic';
+  }
+  var BRACKET_WORDS = { basic: 'Rough run ticket', standard: 'Solid run ticket', premium: 'Great run ticket' };
+  function earnTicket(record) {
+    if (context.nightmare || gameId === 'scratch-off' || (caps[gameId] || [0])[0] < TICKET_MIN_CAP) return null;
+    var voucher = { runId: record.runId, gameId: gameId, title: titles[gameId] || gameId, bracket: ticketBracket(record), at: record.at };
+    var list = read('xg26.ticketVouchers');
+    if (!Array.isArray(list)) list = [];
+    list.push(voucher);
+    write('xg26.ticketVouchers', list.slice(-30));
+    return voucher;
   }
 
   var frame = null;   // set by XG26.frame()
@@ -237,6 +324,16 @@
         practice: !!(result && result.practice),
         at: Date.now()
       };
+      // Perks switched on at Start change this run's points.
+      record.perks = context.perks.slice();
+      if (hasPerk('grandma-blessing') || hasPerk('double-blessing')) record.nice = clamp(record.nice * 2, 0, cap[0]);
+      if (hasPerk('elf-insurance') || hasPerk('double-blessing')) record.naughty = 0;
+      if (hasPerk('do-over') && !record.practice) {
+        var prev = (read('xg26.progress') || {}).best, pb = prev && prev[gameId];
+        if (pb && !(record.nice > pb.nice || (record.nice === pb.nice && record.naughty > pb.naughty))) { record.practice = true; record.doOver = true; }
+      }
+      if (record.practice && !record.doOver) { refundPerks(); record.perks = []; }
+      activePerks = []; context.perks = [];
       write('xg26.lastResult', record);
       if (record.practice) {
         // Practice runs are shown but never saved as a best, sent online or judged by the story.
@@ -266,9 +363,30 @@
       if (!Array.isArray(outbox)) outbox = [];
       outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at });
       write('xg26.outbox', outbox.slice(-50));
+      record.ticket = earnTicket(record);
       if (frame) frame.results(record, result || {});
       fire('end', record);
       return record;
+    },
+    // Points from the Scratch-Off Kiosk (a ticket's vibe check, or naughty
+    // spent in the Confession Booth). Adds to the running total and queues
+    // it for the lists like a run, within the kiosk's caps. Returns the total.
+    award: function (delta) {
+      var cap = caps[gameId] || [0, 0], conf = confessionCaps[gameId] || 0;
+      var add = { nice: clamp(delta && delta.nice, 0, cap[0]), naughty: clamp(delta && delta.naughty, 0, cap[1]), confession: clamp(delta && delta.confession, 0, conf) };
+      var progress = read('xg26.progress') || {};
+      var total = progress.total && typeof progress.total === 'object' ? progress.total : { nice: 0, naughty: 0 };
+      total.nice = Math.max(0, (Number(total.nice) || 0) + add.nice);
+      total.naughty = Math.max(0, (Number(total.naughty) || 0) + add.naughty - add.confession);
+      progress.total = total;
+      write('xg26.progress', progress);
+      if (add.nice || add.naughty || add.confession) {
+        var outbox = read('xg26.outbox');
+        if (!Array.isArray(outbox)) outbox = [];
+        outbox.push({ runId: runId(), gameId: gameId, nice: add.nice, naughty: add.naughty, toll: add.confession, at: Date.now() });
+        write('xg26.outbox', outbox.slice(-50));
+      }
+      return { nice: total.nice, naughty: total.naughty };
     },
     // Send the player to another game and bring them back here afterwards.
     // The other game's result arrives as context.handedBack on return.
@@ -325,6 +443,7 @@
       return String(text == null ? '' : text).replace(/\[\[([^|\]]*)\|([^\]]*)\]\]/g, function (_, slang, plain) { return settings.unc ? plain : slang; });
     },
     loadSlang: loadSlang,
+    perks: { catalog: PERKS, available: function (own) { return availablePerks(own); } },
     resume: function () { if (frame) frame.closeMenu(); }
   };
   window.XG26 = XG26;
@@ -400,6 +519,8 @@
     'table.lines td:last-child { text-align: right; font-family: var(--mono) }',
     '.pb { display: inline-block; padding: 3px 8px; background: #ffeb79; color: #3a2d10; font: 700 11px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em }',
     '.pb::before { content: "▲ " }',
+    '.ticket { background: #fff3c4; color: #3a2d10; border: 2px dashed #8a6a22; padding: 9px 12px; margin: 10px 0; font-size: 14px }',
+    '.row.perk label b { font-weight: 700 }',
     '.note { background: #fae1a2; color: #42291f; padding: 9px 12px; margin: 10px 0; font-size: 14px }',
     '.note::before { content: "⚠ " }',
     // Decay tiers: the frame devolves with the book, but stays usable.
@@ -480,7 +601,7 @@
     function hide() { layer.replaceChildren(); }
 
     // ---- intro card ----
-    var choice = { difficulty: opts.difficulty || (opts.difficulties && opts.difficulties[0] && opts.difficulties[0].id) || null, options: {} };
+    var choice = { difficulty: opts.difficulty || (opts.difficulties && opts.difficulties[0] && opts.difficulties[0].id) || null, options: {}, perks: {} };
     (opts.options || []).forEach(function (o) { choice.options[o.id] = !!o.checked; });
 
     function introCard() {
@@ -506,6 +627,18 @@
         box.addEventListener('change', function () { choice.options[o.id] = box.checked; });
         card.append(el('div', { class: 'row' }, [box, el('label', { for: 'xg26-opt-' + o.id, text: o.label })]));
       });
+      var perks = availablePerks(opts.perks);
+      if (perks.length) {
+        card.append(el('h3', { 'data-ui': 'perks', text: 'Your perks' }),
+          el('p', { class: 'small', text: 'Won on scratch tickets. Tick one to use it on this run. It is used up when you press Start.' }));
+        perks.forEach(function (pk) {
+          var box = el('input', { type: 'checkbox', id: 'xg26-perk-' + pk.id, 'data-action': 'perk-' + pk.id });
+          box.checked = !!choice.perks[pk.id];
+          box.addEventListener('change', function () { choice.perks[pk.id] = box.checked; });
+          card.append(el('div', { class: 'row perk' }, [box, el('label', { for: 'xg26-perk-' + pk.id }, [
+            el('b', { text: pk.name + (pk.count > 1 ? ' (×' + pk.count + ')' : '') }), document.createTextNode(': ' + pk.effect)])]));
+        });
+      }
       var actions = el('div', { class: 'actions' }, [
         el('button', { type: 'button', class: 'btn', 'data-action': 'start', 'data-autofocus': true, text: started ? 'Start again' : 'Start', on: { click: start } }),
         opts.howTo ? el('button', { type: 'button', class: 'btn secondary', 'data-action': 'how-to', text: 'How to play', on: { click: function () { howToCard(false, introCard); } } }) : null
@@ -563,7 +696,18 @@
       started = true;
       phase = 'playing';
       XG26.newRun();
-      if (typeof opts.onStart === 'function') opts.onStart({ difficulty: choice.difficulty, options: assign({}, choice.options) });
+      var offered = availablePerks(opts.perks).map(function (pk) { return pk.id; });
+      var perks = usePerks(offered.filter(function (id) { return choice.perks[id]; }));
+      choice.perks = {};
+      if (perks.indexOf('nightmare-skip') >= 0) { pardonNightmare(); return; }
+      if (typeof opts.onStart === 'function') opts.onStart({ difficulty: choice.difficulty, options: assign({}, choice.options), perks: perks });
+    }
+    // Get Out of Nightmare Free: the nightmare ends before it starts, nothing taken.
+    function pardonNightmare() {
+      XG26.end({ nice: context.stake == null ? 0 : context.stake, naughty: 0, title: 'Pardoned',
+        summary: 'You slept straight through it. Santa read the pardon twice, sighed, and left. You keep every point.',
+        details: { goal: 'nightmare-toll', survived: true, pardoned: true, stake: context.stake, stakeFrom: context.stakeFrom, level: context.level, catches: 0, cut: 0, ending: 'clean' },
+        lines: [['Perk used', 'Get Out of Nightmare Free'], ['Points kept', 'All of them']] });
     }
 
     function settingRow(id, label, input) {
@@ -727,10 +871,21 @@
       if (record.native != null) card.append(el('p', { class: 'small', 'data-ui': 'conversion', text: record.native + ' game points → ★ ' + record.nice + ' nice on the lists' }));
       if (context.nightmare) card.append(el('p', { class: 'small', 'data-ui': 'toll', text: clamp(record.details.cut, 0, 1e9) ? 'Toll: Santa takes ' + clamp(record.details.cut, 0, 1e9) + ' off your nice total. The naughty points are added to your total.' : 'No toll: your nice total is untouched.' }));
       if (record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
+      if (record.doOver) card.append(el('p', { class: 'small', 'data-ui': 'do-over', text: 'Do-Over Voucher: this run did not beat your best, so it does not count. No points, no penalty.' }));
+      (record.perks || []).forEach(function (id) {
+        if (id === 'nightmare-skip') return;
+        card.append(el('p', { class: 'small', 'data-ui': 'perk-used', text: 'Perk used: ' + (PERKS[id] ? PERKS[id].effect : id) + '.' }));
+      });
       if (Array.isArray(result.lines) && result.lines.length) {
         card.append(el('table', { class: 'lines', 'data-ui': 'breakdown' }, [el('tbody', {}, result.lines.map(function (line) {
           return el('tr', {}, [el('td', { text: String(line[0]) }), el('td', { text: String(line[1]) })]);
         }))]));
+      }
+      var scratch = null;
+      if (record.ticket) {
+        card.append(el('p', { class: 'ticket', 'data-ui': 'ticket-earned' }, [el('b', { text: '🎟 Scratch ticket earned: ' }), document.createTextNode(BRACKET_WORDS[record.ticket.bracket] + '. It is waiting in the Scratch-Off Kiosk.')]));
+        scratch = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'scratch-ticket', text: 'Scratch it now',
+          on: { click: function () { location.href = new URL('../scratch-off/', location.href).href; } } });
       }
       var cont = el('button', { type: 'button', class: 'btn', 'data-action': 'continue', 'data-autofocus': true,
         text: context.standalone ? 'Open the storybook' : 'Continue the story', on: { click: function () { XG26.returnToBook(); } } });
@@ -743,7 +898,7 @@
           }
           else location.reload();
         } } });
-      card.append(el('div', { class: 'actions' }, [cont, again]));
+      card.append(el('div', { class: 'actions' }, [cont, again, scratch]));
       show(card);
     }
 
