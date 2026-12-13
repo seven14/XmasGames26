@@ -846,35 +846,55 @@ function renderSettings() {
   renderFullscreen();
 }
 
-// Full screen: real full screen where the browser has it; on iPhone Safari
-// (no page full screen) the Add to Home Screen steps. See src/fullscreen.js.
+// Full screen: an on/off switch where the browser has real full screen
+// (Android, iPad, desktop). Safari on iPhone has none for web pages, so there
+// the switch is left out and a plain note offers the Add to Home Screen steps.
+// The switch follows full screen however it ends (Esc, the back gesture).
+let fsOff = null;
 function renderFullscreen() {
   const FS = window.XG26FS, box = $('#fs-actions'), steps = $('#fs-steps');
   if (!FS || !box) return;
   box.replaceChildren();
+  fsOff?.(); fsOff = null;
   const mode = FS.mode();
-  if (mode === 'standalone') {
-    const note = document.createElement('p'); note.className = 'small';
-    note.textContent = 'Full screen: on. You opened XG26 from your Home Screen.';
-    box.append(note); steps.hidden = true; return;
-  }
-  const button = (text, action, onclick) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'button secondary'; b.dataset.action = action; b.textContent = text; b.onclick = onclick;
-    box.append(b); return b;
-  };
+  const note = text => { const p = document.createElement('p'); p.className = 'small'; p.textContent = text; box.append(p); return p; };
+  if (mode === 'standalone') { note('Full screen: on. You opened XG26 from your Home Screen.'); steps.hidden = true; return; }
   if (mode === 'api') {
-    const b = button(FS.label(), 'fullscreen', () => FS.toggle().then(() => { b.textContent = FS.label(); }));
-    document.addEventListener('fullscreenchange', () => { b.textContent = FS.label(); });
+    const label = document.createElement('label'); label.className = 'row';
+    const sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.id = 'set-fullscreen'; sw.setAttribute('role', 'switch'); sw.dataset.action = 'fullscreen';
+    sw.checked = FS.isOn();
+    label.append(sw, ' Full screen');
+    box.append(label);
+    const status = note(''); status.setAttribute('role', 'status'); status.hidden = true;
+    const sync = () => { sw.checked = FS.isOn(); };
+    sw.onchange = () => {
+      const want = sw.checked;
+      status.hidden = true;
+      (want ? FS.enter() : FS.leave()).then(ok => {
+        sync();
+        if (want && !ok) { status.textContent = 'Your browser did not allow full screen just now. Try the switch again.'; status.hidden = false; }
+      });
+    };
+    fsOff = FS.on(sync);
+  } else {
+    note('Full screen is not available in Safari on iPhone. Add XG26 to your Home Screen to play without browser bars.');
   }
   if (mode === 'homescreen' || FS.ios || FS.android) {
-    button(mode === 'homescreen' ? 'Full screen: Add to Home Screen' : 'Add to Home Screen (stays full screen)', 'homescreen', () => {
+    const row = document.createElement('div'); row.className = 'actions';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'button secondary'; b.dataset.action = 'homescreen';
+    b.textContent = mode === 'homescreen' ? 'How to add to Home Screen' : 'Add to Home Screen (stays full screen)';
+    b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'fs-steps');
+    b.onclick = () => {
       $('#fs-why').textContent = mode === 'homescreen'
         ? 'Safari on iPhone cannot make a web page full screen. Added to your Home Screen, XG26 opens like an app, with no browser bars.'
         : 'Full screen ends each time the page changes. Added to your Home Screen, XG26 stays full screen.';
       $('#fs-list').replaceChildren(...FS.steps().map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
       steps.hidden = !steps.hidden;
-    });
+      b.setAttribute('aria-expanded', String(!steps.hidden));
+    };
+    row.append(b); box.append(row);
   }
 }
 

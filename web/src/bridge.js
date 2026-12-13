@@ -750,27 +750,43 @@
       show(card);
     }
 
-    // Full screen: real full screen where the browser allows it (Android,
-    // desktop, iPad); on iPhone Safari, which has none for pages, the honest
-    // answer is the Add to Home Screen steps.
+    // Full screen: an on/off switch where the browser has real full screen
+    // (Android, desktop, iPad). Safari on iPhone has none for pages, so the
+    // switch is left out and a plain note offers the Add to Home Screen steps.
+    // The switch follows full screen however it ends (Esc, the back gesture).
+    var fsOff = null;
     function fullscreenRow(back) {
       var FS = window.XG26FS;
+      if (fsOff) { fsOff(); fsOff = null; }
       if (!FS) return el('p', { class: 'small', text: 'Full screen: use your browser\'s full screen or install option.' });
       var mode = FS.mode();
       if (mode === 'standalone') return el('p', { class: 'small', 'data-ui': 'fullscreen-note', text: 'Full screen: on. You opened XG26 from your Home Screen.' });
       var kids = [];
       if (mode === 'api') {
-        var btn = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'fullscreen', text: FS.label(), on: { click: function () {
-          FS.toggle().then(function () { btn.textContent = FS.label(); });
-        } } });
-        kids.push(btn);
+        var sw = el('input', { type: 'checkbox', role: 'switch', 'data-action': 'fullscreen' });
+        sw.checked = FS.isOn();
+        var status = el('p', { class: 'small', role: 'status', 'data-ui': 'fullscreen-status' });
+        status.hidden = true;
+        var sync = function () { sw.checked = FS.isOn(); };
+        sw.addEventListener('change', function () {
+          var want = sw.checked;
+          status.hidden = true;
+          (want ? FS.enter() : FS.leave()).then(function (ok) {
+            sync();
+            if (want && !ok) { status.textContent = 'Your browser did not allow full screen just now. Try the switch again.'; status.hidden = false; }
+          });
+        });
+        fsOff = FS.on(function () { if (sw.isConnected) sync(); else if (fsOff) { fsOff(); fsOff = null; } });
+        kids.push(settingRow('fullscreen', 'Full screen', sw), status);
+      } else {
+        kids.push(el('p', { class: 'small', 'data-ui': 'fullscreen-note', text: 'Full screen is not available in Safari on iPhone. Add XG26 to your Home Screen to play without browser bars.' }));
       }
       if (mode === 'homescreen' || FS.ios || FS.android) {
-        kids.push(el('button', { type: 'button', class: 'btn secondary', 'data-action': 'homescreen',
-          text: mode === 'homescreen' ? 'Full screen: Add to Home Screen' : 'Add to Home Screen (stays full screen)',
-          on: { click: function () { homeScreenCard(back); } } }));
+        kids.push(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'btn secondary', 'data-action': 'homescreen',
+          text: mode === 'homescreen' ? 'How to add to Home Screen' : 'Add to Home Screen (stays full screen)',
+          on: { click: function () { homeScreenCard(back); } } })]));
       }
-      return el('div', { class: 'actions stack' }, kids);
+      return el('div', { 'data-ui': 'fullscreen' }, kids);
     }
 
     function homeScreenCard(back) {
