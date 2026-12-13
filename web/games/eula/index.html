@@ -65,10 +65,26 @@ p:last-child { margin-bottom: 0 }
 .readout { display: flex; justify-content: space-between; gap: 12px; font-weight: bold }
 .slider { margin: 12px 0 }
 .slider input { display: block; width: 100%; height: 44px; margin: 0; accent-color: #6f2634 }
-.slider input[data-inverted="true"] { direction: rtl }
 .slider input { touch-action: pan-y pinch-zoom }
-.slider-tools { display: flex; flex-wrap: wrap; gap: 7px }
-.slider-tools button { min-height: 44px; padding-inline: 12px }
+.gauge { margin: 14px 0 18px; padding-top: 12px; border-top: 1px dotted #97774d }
+.gauge-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px }
+.gauge-tools { display: flex; flex-wrap: wrap; gap: 7px; align-items: center }
+.gauge-tools button { min-height: 44px; padding-inline: 12px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+.gauge-note { flex-basis: 100%; margin: 0; font-size: .82rem; color: #4a3a2c }
+.knob { position: relative; flex: none; width: 132px; height: 132px; border-radius: 50%; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none }
+.knob:active { cursor: grabbing }
+.knob:focus-visible { outline: 3px solid #c47628; outline-offset: 4px }
+.knob svg { display: block; width: 100%; height: 100% }
+.knob .cap { transform-origin: 66px 66px }
+.hearth { flex: 1 1 180px; min-width: 160px; position: relative; height: 34px; border: 2px solid #4a3a2c; background:
+  repeating-linear-gradient(90deg, transparent 0 9.5%, #4a3a2c55 9.5% 10%), #efe3c4 }
+.hearth-fill { position: absolute; inset: 0 auto 0 0; width: var(--level, 0%);
+  background: repeating-linear-gradient(135deg, #8a3b12 0 8px, #c46a1c 8px 16px) }
+.hearth-mark { position: absolute; top: -7px; bottom: -7px; width: 0; border-left: 3px dashed #1d2a22; left: var(--mark, 73%) }
+.hearth-mark::after { content: "▼"; position: absolute; top: -15px; left: -7px; font-size: 12px; color: #1d2a22 }
+.stoke { touch-action: none }
+.stoke[aria-pressed="true"] { background: #f3cf89; color: #2a1a0e }
 .notice { background: #fae1a2; color: #42291f; padding: 9px 12px; margin-bottom: 12px }
 .optical { min-height: 42px; max-height: 105px; overflow: hidden; border: 1px dotted #97774d; padding: 5px }
 .micro { font-size: calc(5px / var(--zoom, 1)); overflow-wrap: anywhere }
@@ -461,30 +477,50 @@ class HostileUIComponents {
     return { label, input, caption };
   }
 
-  static brokenSlider({ id, title, initial, skip, assisted, onTick }) {
-    const container = element('div', 'slider');
+  // Sleigh-bell dial: drag around the knob. Unassisted, it is reverse-threaded and clicks
+  // in 3% detents that step over the prescribed reading; the bell rings it up 1% at a time.
+  static resonanceDial({ id, title, initial, assisted, onTick }) {
+    const container = element('div', 'gauge');
     const heading = element('div', 'readout');
-    const label = element('label', '', title);
-    label.htmlFor = id;
-    const output = element('output');
-    output.htmlFor = id;
+    const label = element('span', '', title);
+    label.id = id + '-label';
+    const output = element('output', '', '');
     output.setAttribute('aria-live', 'off');
     heading.append(label, output);
 
-    const range = element('input');
-    range.type = 'range';
-    range.id = id;
-    range.min = 0;
-    range.max = 100;
-    range.value = initial;
-    range.dataset.inverted = String(!assisted);
-    let value = initial;
+    const knob = element('div', 'knob');
+    knob.id = id;
+    knob.tabIndex = 0;
+    knob.setAttribute('role', 'slider');
+    knob.setAttribute('aria-labelledby', label.id);
+    knob.setAttribute('aria-valuemin', '0');
+    knob.setAttribute('aria-valuemax', '100');
+    const ticks = Array.from({ length: 11 }, (_, i) => {
+      const angle = (-135 + i * 27) * Math.PI / 180;
+      const x1 = 66 + Math.sin(angle) * 56, y1 = 66 - Math.cos(angle) * 56;
+      const x2 = 66 + Math.sin(angle) * 63, y2 = 66 - Math.cos(angle) * 63;
+      return '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#4a3a2c" stroke-width="' + (i % 5 ? 1.5 : 3) + '"/>';
+    }).join('');
+    knob.innerHTML = '<svg viewBox="0 0 132 132" aria-hidden="true">' + ticks +
+      '<g class="cap"><circle cx="66" cy="66" r="48" fill="#173c31" stroke="#b58c51" stroke-width="3"/>' +
+      '<circle cx="66" cy="66" r="38" fill="none" stroke="#e3bf77" stroke-width="1" stroke-dasharray="3 4"/>' +
+      '<polygon points="66,20 59,36 73,36" fill="#fff1d6" stroke="#0b1c16" stroke-width="1.5"/></g>' +
+      '<text x="66" y="71" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#fff1d6">' +
+      (assisted ? 'STANDARD' : 'RIGHTY') + '</text>' +
+      '<text x="66" y="84" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#fff1d6">' +
+      (assisted ? 'THREAD' : 'LOOSEY') + '</text></svg>';
+    const cap = knob.querySelector('.cap');
 
-    const setValue = (next, snap) => {
-      const candidate = clamp(next, 0, 100);
-      const updated = snap && !assisted && candidate === skip ? skip + (candidate >= value ? 1 : -1) : candidate;
-      range.value = updated;
-      range.setAttribute('aria-valuetext', updated + ' percent');
+    let value = initial;
+    let dial = initial; // continuous position while dragging
+    const detent = assisted ? 1 : 3;
+    const direction = assisted ? 1 : -1;
+    const snap = raw => assisted ? Math.round(raw) : clamp(2 + Math.round((raw - 2) / detent) * detent, 2, 98);
+    const setValue = next => {
+      const updated = clamp(Math.round(next), 0, 100);
+      cap.style.transform = 'rotate(' + (-135 + updated * 2.7) + 'deg)';
+      knob.setAttribute('aria-valuenow', String(updated));
+      knob.setAttribute('aria-valuetext', updated + ' percent');
       output.value = updated + '%';
       if (updated !== value) {
         value = updated;
@@ -492,18 +528,179 @@ class HostileUIComponents {
       }
     };
 
-    const trims = element('div', 'slider-tools');
-    for (const [delta, caption] of [[-1, '−1% trim'], [1, '+1% trim']]) {
-      const trim = element('button', '', caption);
-      trim.type = 'button';
-      trim.setAttribute('aria-label', title + ' ' + caption);
-      trim.addEventListener('click', () => setValue(value + delta, false));
-      trims.append(trim);
-    }
-    range.addEventListener('input', () => setValue(range.valueAsNumber, true));
-    setValue(initial, false);
-    container.append(heading, range, trims);
+    let lastAngle = null;
+    let pointer = null;
+    const angleOf = event => {
+      const box = knob.getBoundingClientRect();
+      return Math.atan2(event.clientX - (box.left + box.width / 2), -(event.clientY - (box.top + box.height / 2))) * 180 / Math.PI;
+    };
+    knob.addEventListener('pointerdown', event => {
+      if (pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      event.preventDefault();
+      pointer = event.pointerId;
+      knob.setPointerCapture?.(pointer);
+      knob.focus({ preventScroll: true });
+      lastAngle = angleOf(event);
+      dial = value;
+    });
+    knob.addEventListener('pointermove', event => {
+      if (event.pointerId !== pointer) return;
+      const angle = angleOf(event);
+      const delta = ((angle - lastAngle + 540) % 360) - 180;
+      lastAngle = angle;
+      dial = clamp(dial + direction * delta / 2.7, 0, 100);
+      setValue(snap(dial));
+    });
+    const release = event => {
+      if (event.pointerId !== pointer) return;
+      pointer = null;
+      lastAngle = null;
+    };
+    knob.addEventListener('pointerup', release);
+    knob.addEventListener('pointercancel', release);
+    // Keyboard stays plain and honest: arrows move one percent.
+    knob.addEventListener('keydown', event => {
+      const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[event.key];
+      if (event.key === 'Home') setValue(0);
+      else if (event.key === 'End') setValue(100);
+      else if (step) setValue(value + step);
+      else return;
+      event.preventDefault();
+    });
+
+    const tools = element('div', 'gauge-tools');
+    const bell = element('button', '', '🔔 Ring +1%');
+    bell.type = 'button';
+    bell.setAttribute('aria-label', 'Ring the sleigh bell: raise ' + title + ' by 1 percent');
+    bell.addEventListener('click', () => setValue(value >= 100 ? 0 : value + 1));
+    tools.append(bell);
+    const note = element('p', 'gauge-note', assisted
+      ? 'Remedial knob issued. It now turns the normal way.'
+      : 'Dial is reverse-threaded and clicks in 3% detents. The bell only rings upward.');
+
+    const body = element('div', 'gauge-body');
+    body.append(knob, tools, note);
+    setValue(initial);
+    container.append(heading, body);
     return { container, value: () => value };
+  }
+
+  // Yule log: hold to stoke. The fire accelerates and keeps catching after release;
+  // a single tap adds one log (2%), and the bucket douses 1% per tap.
+  static stokedHearth({ id, title, initial, target, assisted, onTick, audio }) {
+    const container = element('div', 'gauge');
+    const heading = element('div', 'readout');
+    const label = element('span', '', title);
+    label.id = id + '-label';
+    const output = element('output', '', '');
+    output.setAttribute('aria-live', 'off');
+    heading.append(label, output);
+
+    const meter = element('div', 'hearth');
+    meter.id = id;
+    meter.setAttribute('role', 'meter');
+    meter.setAttribute('aria-labelledby', label.id);
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', '100');
+    const fill = element('div', 'hearth-fill');
+    const mark = element('div', 'hearth-mark');
+    mark.style.setProperty('--mark', target + '%');
+    meter.append(fill, mark);
+
+    let value = initial;
+    let level = initial; // continuous heat
+    const setValue = next => {
+      level = clamp(next, 0, 100);
+      const updated = Math.floor(level + 1e-6);
+      fill.style.setProperty('--level', updated + '%');
+      meter.setAttribute('aria-valuenow', String(updated));
+      output.value = updated + '%';
+      if (updated !== value) {
+        value = updated;
+        onTick();
+      }
+    };
+
+    const stoke = element('button', 'stoke', '🪵 Hold to stoke');
+    stoke.type = 'button';
+    stoke.setAttribute('aria-pressed', 'false');
+    stoke.setAttribute('aria-label', 'Stoke the Yule log: tap adds 2 percent, hold to raise ' + title + ' continuously');
+    const douse = element('button', '', '🪣 Douse −1%');
+    douse.type = 'button';
+    douse.setAttribute('aria-label', 'Douse the fire: lower ' + title + ' by 1 percent');
+
+    let holding = null;
+    let heldFrom = 0;
+    let frame = 0;
+    let last = 0;
+    let embers = 0;
+    let suppressClick = false;
+    const run = now => {
+      const dt = Math.min(0.05, (now - (last || now)) / 1000);
+      last = now;
+      if (holding !== null) {
+        const held = (now - heldFrom) / 1000;
+        if (held > 0.32) {
+          const rate = assisted ? 4 : 5 + held * held * 9; // percent per second, accelerating
+          setValue(level + rate * dt);
+          embers = assisted ? 0 : Math.min(6, 1 + held * 2.2);
+        }
+      } else if (embers > 0) {
+        const burn = Math.min(embers, dt * 6);
+        embers -= burn;
+        setValue(level + burn);
+      }
+      if (holding !== null || embers > 0.01) frame = requestAnimationFrame(run);
+      else { frame = 0; embers = 0; }
+    };
+    const start = () => {
+      last = 0;
+      if (!frame) frame = requestAnimationFrame(run);
+    };
+    stoke.addEventListener('pointerdown', event => {
+      if (holding !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      event.preventDefault();
+      holding = event.pointerId;
+      stoke.setPointerCapture?.(holding);
+      heldFrom = performance.now();
+      embers = 0;
+      stoke.setAttribute('aria-pressed', 'true');
+      start();
+    });
+    const letGo = event => {
+      if (event.pointerId !== holding) return;
+      const tap = performance.now() - heldFrom <= 320;
+      holding = null;
+      stoke.setAttribute('aria-pressed', 'false');
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 400);
+      if (tap) setValue(Math.floor(level) + 2);
+      else audio?.playSliderStatic();
+      start();
+    };
+    stoke.addEventListener('pointerup', letGo);
+    stoke.addEventListener('pointercancel', letGo);
+    stoke.addEventListener('contextmenu', event => event.preventDefault());
+    // Keyboard or assistive activation arrives as a click with no pointer hold: one log.
+    stoke.addEventListener('click', () => {
+      if (suppressClick) { suppressClick = false; return; }
+      setValue(Math.floor(level) + 2);
+    });
+    douse.addEventListener('click', () => {
+      embers = 0;
+      setValue(Math.floor(level) - 1);
+    });
+
+    const tools = element('div', 'gauge-tools');
+    tools.append(stoke, douse);
+    const note = element('p', 'gauge-note', assisted
+      ? 'Damp logs issued. The fire rises slowly and stops when you let go.'
+      : 'Tap adds one log (2%). Holding builds heat, and embers keep catching after you let go.');
+    const body = element('div', 'gauge-body');
+    body.append(meter, tools, note);
+    setValue(initial);
+    container.append(heading, body);
+    return { container, value: () => value, stop: () => { cancelAnimationFrame(frame); frame = 0; holding = null; embers = 0; } };
   }
 
   static antiZoomBlock(copy, sensors, signal) {
@@ -808,21 +1005,23 @@ class ComplianceAudit {
 
   sliders(panel) {
     const assisted = this.failures[1] >= 2;
-    panel.append(element('p', '', 'Enter the two prescribed values exactly. Under Stekkjastaur’s calibration memorandum, thumb-derived readings may be rounded at the Department’s discretion.'));
+    panel.append(element('p', '', 'Tune the sleigh bell and stoke the Yule log to the two prescribed values exactly. Under Stekkjastaur’s calibration memorandum, thumb-derived readings may be rounded at the Department’s discretion.'));
     let acoustic, luminance;
     const tick = () => {
       this.audio.playSliderStatic();
       const total = acoustic.value() + luminance.value();
       this.suite.style.setProperty('--brightness', Math.max(0.55, 1 - total * 0.0022));
     };
-    acoustic = HostileUIComponents.brokenSlider({
-      id: 'acoustic', title: 'Sleigh-Bell Acoustic Resonance · 42%', initial: this.acoustic ?? 35, skip: 42, assisted, onTick: tick
+    acoustic = HostileUIComponents.resonanceDial({
+      id: 'acoustic', title: 'Sleigh-Bell Acoustic Resonance · 42%', initial: this.acoustic ?? 35, assisted, onTick: tick
     });
-    luminance = HostileUIComponents.brokenSlider({
-      id: 'luminance', title: 'Yule Log Luminance · 73%', initial: this.luminance ?? 66, skip: 73, assisted, onTick: tick
+    luminance = HostileUIComponents.stokedHearth({
+      id: 'luminance', title: 'Yule Log Luminance · 73%', initial: this.luminance ?? 66, target: 73, assisted, onTick: tick, audio: this.audio
     });
+    this.cleanup = () => luminance.stop();
     panel.append(acoustic.container, luminance.container);
     this.actions(panel, HostileUIComponents.button('FILE CALIBRATION', () => {
+      luminance.stop();
       this.acoustic = acoustic.value();
       this.luminance = luminance.value();
       if (this.acoustic === 42 && this.luminance === 73) this.passStep();
@@ -1215,7 +1414,7 @@ window.XG26?.frame?.({
       'Sign the certificate to file your name with the storybook.',
       'Points: 1000 nice for a clean audit (600 with a bypass), minus 60 per failure. Naughty: 50 per failure, 150 per bypass.'
     ],
-    phone: 'Tap, tilt and zoom when a step asks.',
+    phone: 'Tap, hold, turn, tilt and zoom when a step asks.',
     desktop: 'Mouse and keyboard. Steps that need a phone sensor have a manual way through.'
   },
   onRestart: () => audit.reopen()
