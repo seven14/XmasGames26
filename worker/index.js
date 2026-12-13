@@ -160,6 +160,9 @@ export class Registry {
     if (!this.sql.exec('PRAGMA table_info(players)').toArray().some(c => c.name === 'reset_at')) {
       this.sql.exec('ALTER TABLE players ADD COLUMN reset_at INTEGER DEFAULT 0');
     }
+    // Deleted players (admin Delete): only the device id and when. A book that
+    // still uses that id is told to start over, and anything it sends is dropped.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY, at INTEGER)');
     // Plays: usage for the Games tab and the admin breakdown (December 2026).
     // One row per scored run, practice run, quit, bounce (opened, never
     // started), free skip or scratched kiosk ticket. Never used for points.
@@ -239,6 +242,11 @@ export class Registry {
     if (this.sql.exec('SELECT COUNT(*) AS n FROM players WHERE ip = ? AND created > ?', ip, Date.now() - 3600_000).one().n > 25) {
       this.log('flag', { why: 'many new devices from one network', ip });
       return json({ error: 'slow down' }, 429);
+    }
+    const gone = this.deletedAt(device);
+    if (gone) {
+      const ids = (Array.isArray(results) ? results.slice(0, 20) : []).map(r => String(r?.runId || '').slice(0, 32));
+      return json({ accepted: [], rejected: ids, deleted: gone });
     }
     const p = this.player(device, cleanName(name) || 'Unregistered Elf', ip);
     const reset = p.reset_at || 0;
@@ -351,7 +359,7 @@ export class Registry {
       const row = this.sql.exec(`SELECT pos FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}, first ASC) AS pos ${Registry.listQuery(column)}) WHERE id = ?`, me).toArray()[0];
       if (row) mine = { position: row.pos, page: Math.ceil(row.pos / Registry.PAGE) };
     }
-    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me) });
+    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me), deleted: this.deletedAt(me) });
   }
 
   // This player's list and rank among everyone (not just the top 5), so
@@ -429,7 +437,30 @@ export class Registry {
 
   leaderboard({ device }) {
     const me = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
-    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me) });
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me), deleted: this.deletedAt(me) });
+  }
+
+  // When an admin deleted this device's player (0 = not deleted).
+  deletedAt(device) {
+    if (!device) return 0;
+    return this.sql.exec('SELECT at FROM deleted WHERE id = ?', device).toArray()[0]?.at || 0;
+  }
+
+  // Remove players entirely: their runs, bests, usage rows and hosted rooms.
+  // The events log keeps its history. Returns how many players were removed.
+  deletePlayers(ids) {
+    const now = Date.now();
+    let removed = 0;
+    for (const id of ids) {
+      for (const r of this.sql.exec('SELECT code FROM rooms WHERE host = ? AND closed = 0', id).toArray()) this.closeRoom(r.code);
+      removed += this.sql.exec('SELECT COUNT(*) AS n FROM players WHERE id = ?', id).one().n;
+      this.sql.exec('DELETE FROM runs WHERE player = ?', id);
+      this.sql.exec('DELETE FROM bests WHERE player = ?', id);
+      this.sql.exec('DELETE FROM plays WHERE player = ?', id);
+      this.sql.exec('DELETE FROM players WHERE id = ?', id);
+      this.sql.exec('INSERT INTO deleted (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', id, now);
+    }
+    return removed;
   }
 
   // When an admin last reset this player's scores (0 = never).
@@ -502,6 +533,13 @@ export class Registry {
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
         (SELECT COUNT(*) FROM runs r WHERE r.player = p.id) AS runs FROM players p LEFT JOIN bests b ON b.player = p.id
         WHERE p.name LIKE ? OR p.id LIKE ? GROUP BY p.id ORDER BY p.seen DESC LIMIT 100`, q, q).toArray() });
+    }
+    if (route === 'players/delete') {
+      const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter(id => /^[a-f0-9]{32}$/.test(id)))].slice(0, 200);
+      if (!ids.length) return json({ error: 'no players' }, 400);
+      const removed = this.deletePlayers(ids);
+      this.log('admin', { deleted: ids.length, players: ids.map(id => id.slice(0, 8)) });
+      return json({ ok: true, removed });
     }
     let m;
     if ((m = route.match(/^players\/([a-f0-9]{32})$/))) {

@@ -1,7 +1,7 @@
 // Online client: leaderboard and multiplayer rooms (Cloudflare Worker, see
 // worker/). Every call fails soft: offline single player never depends on it.
 
-import { KEYS, read, write, deviceId, displayName, settings, applyReset, resetSeen } from './store.js';
+import { KEYS, read, write, deviceId, displayName, settings, applyReset, resetSeen, startOver } from './store.js';
 
 const API = new URL('api/', new URL('../../', import.meta.url)).href;
 
@@ -16,6 +16,12 @@ async function call(path, { method = 'GET', body, timeout = 6000 } = {}) {
       signal: ctrl.signal
     });
     const data = await res.json().catch(() => ({}));
+    // An admin deleted this player: the book starts over as someone new.
+    if (data && data.deleted) {
+      startOver();
+      window.dispatchEvent(new CustomEvent('xg26:deleted'));
+      throw Object.assign(new Error('player deleted'), { status: 410 });
+    }
     // An admin reset this player's scores: clear the book's own totals too.
     if (data && data.reset && applyReset(data.reset)) {
       window.dispatchEvent(new CustomEvent('xg26:reset', { detail: { at: data.reset } }));

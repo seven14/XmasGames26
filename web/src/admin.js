@@ -113,7 +113,12 @@ async function games() {
 async function players() {
   const q = encodeURIComponent($('#search').value.trim());
   const { players } = await call('players?q=' + q);
-  table($('#players'), ['Name', 'Id', '★', '◆', 'Runs', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
+  selected.clear(); updateDelete();
+  table($('#players'), ['', 'Name', 'Id', '★', '◆', 'Runs', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
+    const box = document.createElement('input');
+    box.type = 'checkbox'; box.className = 'pick'; box.setAttribute('aria-label', 'Select ' + p.name);
+    box.onchange = () => { if (box.checked) selected.set(p.id, p.name); else selected.delete(p.id); updateDelete(); };
+    cell(tr, box);
     cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs); cell(tr, when(p.seen));
     const state = document.createElement('span');
     if (p.banned) state.append(tag('banned', false));
@@ -135,6 +140,32 @@ async function players() {
     cell(tr, actions);
   });
 }
+
+// Delete: removes players and everything they posted, for good. Their game
+// starts over as a new player the next time it goes online.
+const selected = new Map(); // id -> name
+function updateDelete() {
+  $('#delete-selected').disabled = !selected.size;
+  $('#delete-selected').textContent = selected.size ? `✕ Delete ${selected.size} selected` : '✕ Delete selected';
+}
+$('#select-all').onclick = () => {
+  const boxes = [...document.querySelectorAll('#players input.pick')];
+  const all = boxes.length && boxes.every(b => b.checked);
+  for (const b of boxes) { b.checked = !all; b.onchange(); }
+};
+$('#delete-selected').onclick = async () => {
+  const names = [...selected.values()];
+  if (!names.length) return;
+  const list = names.slice(0, 10).join(', ') + (names.length > 10 ? ` and ${names.length - 10} more` : '');
+  const typed = prompt(`Delete ${names.length} player${names.length === 1 ? '' : 's'} for good: ${list}?\n\nTheir runs, scores and usage are removed from the lists, ranks and stats. This cannot be undone. Their game starts over as a new player.\n\nType DELETE to confirm.`);
+  if (typed?.trim().toUpperCase() !== 'DELETE') { $('#delete-status').textContent = 'Not deleted.'; return; }
+  const btn = $('#delete-selected');
+  btn.disabled = true;
+  try {
+    const r = await call('players/delete', { ids: [...selected.keys()] });
+    $('#delete-status').textContent = r.ok ? `✓ Deleted ${r.removed} player${r.removed === 1 ? '' : 's'}.` : '✗ ' + (r.error || 'Delete failed.');
+  } finally { await refresh(); }
+};
 
 function lock() {
   token = '';

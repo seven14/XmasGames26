@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 
 const data = new Map();
 globalThis.localStorage = {
+  get length() { return data.size; },
+  key: i => [...data.keys()][i] ?? null,
   getItem: k => data.has(k) ? data.get(k) : null,
   setItem: (k, v) => data.set(k, String(v)),
   removeItem: k => data.delete(k)
@@ -38,4 +40,20 @@ test('a reset clears points, bests and achievements, keeps chapters, runs once',
   // A newer reset clears again.
   assert.equal(applyReset(2000), true);
   assert.equal(progress().total.nice, 0);
+});
+
+test('a deleted player starts over: everything goes but the settings', async () => {
+  const { startOver, deviceId } = await import('../web/src/core/store.js');
+  const id = deviceId();
+  write(KEYS.settings, { muted: true });
+  write(KEYS.profile, { username: 'Tester' });
+  write('xg26.perks', [{ id: 'pardon' }]);
+  write('other.key', 1);
+  startOver();
+  assert.equal(read(KEYS.profile), null);
+  assert.equal(read('xg26.perks'), null);
+  assert.equal(read(KEYS.progress), null);
+  assert.deepEqual(read(KEYS.settings), { muted: true });
+  assert.equal(read('other.key'), 1, 'keys outside the book are left alone');
+  assert.notEqual(deviceId(), id, 'a new device id');
 });

@@ -205,6 +205,15 @@ export function applyReset(at) {
   remove('xg26.place');
   return true;
 }
+// An admin deleted this player. The book starts over as a new player: a new
+// device id, no certificate, no chapters, points, tickets or perks. Only the
+// settings (sound, motion, Unc mode) stay.
+export function startOver() {
+  const keep = KEYS.settings;
+  const keys = new Set([...memory.keys()]);
+  try { for (let i = 0; i < localStorage.length; i++) keys.add(localStorage.key(i)); } catch (_) { /* memory only */ }
+  for (const k of keys) if (k && k.startsWith('xg26.') && k !== keep) remove(k);
+}
 export function resetSeen() { return Number(read(KEYS.progress, {})?.reset) || 0; }
 
 export function saveProgress(value) { write(KEYS.progress, { ...read(KEYS.progress, {}), ...value }); }

@@ -82,6 +82,13 @@ settings, and scratch tickets and perks are kept. Until the book reports the
 reset as `seen`, `POST /api/scores` drops everything it sends, so runs queued
 before the reset cannot come back.
 
+Delete (tick players, then Delete selected, then type DELETE) removes players
+for good: their row, runs, bests and usage rows, so they leave the lists,
+ranks and stats; rooms they host close. Only the device id and time are kept
+(`deleted` table). Replies to that device carry `deleted`; the book then
+wipes itself (`store.startOver`, keeping only settings) and opens again as a
+new player with a new device id. Scores sent with a deleted id are dropped.
+
 The Games table (`GET /api/admin/games`) breaks usage down per game: runs,
 players, players who came back, runs in the last 24 h and 7 days, quits
 (started and left with no result), bounces (opened and left before Start),
