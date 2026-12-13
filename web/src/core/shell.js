@@ -970,10 +970,24 @@ function showQr(code) {
   rudolph = { x: 0.3, y: 0.6, vx: 0.0021, vy: 0.0016, holdUntil: 0 };
   // The annoyance: Rudolph's nose bounces over the code like an old screensaver.
   // Error correction level Q survives it most of the time. Most.
+  // After 15 seconds of bouncing he flies off for good, up and away to the
+  // right, and the code is left clean.
+  const BOUNCE_MS = 15_000;
   const frame = now => {
     drawQr(ctx, qr, 0, 0, moduleSize, { quiet });
     if (!$('#consent').hidden) { rudolph.frame = requestAnimationFrame(frame); return; }
-    if (now > rudolph.holdUntil) {
+    rudolph.since ??= now;
+    if (!rudolph.leaving && now - rudolph.since > BOUNCE_MS) {
+      rudolph.leaving = true;
+      rudolph.vx = 0.006; rudolph.vy = -0.004;
+      $('#hold-rudolph').hidden = true;
+    }
+    if (rudolph.leaving) {
+      rudolph.vx *= 1.06; rudolph.vy *= 1.06;
+      rudolph.x += rudolph.vx; rudolph.y += rudolph.vy;
+      // Gone: the code stays clean and the animation stops.
+      if (rudolph.x > 1.2 || rudolph.y < -0.2) return;
+    } else if (now > rudolph.holdUntil) {
       rudolph.x += rudolph.vx; rudolph.y += rudolph.vy;
       if (rudolph.x < 0.08 || rudolph.x > 0.92) rudolph.vx *= -1;
       if (rudolph.y < 0.08 || rudolph.y > 0.92) rudolph.vy *= -1;
