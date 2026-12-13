@@ -1153,6 +1153,15 @@ class Sfx {
      and reload, so foil and symbols stay aligned.
    ===================================================================== */
 const GRID = 14;
+// Where the radial layout's centre seal goes: the middle of the ring of play
+// spots, no bigger than the gap inside the ring. Null when there is no room.
+function radialSeal(play, W){
+  if (play.length < 3) return null;
+  const cx = play.reduce((a, r) => a + r.x + r.w / 2, 0) / play.length, cy = play.reduce((a, r) => a + r.y + r.h / 2, 0) / play.length;
+  const gap = Math.min(...play.map(r => Math.hypot(r.x + r.w / 2 - cx, r.y + r.h / 2 - cy) - Math.max(r.w, r.h) / 2));
+  const rad = Math.min(W * .14, gap * .85);
+  return rad > 12 ? { cx, cy, rad } : null;
+}
 class TicketView {
   constructor(app, pt, opts){
     this.app = app; this.pt = pt; this.t = pt.terms; this.opts = opts || {};
@@ -1244,9 +1253,14 @@ class TicketView {
     const c = this.under.getContext('2d'), st = this.st, W = this.pw, H = this.ph; if (!W) return;
     c.clearRect(0, 0, W, H); c.fillStyle = st.under; c.fillRect(0, 0, W, H);
     c.save(); c.fillStyle = hexA(st.underInk, .06); c.font = '700 8px ' + 'monospace'; for (let y = 6; y < H; y += 10) c.fillText('XG26 · VOID IF ALTERED · '.repeat(12), -((y * 7) % 60), y); c.restore();
-    if (this.t.layout === 'radial'){ const cx = W / 2, cy = (this.R[0].y + this.R[this.R.length - 2].y + this.R[0].h) / 2; c.fillStyle = hexA(st.underInk, .1); c.beginPath(); c.arc(cx, cy, W * .14, 0, 7); c.fill(); drawIcon(c, 'seal', cx, cy, W * .2, st.underInk, st.underFill); }
+    if (this.t.layout === 'radial'){
+      // Centre seal: in the middle of the ring of play spots, and only as big as the gap
+      // inside the ring, so it never sits under a spot (the vibe check is left out).
+      const seal = radialSeal(this.R.filter((r, i) => this.spots[i].d.role !== 'vibe'), W);
+      if (seal){ const { cx, cy, rad } = seal; c.fillStyle = hexA(st.underInk, .1); c.beginPath(); c.arc(cx, cy, rad, 0, 7); c.fill(); drawIcon(c, 'seal', cx, cy, rad * 1.4, st.underInk, st.underFill); } }
     if (this.t.layout === 'cluster'){ c.strokeStyle = hexA(st.underInk, .35); c.lineWidth = 1.5; this.R.forEach((r, i) => { if (this.spots[i].d.role === 'vibe') return; c.beginPath(); c.moveTo(r.x + r.w / 2, r.y); c.lineTo(r.x + r.w / 2, Math.max(0, r.y - 16)); c.stroke(); }); }
-    this.spots.forEach((sp, i) => { const r = this.R[i]; c.save(); spotPath(c, sp.d.shape, r.x, r.y, r.w, r.h, i); c.fillStyle = hexA(st.underFill, .22); c.fill(); c.clip();
+    // Each spot starts from a solid base, so no background decoration shows through a revealed value.
+    this.spots.forEach((sp, i) => { const r = this.R[i]; c.save(); spotPath(c, sp.d.shape, r.x, r.y, r.w, r.h, i); c.fillStyle = st.under; c.fill(); c.fillStyle = hexA(st.underFill, .22); c.fill(); c.clip();
         c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 7; c.shadowOffsetY = 2; spotPath(c, sp.d.shape, r.x, r.y, r.w, r.h, i); c.strokeStyle = hexA(st.underInk, .5); c.lineWidth = 4; c.stroke(); c.restore();
         c.save(); spotPath(c, sp.d.shape, r.x - 3, r.y - 3, r.w + 6, r.h + 6, i); c.strokeStyle = hexA(st.underInk, .28); c.lineWidth = 1; c.setLineDash([3, 3]); c.stroke(); c.restore();
       if (sp.d.role === 'ref'){ c.fillStyle = st.underInk; c.font = '800 ' + Math.max(10, r.h * .1) + 'px system-ui'; c.textAlign = 'center'; c.fillText('REFERENCE', r.x + r.w / 2, r.y - 4); }
@@ -1360,7 +1374,7 @@ const QUIPS = {
   naughty: ['North Pole audit pending.', 'Santa saw that. He’s writing it down.'],
   none: ['The elves have no notes.', 'A very normal ticket. Respectfully, mid.']
 };
-const DEMO_GAMES = ['Cookie Cutter', 'Fam Photo (Hostage)', 'Grandma’s Good Ornaments', 'Ornament Hunt', 'Fragile', 'Carol of the Skill Issues', 'Ornament Pool', 'Gift Receipt Required', 'Sleigh Parallel Parking', 'Festively Unstable'];
+const DEMO_GAMES = ['Cookie Cutter', 'Fam Photo (Hostage)', 'Grandma’s Good Ornaments', 'Ornament Hunt', 'Fragile', 'Sleigh Parallel Parking', 'Ornament Pool', 'Gift Receipt Required'];
 const KIND_LABEL = { perk:'Perk', cosmetic:'Cosmetic', pardon:'Nightmare pardon' };
 // In the storybook (o.framework), achievements live on the Lists page, Your file tab.
 const LISTS_FILE_URL = '../../?view=leaderboard&sub=file';
@@ -1819,6 +1833,10 @@ async function runTests(){
     ok('Layout ' + layout + ' valid for ' + (layout === 'ribbon' ? '1–6' : '1–24') + ' spots', !bad.length, bad.slice(0, 2).join('; ')); });
   { const bad = []; for (let n = 1; n <= 12; n++){ const v = validateLayout(computeLayout(Object.assign(clone(DEFAULT_TEMPLATES[8]), { spots: n }))); if (!v.ok) bad.push(n); } ok('Radial valid for 1–12 spots', !bad.length, bad.join(','));
     ok('Radial with 24 spots is rejected (too small to touch)', !validateLayout(computeLayout(Object.assign(clone(DEFAULT_TEMPLATES[8]), { spots: 24 }))).ok); }
+  { const bad = []; for (let n = 3; n <= 12; n++){ const t = Object.assign(clone(DEFAULT_TEMPLATES.find(x => x.id === 'MCC')), { spots: n }), L = computeLayout(t);
+      for (const W of [300, 360, 520]){ const k = W / 1000, rs = L.spots.filter(s => s.role !== 'vibe').map(s => ({ x: s._px.x * k, y: s._px.y * k, w: s._px.w * k, h: s._px.h * k })), seal = radialSeal(rs, W);
+        if (seal && rs.some(r => { const dx = Math.max(r.x - seal.cx, 0, seal.cx - (r.x + r.w)), dy = Math.max(r.y - seal.cy, 0, seal.cy - (r.y + r.h)); return Math.hypot(dx, dy) < seal.rad * 1.4 / 2; })) bad.push(n + '@' + W); } }
+    ok('Radial centre seal never sits under a spot (3–12 spots, 300–520 px)', !bad.length, bad.join(', ')); }
   ok('Overlapping custom coordinates rejected', !validateLayout(computeLayout(Object.assign(clone(DEFAULT_TEMPLATES[0]), { layout: 'custom', coords: [{ x: .1, y: 0, w: .4, h: .4 }, { x: .3, y: .1, w: .4, h: .4 }] }))).ok);
   ok('Out-of-bounds custom coordinates rejected', !validateLayout(computeLayout(Object.assign(clone(DEFAULT_TEMPLATES[0]), { layout: 'custom', coords: [{ x: .8, y: 0, w: .4, h: .3 }] }))).ok);
   ok('Impossible rule rejected (match three with 2 spots)', !validateTemplate(Object.assign(clone(DEFAULT_TEMPLATES[0]), { spots: 2 })).ok);
@@ -2017,7 +2035,7 @@ const XG26Scratchers = {
   getPublicState(){ if (!current) return null; const tv = current.ticketView; return { view: current.view, wallet: clone(current.wallet),
     ticket: tv && !tv.pt.practice ? { ticketId: tv.pt.ticketId, serial: tv.pt.serial, templateId: tv.pt.templateId, status: tv.pt.receipt ? 'REDEEMED' : tv.pt.status, progress: tv.progress() } : null }; },
   // Exposed for hosts and tests. Pure functions; safe to call.
-  _internals: { Serial, computeLayout, validateLayout, validateTemplate, buildSymbols, evaluate, tierValues, DemoServer, memoryStorage, seededRng, runTests, DEFAULT_TEMPLATES, PRIZES, ODDS, ACHIEVEMENTS }
+  _internals: { Serial, computeLayout, radialSeal, validateLayout, validateTemplate, buildSymbols, evaluate, tierValues, DemoServer, memoryStorage, seededRng, runTests, DEFAULT_TEMPLATES, PRIZES, ODDS, ACHIEVEMENTS }
 };
 window.XG26Scratchers = XG26Scratchers;
 
