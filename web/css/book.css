@@ -26,13 +26,16 @@
 .state.done::before { content: "✓ " }
 .state.open::before { content: "▶ " }
 .state.locked::before { content: "🔒 " }
-.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px }
+/* Two columns only when each can hold a full card (badge, name, points); otherwise stack. */
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px }
 .list-title { margin: 0 0 6px; font-size: .9rem }
 /* Lists page: two tabs, global top 5. Nice and Naughty differ by icon,
    badge shape (rosette vs hexagon shield) and words, never colour alone.
    Names stay in ink for AA contrast at every tier; rank shows in size,
    frame and ornaments. */
-.lists-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 12px }
+/* Tabs first, then How points work on its own row below them */
+.lists-head { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; margin: 0 0 12px }
+.subtabs { flex-wrap: wrap }
 .subtabs { display: flex; gap: 4px }
 .subtab { min-height: 44px; padding: 6px 14px; border: 1px solid var(--edge); background: transparent; color: var(--ink);
   font: 700 .82rem/1 var(--mono); cursor: pointer; border-radius: 4px 4px 0 0 }
@@ -40,11 +43,12 @@
 .subtab:focus-visible, .how-points:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
 .how-points { min-height: 44px }
 .board { margin: 0; padding: 0; list-style: none }
-.board li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px dotted var(--edge); color: var(--ink) }
+.board li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px dotted var(--edge); color: var(--ink) }
 .board li.empty { display: block }
 .board .place { flex: none; min-width: 2.2em; font: 700 .85rem/1 var(--mono) }
 .board .prestige { flex: none; display: inline-flex }
-.board .who { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: break-word; hyphens: manual }
+/* Names never squeeze to a letter per line: below 9em the points drop under them. */
+.board .who { flex: 1 1 9em; min-width: 9em; display: flex; flex-direction: column; overflow-wrap: break-word; hyphens: manual }
 .board .honour { font: 700 .68rem/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em }
 .board .pts { flex: none; font-family: var(--mono); font-weight: 700 }
 .board li.me { background: #fff6cc; color: #242e25; box-shadow: inset 4px 0 0 var(--ink) }
@@ -241,3 +245,25 @@
 .pager .button { min-height: 44px }
 .pager .button:disabled { opacity: 1; background: transparent; color: #4a3f37; border-style: dashed }
 .board li.me { padding-left: 12px }
+
+/* Games tab: popularity, most to least played. The bar is decoration; the
+   counts are always written out, and most/least carry ▲/▼ and words. */
+.games-board { list-style: none; margin: 0; padding: 0 }
+.games-board li { padding: 8px 4px; border-bottom: 1px dotted var(--edge); color: var(--ink) }
+.games-board .game-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; justify-content: space-between }
+.games-board .game-name { font: 700 1rem/1.3 var(--serif) }
+.games-board .pop-tag { font: 700 .7rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border: 2px solid currentColor }
+.games-board li.most { background: #fffaf0; color: #242e25; border: 3px double var(--gold-2); border-radius: 6px; margin: 2px 0 4px }
+.games-board li.least .pop-tag { border-style: dashed }
+.pop-bar { height: 10px; margin: 6px 0 4px; border: 1px solid var(--ink); background: transparent }
+.pop-bar span { display: block; height: 100%; background: repeating-linear-gradient(135deg, var(--ink) 0 4px, transparent 4px 7px) }
+.games-board li.most .pop-bar span { background: var(--ink) }
+.games-board .game-meta { font-family: var(--mono) }
+.games-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px }
+.extra-card { border: 2px solid var(--gold-2); border-radius: 8px; padding: 10px 12px; background: #fffaf0; color: #242e25 }
+.extra-card h3 { margin: 0 0 4px; font-size: 1rem }
+.extra-card .big { margin: 0; font: 700 1.5rem/1.2 var(--mono) }
+.extra-card .small { margin: 4px 0 0 }
+
+.board .pts { margin-left: auto }
+.board .honour { overflow-wrap: normal; word-break: keep-all }

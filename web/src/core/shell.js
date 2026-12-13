@@ -40,6 +40,7 @@ function absorbResult() {
     // Back in the book with no result for the last launch: the player quit.
     if (Date.now() - (launch.at || 0) > 6 * 3600 * 1000) return null;
     result = { gameId: launch.gameId, chapterId: launch.chapterId, quit: true, nice: 0, naughty: 0 };
+    logLeave(launch);
   }
   const p = progress();
   const index = chapterIndex(result.chapterId ?? launch.chapterId, BOOK);
@@ -74,6 +75,22 @@ function absorbResult() {
   state.chapter = index;
   state.page = chapter.pages.length; // land on the segue/result page
   return result.quit ? { chapter, quit: true, ending } : { result, chapter, ending };
+}
+
+// Usage for the Games tab and the admin view (never points): a player who
+// started a run and came back without a result quit; one who opened the game
+// and never pressed Start bounced. The bridge writes xg26.runMeta at Start.
+function logLeave(launch) {
+  const meta = read('xg26.runMeta');
+  const started = meta && meta.launchId === launch.id && meta.gameId === launch.gameId;
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  const outbox = read(KEYS.outbox, []);
+  const list = Array.isArray(outbox) ? outbox : [];
+  list.push({ runId: id, gameId: launch.gameId, kind: started ? 'quit' : 'bounce', at: Date.now(),
+    difficulty: started ? meta.difficulty || null : null, ms: started ? Date.now() - meta.startedAt : null });
+  write(KEYS.outbox, list.slice(-50));
+  remove('xg26.runMeta');
 }
 
 // ---------- totals and verdict ----------
@@ -475,12 +492,15 @@ function renderContents() {
 }
 
 // ---------- leaderboard ----------
-// Two tabs: the global top 5 on each list, and "Your file" (standing,
-// achievements, personal bests), so the lists never push the rest down.
+// Three tabs: the global top 5 on each list, game popularity, and "Your
+// file" (standing, achievements, personal bests), so nothing pushes the rest down.
+const LISTS_TABS = ['board', 'games', 'file'];
 let listsTab = 'board';
 function showListsTab(which, focus = false) {
-  listsTab = which === 'file' ? 'file' : 'board';
-  for (const [key, panel] of [['board', '#lists-board'], ['file', '#lists-file']]) {
+  listsTab = LISTS_TABS.includes(which) ? which : 'board';
+  if (listsTab === 'games') renderGames();
+  for (const key of LISTS_TABS) {
+    const panel = '#lists-' + key;
     const tab = $('#lists-tab-' + key), on = key === listsTab;
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
@@ -680,6 +700,62 @@ function fillBoard(list, rows = [], key, me, limit = 5) {
     li.className = 'empty';
     li.textContent = 'Nobody yet. Be the first.';
     list.append(li);
+  }
+}
+
+// ---------- game popularity (Games tab) ----------
+// Anonymous counts from the Worker: finished runs per game, most to least
+// played, plus the kiosk's tickets and the nightmare's runs. Plain, no ragebait.
+const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+async function renderGames() {
+  const board = $('#games-board'), status = $('#games-status');
+  status.hidden = false;
+  status.textContent = 'Counting plays at the North Pole…';
+  try {
+    await net.flushOutbox().catch(() => 0);
+    const data = await net.stats();
+    status.hidden = true;
+    board.replaceChildren();
+    const top = Math.max(1, ...data.games.map(g => g.runs));
+    const played = data.games.filter(g => g.runs > 0);
+    data.games.forEach((g, i) => {
+      const li = document.createElement('li');
+      const most = played.length > 1 && i === 0, least = played.length > 1 && g.runs > 0 && g === played.at(-1);
+      li.className = most ? 'most' : least ? 'least' : '';
+      const head = document.createElement('div');
+      head.className = 'game-head';
+      const name = document.createElement('span');
+      name.className = 'game-name';
+      name.textContent = `${i + 1}. ${g.title}`;
+      head.append(name);
+      if (most || least) {
+        const t = document.createElement('span');
+        t.className = 'pop-tag';
+        t.textContent = most ? '▲ Most played' : '▼ Least played';
+        head.append(t);
+      }
+      const bar = document.createElement('div');
+      bar.className = 'pop-bar';
+      bar.setAttribute('aria-hidden', 'true');
+      const fill = document.createElement('span');
+      fill.style.width = (g.runs ? Math.max(2, Math.round(g.runs / top * 100)) : 0) + '%';
+      bar.append(fill);
+      const meta = document.createElement('div');
+      meta.className = 'game-meta small';
+      meta.textContent = g.runs ? `${plural(g.runs, 'run')} · ${plural(g.players, 'player')}` : 'Not played yet';
+      li.append(head, bar, meta);
+      board.append(li);
+    });
+    const k = data.kiosk, n = data.nightmare;
+    $('#kiosk-count').textContent = k ? plural(k.tickets, 'ticket') + ' scratched' : '–';
+    $('#kiosk-note').textContent = k ? (k.tickets ? `By ${plural(k.players, 'player')}, all together.` : 'Nobody has scratched a ticket yet.') : '';
+    $('#nightmare-count').textContent = n ? plural(n.runs, 'run') : '–';
+    $('#nightmare-note').textContent = n ? (n.runs ? `By ${plural(n.players, 'player')}. ${plural(n.survived, 'run')} made it to dawn.` : 'Nobody has been sent there yet.') : '';
+  } catch (_) {
+    status.textContent = settings().online === false
+      ? 'Online lists are turned off in Settings, so game counts are not shown.'
+      : 'The game counts are offline right now. Try again in a moment.';
+    board.replaceChildren();
   }
 }
 
@@ -1048,7 +1124,9 @@ function wire() {
     t.addEventListener('keydown', e => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
-      showListsTab(listsTab === 'board' ? 'file' : 'board', true);
+      const i = LISTS_TABS.indexOf(listsTab), n = LISTS_TABS.length;
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+      showListsTab(LISTS_TABS[next], true);
     });
   });
   $('#slang-ok').onclick = () => $('#slang-dialog').close();
@@ -1126,7 +1204,7 @@ function init() {
     enterRoom(join, false);
   } else if (params.get('view') === 'leaderboard') {
     // Deep link from the Scratch-Off Kiosk: ?view=leaderboard&sub=file
-    listsTab = params.get('sub') === 'file' ? 'file' : 'board';
+    listsTab = LISTS_TABS.includes(params.get('sub')) ? params.get('sub') : 'board';
     show('leaderboard');
   } else {
     show('story');

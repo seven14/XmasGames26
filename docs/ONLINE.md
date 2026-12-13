@@ -47,6 +47,7 @@ Best-per-game (not sum of all runs) means grinding one game does not win.
 | POST | `/api/scores` | `{ device, name, results: [{ runId, gameId, nice, naughty, at }] }` |
 | GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me, place }`: the top 5 on each list |
 | GET | `/api/lists?list=nice\|naughty&page=&device=` | `{ list, page, pages, per, total, rows: [{ rank, ... }], me, mine }`: the complete list, 50 per page; `mine` is your position and page |
+| GET | `/api/stats` | `{ games: [{ id, title, runs, players }], kiosk: { tickets, players }, nightmare: { runs, players, survived } }`: anonymous popularity for the Games tab, most played first |
 | POST | `/api/rooms` | `{ device }` → `{ code }` |
 | GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | relay: `{type:'message', data}` |
 | * | `/api/admin/*` | Bearer `ADMIN_TOKEN` |
@@ -71,3 +72,11 @@ Counts (players, active, runs, rejected, rooms, bans), kill switches for new
 scores and new rooms, open rooms with Close, players with Hide, Ban, Rename
 and Reset scores, recent runs with Void, and an event log including flags
 for over-cap scores and many new devices from one network.
+
+The Games table (`GET /api/admin/games`) breaks usage down per game: runs,
+players, players who came back, runs in the last 24 h and 7 days, quits
+(started and left with no result), bounces (opened and left before Start),
+practice runs, failed runs, median and average time per run, average ★ and ◆,
+best ★, last played, and the same per difficulty. Usage rows live in the
+`plays` table; `POST /api/scores` accepts entries with `kind` set to
+`practice`, `quit`, `bounce` or `ticket`, which carry no points.

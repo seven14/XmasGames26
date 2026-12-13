@@ -73,6 +73,41 @@ async function refresh() {
   });
   table($('#events'), ['When', 'Kind', 'Detail'], data.events, (tr, e) => { cell(tr, when(e.at)); cell(tr, e.kind); cell(tr, e.detail); });
   await players();
+  await games();
+}
+
+const mins = ms => ms == null ? '–' : `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}`;
+const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
+async function games() {
+  const { games } = await call('games');
+  table($('#games'), ['Game', 'Runs', 'Players', 'Came back', 'Last 7 d', 'Quits', 'Bounces', 'Practice', 'Failed', 'Median time', 'Avg ★ / ◆', 'Best ★', 'Last played', 'By difficulty'], games, (tr, g) => {
+    const name = document.createElement('span');
+    name.textContent = g.title + (g.kiosk ? ' (kiosk)' : g.nightmare ? ' (nightmare)' : '');
+    cell(tr, name);
+    cell(tr, g.kiosk ? `${g.tickets} tickets` : g.runs);
+    cell(tr, g.players);
+    cell(tr, g.repeatPlayers ? `${g.repeatPlayers} replayed` : '–');
+    cell(tr, g.kiosk ? '–' : g.runs7d);
+    cell(tr, g.quits ? `${g.quits} (${pct(g.quitRate)})` : '0');
+    cell(tr, g.bounces);
+    cell(tr, g.practice);
+    cell(tr, g.runs ? `${g.failed} (${pct(g.failed / g.runs)})` : '–');
+    cell(tr, mins(g.medianMs) + (g.avgMs != null ? ` (avg ${mins(g.avgMs)})` : ''));
+    cell(tr, g.avgNice == null ? '–' : `★ ${g.avgNice} / ◆ ${g.avgNaughty}`);
+    cell(tr, g.maxNice ?? '–');
+    cell(tr, when(g.lastPlayed));
+    if (!g.difficulties.length) { cell(tr, '–'); return; }
+    const d = document.createElement('details');
+    const sum = document.createElement('summary');
+    sum.textContent = g.difficulties.map(x => `${x.id}: ${x.runs}`).join(' · ');
+    d.append(sum);
+    for (const x of g.difficulties) {
+      const line = document.createElement('small');
+      line.textContent = `${x.id}: ${x.runs} runs, ${x.failed} failed, ★ ${x.avgNice} / ◆ ${x.avgNaughty} avg, median ${mins(x.medianMs)}`;
+      d.append(line);
+    }
+    cell(tr, d);
+  });
 }
 
 async function players() {

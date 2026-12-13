@@ -174,3 +174,36 @@ test('full lists: every player, paged, with your own position', opts, async () =
   assert.ok(naughty.rows.every(r => r.score < 0 && r.id.length === 8), 'only the naughty side, ids cut short');
   assert.equal(naughty.mine, null);
 });
+
+test('game stats: popularity for players, a usage breakdown for the admin', opts, async () => {
+  const device = dev(), kiosk = 'scratch-off';
+  const before = await fetch(BASE + '/api/stats').then(r => r.json());
+  const runs = id => before.games.find(g => g.id === id)?.runs ?? 0;
+  const r = await post('scores', { device, name: 'Statsy', results: [
+    { runId: run(), gameId: 'fragile', nice: 500, naughty: 50, difficulty: 'got-it', ms: 61000, failed: false },
+    { runId: run(), gameId: 'fragile', nice: 0, naughty: 500, difficulty: 'family', ms: 30000, failed: true },
+    { runId: run(), gameId: 'fragile', kind: 'quit', difficulty: 'got-it', ms: 12000 },
+    { runId: run(), gameId: 'fragile', kind: 'bounce' },
+    { runId: run(), gameId: 'fragile', kind: 'practice', nice: 300, naughty: 0, difficulty: 'family', ms: 40000 },
+    { runId: run(), gameId: kiosk, kind: 'ticket', detail: { win: true } },
+    { runId: run(), gameId: 'santa-after-hours', nice: 400, naughty: 0, toll: 0, detail: { survived: true, catches: 0 } }
+  ] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.accepted.length, 7);
+  const after = await fetch(BASE + '/api/stats').then(r => r.json());
+  assert.equal(after.games.find(g => g.id === 'fragile').runs, runs('fragile') + 2, 'only finished runs count as plays');
+  assert.ok(after.games.every((g, i, a) => !i || a[i - 1].runs >= g.runs), 'most played first');
+  assert.ok(!after.games.some(g => g.id === kiosk || g.id === 'santa-after-hours'), 'kiosk and nightmare have their own lists');
+  assert.equal(after.kiosk.tickets, before.kiosk.tickets + 1);
+  assert.equal(after.nightmare.runs, before.nightmare.runs + 1);
+  assert.equal(after.nightmare.survived, before.nightmare.survived + 1);
+  assert.ok(!JSON.stringify(after).includes(device.slice(0, 8)), 'no player ids in public stats');
+  // Usage rows never touch the lists: practice points stay off the totals.
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.equal(lb.place.nice, 500, 'only the scored run adds nice (a clean nightmare adds none)');
+  const admin = await fetch(BASE + '/api/admin/games', { headers: { authorization: 'Bearer ' + TOKEN } }).then(r => r.json());
+  const f = admin.games.find(g => g.id === 'fragile');
+  assert.ok(f.quits >= 1 && f.bounces >= 1 && f.practice >= 1 && f.failed >= 1);
+  assert.ok(f.difficulties.some(d => d.id === 'got-it') && f.medianMs > 0);
+  assert.equal((await fetch(BASE + '/api/admin/games')).status, 401);
+});

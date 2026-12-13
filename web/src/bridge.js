@@ -284,6 +284,27 @@
 
   var frame = null;   // set by XG26.frame()
 
+  // Usage, for the Games tab and the admin view (never for points): when
+  // this run started and at which difficulty. Written to xg26.runMeta too, so
+  // the storybook can tell a quit (started, never finished) from a bounce.
+  var runStart = Date.now(), runDifficulty = null;
+  function markStart(difficulty) {
+    runStart = Date.now();
+    runDifficulty = typeof difficulty === 'string' ? difficulty : runDifficulty;
+    if (fresh) write('xg26.runMeta', { launchId: launch.id || null, gameId: gameId, difficulty: runDifficulty, startedAt: runStart });
+  }
+  function queue(entry) {
+    var outbox = read('xg26.outbox');
+    if (!Array.isArray(outbox)) outbox = [];
+    outbox.push(entry);
+    write('xg26.outbox', outbox.slice(-50));
+  }
+  function usageFor(record, details) {
+    var d = runDifficulty || details.difficulty || details.difficultyId || null;
+    var extra = context.nightmare ? { survived: details.survived === true, catches: Number(details.catches) || 0, level: context.level } : null;
+    return { difficulty: typeof d === 'string' ? d : d == null ? null : String(d), ms: record.at - runStart, failed: details.failed === true, detail: extra };
+  }
+
   function loadSlang(done) {
     if (Array.isArray(window.XG26_SLANG)) { done(window.XG26_SLANG); return; }
     if (!slangUrl) { done(null); return; }
@@ -307,7 +328,12 @@
       try { window.dispatchEvent(new CustomEvent('xg26:' + name, { detail: value })); } catch (_) {}
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
-    newRun: function () { ended = false; },
+    newRun: function () { ended = false; markStart(runDifficulty); },
+    // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
+    usage: function (kind, data) {
+      if (kind !== 'ticket') return;
+      queue({ runId: runId(), gameId: gameId, kind: kind, at: Date.now(), detail: data && typeof data === 'object' ? { win: !!data.win } : null });
+    },
     end: function (result) {
       if (ended) return null;
       ended = true;
@@ -340,7 +366,10 @@
       activePerks = []; context.perks = [];
       write('xg26.lastResult', record);
       if (record.practice) {
-        // Practice runs are shown but never saved as a best, sent online or judged by the story.
+        // Practice runs are shown but never saved as a best, scored online or judged by the story.
+        // They are counted as usage only, so the admin can see how much practice a game gets.
+        var pu = usageFor(record, details);
+        queue({ runId: record.runId, gameId: gameId, kind: 'practice', nice: record.nice, naughty: record.naughty, at: record.at, difficulty: pu.difficulty, ms: pu.ms });
         record.personalBest = false;
         if (frame) frame.results(record, result || {});
         fire('end', record);
@@ -363,10 +392,9 @@
         progress.total = total;
       }
       write('xg26.progress', progress);
-      var outbox = read('xg26.outbox');
-      if (!Array.isArray(outbox)) outbox = [];
-      outbox.push({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at });
-      write('xg26.outbox', outbox.slice(-50));
+      var u = usageFor(record, details);
+      queue({ runId: record.runId, gameId: gameId, nice: record.nice, naughty: record.naughty, toll: toll, at: record.at,
+        difficulty: u.difficulty, ms: u.ms, failed: u.failed, detail: u.detail });
       record.ticket = earnTicket(record);
       if (frame) frame.results(record, result || {});
       fire('end', record);
@@ -705,6 +733,7 @@
       var perks = usePerks(offered.filter(function (id) { return choice.perks[id]; }));
       choice.perks = {};
       if (perks.indexOf('nightmare-skip') >= 0) { pardonNightmare(); return; }
+      markStart(choice.difficulty);
       if (typeof opts.onStart === 'function') opts.onStart({ difficulty: choice.difficulty, options: assign({}, choice.options), perks: perks });
     }
     // Get Out of Nightmare Free: the nightmare ends before it starts, nothing taken.

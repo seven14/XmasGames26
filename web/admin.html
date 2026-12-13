@@ -23,6 +23,8 @@
   .tag.good::before { content: "✓ " }
   .toggles { display: flex; gap: 14px; flex-wrap: wrap }
   .toggles label { display: flex; gap: 6px; align-items: center; min-height: 44px }
+  #games td small { display: block; font-family: var(--mono); white-space: nowrap }
+  #games details summary { cursor: pointer; min-height: 32px }
   #login input { font: 1rem var(--mono); padding: 8px; min-height: 44px; width: min(340px, 100%) }
 </style>
 </head>
@@ -47,6 +49,9 @@
         <label><input type="checkbox" id="roomsOpen"> Allow new multiplayer rooms</label>
       </div>
     </section>
+    <section><h2>Games</h2>
+      <p class="small">Every game, most played first. Runs are finished, scored runs. A quit is a run that was started and left without a result; a bounce is a game opened and left before Start. Times run from Start to the end and include pauses. Difficulty shows what players picked.</p>
+      <div class="scroll"><table id="games"></table></div></section>
     <section><h2>Open rooms</h2><div class="scroll"><table id="rooms"></table></div></section>
     <section><h2>Players</h2>
       <input id="search" placeholder="Search name or id" style="min-height:40px;padding:6px;margin-bottom:6px">
