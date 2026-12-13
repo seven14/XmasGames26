@@ -30,6 +30,8 @@ export const CAST = [
   { key: 'storyteller', group: 'cousin', standIn: 'Rory' },      // tells the hallway story, falls asleep
   { key: 'snorer',      group: 'cousin', standIn: 'Monty' },     // snores like a very small tractor
   { key: 'papercraft',  group: 'cousin', standIn: 'Noelle' },    // made you a paper ornament
+  { key: 'scorekeeper', group: 'cousin', standIn: 'Hugo' },      // keeps score, writes you in "just in case"
+  { key: 'stocking',    group: 'cousin', standIn: 'Tilly' },     // hangs your stocking, name spelled right
   // The aunts and uncles
   { key: 'candle',      group: 'uncle',  standIn: 'Bertie' },    // lit the candle nobody can put out
   { key: 'narrator',    group: 'uncle',  standIn: 'Clive' },     // reads the bedtime story, does the voices
@@ -40,7 +42,9 @@ export const CAST = [
   { key: 'garage',      group: 'uncle',  standIn: 'Alfie' },     // hides in the garage with Grandpa
   { key: 'carols',      group: 'aunt',   standIn: 'Hattie' },    // hums every carol a little early
   { key: 'gingerbread', group: 'uncle',  standIn: 'Percy' },     // builds the leaning gingerbread
-  { key: 'milk',        group: 'aunt',   standIn: 'Winnie' }     // leaves a cookie out for the elf
+  { key: 'milk',        group: 'aunt',   standIn: 'Winnie' },    // leaves a cookie out for the elf
+  { key: 'cocoa',       group: 'aunt',   standIn: 'Lottie' },    // makes the best cocoa in the family
+  { key: 'lights',      group: 'uncle',  standIn: 'Basil' }      // up a ladder fixing the outside lights
 ];
 
 const KNOWN = new Set(CAST.map(c => c.key));
