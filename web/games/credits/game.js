@@ -6,7 +6,8 @@ import { Pen, Snow } from '../../src/art/kit.js';
 import { SantaPuppet, dancePose, routineMove, EMOTES, RIG } from '../../src/art/santa.js';
 import { profileFor } from '../../src/core/decay.js';
 import { GAMES } from '../../src/core/games.js';
-import { castByGroup } from '../../src/core/cast.js';
+import { STORY, EXTRAS } from '../../src/core/story.js';
+import { castCards } from '../../src/core/cast.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -439,14 +440,17 @@ XG?.on('settings', applyLevel);
 // ==========================================
 const reelList = document.getElementById('credits');
 const reelBox = reelList.parentElement;
-const playable = Object.values(GAMES).filter(g => !['credits'].includes(g.id));
-const family = castByGroup();   // real names if the storybook fetched them, else stand-ins
+// Featured games in story order, then the ones outside it; Deleted Scenes get their own heading.
+const inStory = [...new Set(['eula', ...STORY.map(c => c.game)])].filter(id => id && id !== 'credits');
+const scenes = EXTRAS.map(c => c.game).filter(id => GAMES[id]);
+const playable = [...inStory, ...Object.keys(GAMES).filter(id => id !== 'credits' && !inStory.includes(id) && !scenes.includes(id))]
+  .map(id => GAMES[id]).filter(Boolean);
+const family = castCards();   // private family blocks and names if fetched, else stand-ins
 const CREDITS = [
   ['big', 'Game over'],
   ['name', '— thank you for playing —'],
   ['role', 'Starring'], ['name', ctxInfo.displayName || 'Unregistered Elf'],
-  ['role', 'The Cousins'], ...family.cousins.map(n => ['name', n]),
-  ['role', 'The Aunts and Uncles'], ...family.grownUps.map(n => ['name', n]),
+  ...family.flatMap(card => [['role', card.title], ...card.names.map(n => ['name', n])]),
   ['role', 'With'], ['name', 'Grandpa, and Biscuit the dog'],
   ['role', 'Executive producer'], ['name', 'Saint Nicholas'],
   ['role', 'Lead audio & wobble design'], ['name', 'DJ Krampus'],
@@ -455,6 +459,7 @@ const CREDITS = [
   ['role', 'Haunting, part-time'], ['name', 'Jacob Shelfley'],
   ['role', 'Pickle placement'], ['name', 'Grandma'],
   ['role', 'Featuring'], ...playable.map(g => ['name', g.title]),
+  ...(scenes.length ? [['role', 'Deleted Scenes'], ...scenes.map(id => ['name', GAMES[id].title])] : []),
   ['role', 'Art and music'], ['name', 'Drawn and composed in code. No assets were harmed.'],
   ['role', 'Special thanks'], ['name', 'The Reindeer & You'],
   ['big', 'Merry Christmas!']

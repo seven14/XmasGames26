@@ -49,13 +49,40 @@ export const CAST = [
 
 const KNOWN = new Set(CAST.map(c => c.key));
 
+const plain = (value, max) => typeof value === 'string'
+  ? value.replace(/[\u0000-\u001f<>{}[\]]/g, '').trim().slice(0, max) : '';
+
+// Family blocks for the credits, also private: the secret's optional
+// "_families" list, [{ "name": "The ... Family", "members": ["role", ...] }].
+// Each role lands in one block at most; unknown roles are dropped.
+export function cleanFamilies(list) {
+  if (!Array.isArray(list)) return [];
+  const placed = new Set(), out = [];
+  for (const f of list.slice(0, 16)) {
+    const name = plain(f?.name, 40);
+    const members = (Array.isArray(f?.members) ? f.members : [])
+      .filter(k => KNOWN.has(k) && !placed.has(k));
+    members.forEach(k => placed.add(k));
+    if (name && members.length) out.push({ name, members });
+  }
+  return out;
+}
+
+// What the Worker serves and the device keeps: the names, plus the blocks.
+export function cleanCastData(data) {
+  const out = cleanCast(data);
+  const families = cleanFamilies(data?._families);
+  if (families.length) out._families = families;
+  return out;
+}
+
 // Keep only known roles with short, plain-text names.
 export function cleanCast(data) {
   const out = {};
   if (!data || typeof data !== 'object' || Array.isArray(data)) return out;
   for (const [key, value] of Object.entries(data)) {
-    if (!KNOWN.has(key) || typeof value !== 'string') continue;
-    const name = value.replace(/[\u0000-\u001f<>{}[\]]/g, '').trim().slice(0, 24);
+    if (!KNOWN.has(key)) continue;
+    const name = plain(value, 24);
     if (name) out[key] = name;
   }
   return out;
@@ -74,20 +101,33 @@ export function fillCast(text) {
     !KNOWN.has(key) ? all : lc ? castName(key).toLowerCase() : castName(key));
 }
 
-// The credits' Starring card, grouped.
-export function castByGroup() {
-  return {
-    cousins: CAST.filter(c => c.group === 'cousin').map(c => castName(c.key)),
-    grownUps: CAST.filter(c => c.group !== 'cousin').map(c => castName(c.key))
-  };
+// The credits' family cards: [{ title, names }]. With private family blocks,
+// one card per family (aunts and uncles first, then cousins, as listed), and
+// anyone left over goes last. Without them: cousins, then aunts and uncles.
+export function castCards() {
+  const families = cleanFamilies(read(CAST_KEY, {})?._families);
+  const byKey = new Map(CAST.map(c => [c.key, c]));
+  const elders = k => byKey.get(k).group === 'cousin' ? 1 : 0;
+  if (families.length) {
+    const placed = new Set(families.flatMap(f => f.members));
+    const rest = CAST.filter(c => !placed.has(c.key)).map(c => c.key);
+    return [
+      ...families.map(f => ({ title: f.name, names: [...f.members].sort((a, b) => elders(a) - elders(b)).map(castName) })),
+      ...(rest.length ? [{ title: 'And also', names: rest.map(castName) }] : [])
+    ];
+  }
+  return [
+    { title: 'The Cousins', names: CAST.filter(c => c.group === 'cousin').map(c => castName(c.key)) },
+    { title: 'The Aunts and Uncles', names: CAST.filter(c => c.group !== 'cousin').map(c => castName(c.key)) }
+  ];
 }
 
 // Fetch the names from the Worker and keep them on this device.
 // Fails soft. Resolves true when the names changed.
 export async function loadCast(fetchJson) {
   try {
-    const data = cleanCast(await fetchJson());
-    const before = JSON.stringify(cleanCast(read(CAST_KEY, {})));
+    const data = cleanCastData(await fetchJson());
+    const before = JSON.stringify(cleanCastData(read(CAST_KEY, {})));
     if (JSON.stringify(data) === before) return false;
     write(CAST_KEY, data);
     return true;

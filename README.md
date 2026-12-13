@@ -97,7 +97,9 @@ never stored in the repo.
 The story's family cast is private too. Story text names cast members by
 role (`{@teammate}`), the repo ships stand-in names
 ([web/src/core/cast.js](web/src/core/cast.js)), and the optional `CAST_NAMES`
-repository secret holds the real ones as JSON (`{"teammate": "Name", ...}`).
+repository secret holds the real ones as JSON (`{"teammate": "Name", ...}`),
+plus an optional `"_families"` list of credits blocks
+(`[{"name": "The ... Family", "members": ["teammate", ...]}]`).
 The deploy uploads it as a Worker secret, `/api/cast` serves it, and the
 storybook keeps it on the device. Without it, the book uses the stand-ins.
 
