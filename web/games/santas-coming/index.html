@@ -50,6 +50,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
 /* XG26 frame: the shared bar sits on top; keep the HUD clear of it. */
 #hud{top:calc(var(--xg-frame-h,0px) + 8px)}
 #panel{padding-top:calc(var(--xg-frame-h,0px) + 12px)}
+/* Keep the HUD readable over bright scenery (the tree's lights sat right
+   behind BELLS): a dark scrim under the top of the view, plus a tight
+   outline shadow on the numbers. */
+#screen::before{content:'';position:absolute;left:0;right:0;top:0;height:calc(var(--xg-frame-h,0px) + 120px);background:linear-gradient(#0b060ae6,#0b060ab3 62%,#0b060a00);pointer-events:none}
+#hud{text-shadow:0 0 2px #000,0 1px 3px #000,0 2px 10px #000}
 #fade{position:absolute;inset:0;background:#0b060a;opacity:0;pointer-events:none;transition:opacity .28s}
 #fade.on{opacity:.82}
 .stat b small{font-size:12px;letter-spacing:0}

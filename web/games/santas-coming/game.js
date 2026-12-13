@@ -221,7 +221,10 @@ function newRoom(r,idx){
   walls(g,r,idx);
   const block=(x,z,w,d)=>r.solid.push({x,z,w:w/2,d:d/2});
   if(idx===0){
-    makeTree(g,0,-4.4,3.5);block(0,-4.4,2.7,2.7);
+    // One collider for the tree and both gifts tucked under it, a little
+    // wider than the branches, so there is no gap between tree and present
+    // to wedge into and the camera never ends up inside the boughs.
+    makeTree(g,0,-4.4,3.5);block(-.06,-4.3,3.9,3.3);
     gift(g,-1.55,0,-3.1,.65,.45,.69,M.ruby,M.brass,.12);
     gift(g,1.4,0,-4.1,.68,.74,.55,M.jade,M.gold,-.15);
     const fireplace=door(0,-7,2.5,1,0);
@@ -606,6 +609,15 @@ addEventListener('pointermove',e=>{
     if(document.pointerLockElement===canvas||controls.mouseDrag)look(e.movementX*.0025,e.movementY*.0025);
     return;
   }
+  // A finger moving on the left with no stick bound to it (its pointerdown
+  // never reached us, or the stick was cleared mid-touch) takes the stick
+  // over, so the stick can't freeze while a thumb is on the glass.
+  if(e.target===canvas&&!controls.move&&controls.look?.id!==e.pointerId&&e.clientX<innerWidth/2){
+    try{canvas.setPointerCapture(e.pointerId);}catch{}
+    controls.move={id:e.pointerId,x:e.clientX,y:e.clientY};
+    const joy=$('joy');joy.hidden=false;joy.style.left=e.clientX+'px';joy.style.top=e.clientY+'px';
+    $('nub').style.transform='none';
+  }
   const j=controls.move,l=controls.look;
   if(j?.id===e.pointerId){
     const x=(e.clientX-j.x)/47,y=(e.clientY-j.y)/47,k=Math.max(1,Math.hypot(x,y));
@@ -666,10 +678,29 @@ const visible=(room,a,b)=>!rooms[room].solid.some(box=>intersects(a,b,box));
 function navigable(room,a,b,pad=.31){
   return !rooms[room].solid.some(box=>intersects(a,b,box,pad));
 }
+const inside=(p,box,pad)=>Math.abs(p[0]-box.x)<box.w+pad&&Math.abs(p[2]-box.z)<box.d+pad;
+// Nearest point outside every padded block. Anything that ends up inside
+// one (an actor, or a goal hugging the tree) is pushed out the short way,
+// so nobody can be sealed inside a collider with every move refused.
+function clearOf(room,p,pad){
+  let q=p.slice();
+  for(let pass=0;pass<3;pass++){
+    const box=rooms[room].solid.find(b=>inside(q,b,pad));
+    if(!box)break;
+    const ox=box.w+pad+.01-Math.abs(q[0]-box.x),oz=box.d+pad+.01-Math.abs(q[2]-box.z);
+    if(ox<oz)q[0]+=(q[0]<box.x?-ox:ox);else q[2]+=(q[2]<box.z?-oz:oz);
+  }
+  return q;
+}
 const corners=rooms.map(r=>r.solid.flatMap(box=>[-1,1].flatMap(x=>[-1,1].map(z=>[
   box.x+x*(box.w+.42),0,box.z+z*(box.d+.42)
 ]))).filter(p=>Math.abs(p[0])<r.w-.28&&Math.abs(p[2])<r.d-.28));
 function waypoint(room,start,goal){
+  // Santa used to freeze mid-chase (pursuit music still playing) whenever
+  // the goal sat inside the planning margin, e.g. the player pressed
+  // against the tree, or he himself stood in it: no route existed, so he
+  // was told to stay put. Plan from and to clear points instead.
+  start=clearOf(room,start,.31);goal=clearOf(room,goal,.31);
   if(navigable(room,start,goal))return goal;
   const nodes=[start,goal,...corners[room]],seen=new Set();
   const costs=nodes.map(()=>Infinity),first=nodes.map(()=>0);
@@ -686,7 +717,9 @@ function waypoint(room,start,goal){
       if(g<costs[j]){costs[j]=g;first[j]=i===0?j:first[i];}
     }
   }
-  return start;
+  // No route found: head for the goal anyway and slide along whatever is
+  // in the way. Standing still is the one thing Santa should never do.
+  return goal;
 }
 function portalInPath(room,target){
   const doors=roomDoors[room];
@@ -695,7 +728,7 @@ function portalInPath(room,target){
 function moveActor(actor,dt,sprinting){
   const old=actor.p;
   const next=add(old,scale(actor.v,dt));
-  const pad=actor===player?.24:.27;
+  const pad=actor===player?.24:.31;
   for(const p of roomDoors[actor.room]){
     const before=dot(sub(old,p.p),p.n),after=dot(sub(next,p.p),p.n);
     if(before>=-1e-6&&after<0&&before>after){
@@ -716,6 +749,9 @@ function moveActor(actor,dt,sprinting){
     }
   }
   const r=rooms[actor.room];
+  // Never start a move from inside a block: the segment test would refuse
+  // every direction, including straight back out.
+  if(r.solid.some(box=>inside(actor.p,box,pad)))actor.p=clearOf(actor.room,actor.p,pad);
   for(const axis of [0,2]){
     const trial=actor.p.slice();trial[axis]=next[axis];
     const doorNear=roomDoors[actor.room].some(p=>Math.abs(p.n[axis])>.5&&
