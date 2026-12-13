@@ -1217,6 +1217,9 @@ function init() {
   $('#rank-news button').onclick = () => { $('#rank-news').hidden = true; };
   // An admin reset this player's scores: the book has already cleared its
   // totals (store.applyReset). Say so plainly and redraw what is on screen.
+  // An admin deleted this player: the book has wiped itself (store.startOver).
+  // Open it again from the start, as a new player.
+  window.addEventListener('xg26:deleted', () => { setTimeout(() => location.replace(location.pathname), 0); });
   window.addEventListener('xg26:reset', () => {
     const box = $('#rank-news');
     box.querySelector('span').textContent = 'Your scores were reset by the North Pole admin. Points, bests and achievements start again from zero. Your chapters stay open.';

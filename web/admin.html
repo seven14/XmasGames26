@@ -55,6 +55,11 @@
     <section><h2>Open rooms</h2><div class="scroll"><table id="rooms"></table></div></section>
     <section><h2>Players</h2>
       <input id="search" placeholder="Search name or id" style="min-height:40px;padding:6px;margin-bottom:6px">
+      <div class="actions" style="margin:0 0 6px">
+        <button type="button" class="button secondary" id="select-all">Select all shown</button>
+        <button type="button" class="button danger" id="delete-selected" disabled>✕ Delete selected</button>
+        <span class="small" id="delete-status" role="status"></span>
+      </div>
       <div class="scroll"><table id="players"></table></div></section>
     <section><h2>Recent runs</h2><div class="scroll"><table id="runs"></table></div></section>
     <section><h2>Crusty phones (free skips)</h2><div class="scroll"><table id="skips"></table></div></section>

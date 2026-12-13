@@ -230,3 +230,28 @@ test('admin reset: the book is told, old queued runs are dropped, new ones count
   assert.equal(r.body.accepted.length, 1);
   assert.equal((await get()).place.nice, 300);
 });
+
+test('admin delete: players vanish from lists and stats, their book is told to start over', opts, async () => {
+  const a = dev(), b = dev(), keep = dev();
+  for (const [device, nice] of [[a, 410], [b, 420], [keep, 430]]) {
+    await post('scores', { device, name: 'Del ' + device.slice(0, 4), results: [{ runId: run(), gameId: 'eula', nice, naughty: 0 }] });
+  }
+  const before = await fetch(BASE + '/api/stats').then(r => r.json());
+  const eula = g => g.games.find(x => x.id === 'eula').runs;
+  assert.equal((await post('admin/players/delete', { ids: [a] })).status, 401, 'token required');
+  const r = await admin('players/delete', { ids: [a, b, 'not-an-id'] });
+  assert.equal(r.body.removed, 2);
+  const { players } = await admin('players?q=Del ');
+  assert.ok(!players.some(p => p.id === a || p.id === b), 'gone from the admin list');
+  assert.ok(players.some(p => p.id === keep), 'others stay');
+  assert.equal(eula(await fetch(BASE + '/api/stats').then(r => r.json())), eula(before) - 2, 'gone from the stats');
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + a).then(r => r.json());
+  assert.ok(lb.deleted > 0);
+  assert.equal(lb.place, null);
+  // The deleted book's queued runs are dropped and it is not re-created.
+  const old = run();
+  const s = await post('scores', { device: a, name: 'Del again', results: [{ runId: old, gameId: 'eula', nice: 400, naughty: 0 }] });
+  assert.deepEqual(s.body.rejected, [old]);
+  assert.ok(s.body.deleted > 0);
+  assert.ok(!(await admin('players?q=' + a)).players.length);
+});
