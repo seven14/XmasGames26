@@ -17,6 +17,7 @@ import { Pen, PRESENT_STYLES, patternQuad } from '../../src/art/kit.js';
 import { SantaPuppet, EMOTES, ROUTINE, dancePose } from '../../src/art/santa.js';
 import { XAudio } from '../../src/core/audio.js';
 import { XInput } from '../../src/core/input.js';
+import { TouchStick } from '../../src/core/stick.js';
 import { profileFor } from '../../src/core/decay.js';
 
 const XG = window.XG26;
@@ -67,6 +68,9 @@ const puppet = new SantaPuppet(pen);
 const settings = (() => { try { return JSON.parse(localStorage.getItem('xg26.settings')) || {}; } catch (_) { return {}; } })();
 const audio = new XAudio({ decay: look.decay, muted: true, musicVolume: 0.3 });
 const input = new XInput({ target: canvas });
+// Touch moves with the shared thumb stick, like the other games.
+const stick = new TouchStick({ area: canvas, layer: $('#stage') });
+stick.show(false);
 const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 // The shared Settings can also ask for reduced motion (bridge sets html[data-reduce-motion]).
 const reducedMotion = { get matches() { return motionQuery.matches || 'reduceMotion' in document.documentElement.dataset; } };
@@ -84,7 +88,7 @@ function reset() {
     player: { x: 0, z: 0 }, santa: { x: -1.35, z: N.patrolDepth }, eye: N.standEye,
     facing: 1, patrolTarget: 1.75, stride: 0, effort: 0, retreatSpeed: 0,
     sightTime: -1.5 /* a moment for your eyes to adjust */, catchGrace: 0, scareAge: -1,  hidden: false, catches: 0, budget: delay(), hiddenTime: 0,
-    emote: null, nextEmote: 4, emoteIndex: 0, emoteReady: 0, blinkAt: 2, mood: null, crouchToggle: false, sprintToggle: false,
+    emote: null, nextEmote: 4, emoteIndex: 0, blinkAt: 2, blocked: false, mood: null, crouchToggle: false, sprintToggle: false,
     forgive: 0, forgiven: 0   // Nightmare Head Start perk: catches Santa lets go
   });
   runTime = 0;
@@ -227,9 +231,10 @@ function render() {
   });
   $('#emote-name').hidden = !dancing;
   if (dancing) $('#emote-name').textContent = `💃 Santa: ${EMOTES[S.emote.index]}`;
-  emoteButton();
   for (const b of boxes) if (b.near < S.santa.z) drawPresent(b);
   $('#hidden-chip').hidden = !S.hidden || S.scareAge >= 0;
+  behindWarning(boxes);
+  startHint();
   if (HARDER.blackouts && running) {
     // Failing lamps: short flickers, and the odd full second of dark.
     const t = time * (0.8 + L * 0.15);
@@ -260,15 +265,19 @@ function render() {
 let focus = null; // lateral target 0..1 or null when the player is "not in the hallway"
 function focusActive() { return focus !== null; }
 
+// Stick or keys move you directly; the mouse steers by pointing.
+let manual = null; // { x, y } in -1..1, y > 0 backs away from Santa
+function moveIntent() {
+  if (stick.active && Math.hypot(stick.x, stick.y) > 0.18) return { x: stick.x, y: stick.y };
+  const x = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+  const y = (input.held('down') ? 1 : 0) - (input.held('up') ? 1 : 0);
+  return x || y ? { x, y } : null;
+}
 function updateFocus() {
-  if (!input.pointer && !input.tilt && !input.held('left') && !input.held('right')) { focus = focus ?? 0.5; return; }
-  const tilt = settings.tilt !== false && input.tilt;
-  if (input.pointer && (input.pointer.type !== 'touch' || input.pointer.down)) focus = input.pointer.x;
-  else if (tilt) focus = clamp(0.5 + input.tilt.roll / 50, 0, 1);
-  else if (input.held('left') || input.held('right')) focus = clamp((focus ?? 0.5) + (input.held('right') ? 0.02 : -0.02), 0, 1);
-  else if (!input.pointer || input.pointer.type !== 'touch') {
-    if (!input.pointer) focus = null;
-  }
+  manual = moveIntent();
+  if (manual) focus = clamp(S.player.x / 4.6 + 0.5, 0, 1);
+  else if (input.pointer && input.pointer.type === 'mouse') focus = input.pointer.x;
+  else focus = focus ?? 0.5;
 }
 
 function step(dt) {
@@ -277,8 +286,11 @@ function step(dt) {
   const sprinting = input.held('sprint') || S.sprintToggle;
   const boxes = cover();
   S.eye = toward(S.eye, crouching ? N.crouchEye : N.standEye, dt * 6);
+  const side = crouching ? 2.3 : 3.7;
   const lateral = focus === null ? S.player.x : (focus - 0.5) * 4.6;
-  const nx = toward(S.player.x, lateral, dt * (crouching ? 2.3 : 3.7));
+  const nx = manual
+    ? clamp(S.player.x + manual.x * side * dt, -2.3, 2.3)
+    : toward(S.player.x, lateral, dt * side);
   if (!blockedAt(nx, S.player.z, boxes, 0.18)) S.player.x = nx;
   const wasChasing = S.sightTime >= N.notice;
   S.hidden = boxes.some(blocksSight);
@@ -290,10 +302,14 @@ function step(dt) {
   if (chasing && !wasChasing && effectsOn) audio.cue('laugh', Math.min(1, 0.5 + look.decay * 0.3 + L * 0.1));
   if (!wasChasing && S.sightTime > 0 && S.sightTime - dt <= 0 && effectsOn) audio.tone('sawtooth', 65.4, 0, 0.55, 0.12, { cutoff: 490, bus: audio.musicBus, glideTo: 62 });
   const speed = crouching ? N.crouchRetreat : sprinting ? N.sprint : N.retreat;
-  S.retreatSpeed = toward(S.retreatSpeed, chasing ? speed : 0, dt * 8);
-  const nz = S.player.z - S.retreatSpeed * dt;
+  // You back away on your own once he chases. The stick (or S) backs you
+  // away any time; pushing it up creeps toward him.
+  const wanted = manual ? (manual.y > 0.25 ? manual.y * speed : manual.y < -0.25 ? manual.y * 1.6 : 0) : 0;
+  S.retreatSpeed = toward(S.retreatSpeed, chasing ? Math.max(speed, wanted) : wanted, dt * 8);
+  const nz = Math.min(S.player.z - S.retreatSpeed * dt, S.santa.z - N.catchDepth - 0.3);
+  S.blocked = false;
   if (!blockedAt(S.player.x, nz, boxes, 0.18)) S.player.z = nz;
-  else S.retreatSpeed = 0;
+  else { S.blocked = S.retreatSpeed > 0.2 || chasing; S.retreatSpeed = 0; }
 
   if (S.emote && time - S.emote.start >= EMOTE.length) {
     S.emote = null;
@@ -341,28 +357,52 @@ function step(dt) {
 }
 
 // Emotes are the Credits dance moves, in the same order (see ROUTINE in santa.js).
-const EMOTE = { length: 2.5, cooldown: 8 };
+const EMOTE = { length: 2.5 };
 function startEmote() {
   S.emote = { index: ROUTINE[S.emoteIndex], start: time };
   S.emoteIndex = (S.emoteIndex + 1) % ROUTINE.length;
 }
-function canEmote() { return running && S.scareAge < 0 && !S.emote && time >= S.emoteReady; }
-// Button or E: ask Santa to dance. He stops on the spot for a few seconds.
-function requestEmote() {
-  if (!canEmote()) return false;
-  startEmote();
-  S.emoteReady = time + EMOTE.length + EMOTE.cooldown;
-  emoteButton();
-  return true;
+
+// ---------- warnings and hints ----------
+// The present right behind you, if one is close enough to stop you backing away.
+function presentBehind(boxes) {
+  const r = 0.18;
+  return boxes.find(b => S.player.x > b.left - r && S.player.x < b.right + r && b.near < S.player.z && b.far > S.player.z - 2.4 - r);
 }
-let emoteLabel = '';
-function emoteButton() {
-  const wait = Math.ceil(S.emoteReady - time);
-  const label = S.emote ? '💃 Dancing…' : wait > 0 ? `⏳ Emote in ${wait} s` : '💃 Santa emote (E)';
-  if (label === emoteLabel) return;
-  emoteLabel = label;
-  $('#emote').textContent = label;
-  $('#emote').setAttribute('aria-disabled', String(label !== '💃 Santa emote (E)'));
+let behindLabel = '';
+function behindWarning(boxes) {
+  const el = $('#behind');
+  const box = running && S.scareAge < 0 ? presentBehind(boxes) : null;
+  if (!box) { if (!el.hidden) { el.hidden = true; behindLabel = ''; } return; }
+  // Which way around it: the nearer side that is still inside the hallway.
+  const canLeft = box.left - 0.2 > -2.3, canRight = box.right + 0.2 < 2.3;
+  const goRight = canRight && (!canLeft || box.right - S.player.x < S.player.x - box.left);
+  const way = goRight ? 'step right ▶' : '◀ step left';
+  const label = S.blocked ? `Blocked by a present behind you: ${way}` : `Present behind you: ${way}`;
+  if (label !== behindLabel) {
+    behindLabel = label;
+    $('#behind-text').textContent = label;
+    $('#behind .bi').textContent = S.blocked ? '⛔' : '▼';
+    el.toggleAttribute('data-blocked', S.blocked);
+  }
+  el.hidden = false;
+}
+// A short reminder of the controls at the start of every run.
+const HINT_TIME = 4.5;
+let hintShown = null;
+function startHint() {
+  const el = $('#hint');
+  const show = running && runTime < HINT_TIME && S.scareAge < 0;
+  if (!show) { if (!el.hidden) el.hidden = true; hintShown = null; return; }
+  const touch = coarse.matches;
+  if (hintShown !== touch) {
+    hintShown = touch;
+    el.innerHTML = touch
+      ? 'Thumb stick on the left: slide sideways, pull down to back away.<small>Crouch and Sprint on the right. Hide behind presents.</small>'
+      : 'Mouse or A / D to step sideways, S to back away.<small>Shift to sprint, C to crouch. Hide behind presents.</small>';
+  }
+  el.hidden = false;
+  el.style.opacity = runTime > HINT_TIME - 0.6 ? '0' : '1';
 }
 
 function updateMusic() {
@@ -396,7 +436,7 @@ function tick(now) {
         S.sightTime = 0;
         S.retreatSpeed = 0;
         S.santa.z = S.player.z + N.patrolDepth;
-        if (input.pointer?.type === 'touch') { input.pointer = null; focus = null; }
+        stick.reset();
         if (kept() <= 0) finish(false);
       }
     } else {
@@ -465,20 +505,19 @@ function setRunning(value) {
   input.reset();
   S.crouchToggle = false;
   S.sprintToggle = false;
-  $('#crouch').setAttribute('aria-pressed', 'false');
-  $('#sprint').setAttribute('aria-pressed', 'false');
+  for (const id of ['#crouch', '#sprint']) setPressed($(id), false);
   if (!framed) $('#overlay').hidden = value;
   $('#controls').hidden = !value;
   $('#pause').hidden = framed;
   $('#sprint').hidden = !coarse.matches;
   $('#crouch').hidden = !coarse.matches;
+  stick.show(value && coarse.matches);
   if (!value) audio.music.stop();
   S.mood = null;
 }
 
 $('#primary').addEventListener('click', () => {
   audio.unlock();                // inside the gesture, for iOS
-  input.requestSensors();        // inside the gesture, for iOS
   if (finished || !started) {
     if (finished) reset();
     $('#result').hidden = true;
@@ -490,9 +529,6 @@ $('#primary').addEventListener('click', () => {
 });
 $('#book').addEventListener('click', () => XG?.returnToBook());
 $('#pause').addEventListener('click', () => setRunning(false));
-// pointerdown, not click: on touch the steering drag must not swallow the tap.
-$('#emote').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); requestEmote(); });
-$('#emote').addEventListener('click', e => { if (e.detail === 0) requestEmote(); }); // keyboard activation
 $('#sound').addEventListener('click', () => {
   audio.unlock();
   effectsOn = !effectsOn;
@@ -507,17 +543,21 @@ $('#music').addEventListener('input', () => {
   audio.setMuted(false);
   audio.setMusicVolume(Number($('#music').value) / 100);
 });
+function setPressed(b, on) {
+  b.setAttribute('aria-pressed', String(on));
+  b.querySelector('.state').textContent = on ? '● on' : 'off';
+}
+// pointerdown, not click, so a tap lands even while the other thumb is on the stick.
 for (const [id, key] of [['#crouch', 'crouchToggle'], ['#sprint', 'sprintToggle']]) {
   const b = $(id);
   b.addEventListener('pointerdown', e => {
     e.preventDefault();
     S[key] = !S[key];
-    b.setAttribute('aria-pressed', String(S[key]));
+    setPressed(b, S[key]);
   });
 }
 input.on('pause', () => {});
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyE' && !e.repeat) { requestEmote(); return; }
   if (framed) { if (e.code === 'KeyP' && running) XG.pause(); return; }
   if (e.code === 'KeyP' || e.code === 'Escape') { if (running) setRunning(false); }
 });
@@ -586,14 +626,13 @@ if (framed) {
         `Every catch, Santa takes ${cutWords} of the points at stake off your nice total and adds ${GOAL.naughtyPerCatch} naughty.`,
         'Make it to dawn without being caught and you lose nothing. Four catches and you wake up early with nothing kept.'
       ],
-      phone: 'Drag to move, or tilt if allowed. Sprint and Crouch buttons on the right.',
-      desktop: 'Mouse to steer, Shift to sprint, C to crouch, Esc for Menu.'
+      phone: 'Thumb stick on the left: slide sideways, pull down to back away. Crouch and Sprint on the right. A ▼ warning means a present is right behind you: step around it.',
+      desktop: 'Mouse or A / D to step sideways, S to back away, Shift to sprint, C to crouch, Esc for Menu.'
     },
     // Pardons won on scratch tickets that this game applies itself (see PERKS in src/bridge.js).
     perks: ['head-start', 'short-shift'],
     onStart: ({ options, perks = [] }) => {
       audio.unlock();               // inside the gesture, for iOS
-      input.requestSensors();       // inside the gesture, for iOS
       applySound();
       $('#random').checked = !!options.random;
       if (finished) reset();
