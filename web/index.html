@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="XG26">
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/book.css">
+<link rel="stylesheet" href="css/glow.css">
 </head>
 <body class="xg26">
 <div class="shell">
@@ -97,7 +98,7 @@
         <ul id="achievements" class="achievements" data-ui="achievements"></ul>
         <h3>Scratch tickets</h3>
         <p id="ticket-file" class="small" data-ui="ticket-file"></p>
-        <p><a class="button" href="games/scratch-off/" data-action="open-kiosk">🎟 Open the Scratch-Off Kiosk</a></p>
+        <p><a class="button xg-glow" data-glow="kiosk" href="games/scratch-off/" data-action="open-kiosk">🎟 Open the Scratch-Off Kiosk</a></p>
         <h3>Scratch ticket achievements</h3>
         <ul id="ticket-achievements" class="achievements" data-ui="ticket-achievements"></ul>
         <p id="ticket-achievements-empty" class="small" hidden>Scratch your first ticket to start these.</p>
@@ -199,15 +200,15 @@
   <h2 id="slang-title">Slang dictionary</h2>
   <p class="small">Turn on Unc mode in Settings and the story uses the plain words instead.</p>
   <dl id="slang-list" data-ui="slang-list"></dl>
-  <div class="actions"><button class="button" type="button" id="slang-ok">Back</button></div>
+  <div class="actions"><button class="button xg-glow" data-glow="next" type="button" id="slang-ok">Back</button></div>
 </dialog>
 <dialog class="ruling points-dialog" id="points-dialog" aria-labelledby="points-title">
   <p class="phase">The plain version</p>
   <h2 id="points-title">How points work</h2>
   <div id="points-body" data-ui="points-body"></div>
-  <div class="actions"><button class="button" type="button" id="points-ok">Back</button></div>
+  <div class="actions"><button class="button xg-glow" data-glow="next" type="button" id="points-ok">Back</button></div>
 </dialog>
-<dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button" type="button" id="toast-ok">OK</button></div></dialog>
+<dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button xg-glow" data-glow="next" type="button" id="toast-ok">OK</button></div></dialog>
 <script src="src/fullscreen.js"></script>
 <script src="src/wear.js"></script>
 <script type="module" src="src/core/shell.js"></script>

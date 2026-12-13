@@ -2,7 +2,7 @@
 // Bump VERSION when files change so phones pick up the new build.
 const VERSION = 'xg26-v1';
 const FILES = [
-  './', 'index.html', 'css/theme.css', 'css/book.css',
+  './', 'index.html', 'css/theme.css', 'css/book.css', 'css/glow.css',
   'src/bridge.js', 'src/core/shell.js', 'src/core/story.js', 'src/core/games.js', 'src/core/decay.js',
   'src/core/store.js', 'src/core/audio.js', 'src/core/input.js', 'src/core/net.js', 'src/core/qr.js', 'src/core/cast.js',
   'src/art/kit.js', 'src/art/santa.js', 'src/art/badges.js',

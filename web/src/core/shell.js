@@ -195,12 +195,24 @@ function renderStory() {
   const canAdvance = !onLast || (!nightmareOffer && (extra || (state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]))));
   $('#next').hidden = !canAdvance;
   $('#next').textContent = onLast ? (extra ? 'Back to Contents ▶' : 'Next chapter ▶') : 'Turn the page ▶';
+  // "The glowing rectangle is a button": exactly one button glows as the way
+  // on (css/glow.css). Next when it is showing, otherwise Play (or the
+  // nightmare's Dream). A replay beside Next gets its own Play again glow.
+  glow($('#next'), canAdvance ? 'next' : null);
+  glow(play, play.hidden ? null : !canAdvance ? 'next' : (g && !nm && p.completed[chapter.id]) ? 'replay' : null);
   if (onLast && !chapter.game && !extra && state.chapter < STORY.length - 1 && !p.completed[chapter.id]) {
     p.completed[chapter.id] = true; // story-only chapters complete when read
     saveProgress(p);
   }
   $('#page-number').textContent = `— ${state.page + 1} of ${totalPages} —`;
   drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol', state.chapter);
+}
+
+// Mark (or unmark) a button with one of the shared glows in css/glow.css.
+function glow(button, kind) {
+  button.classList.toggle('xg-glow', !!kind);
+  if (kind) button.dataset.glow = kind;
+  else delete button.dataset.glow;
 }
 
 // Drop cap: the first letter sinks as many lines as the paragraph can carry,
@@ -429,6 +441,7 @@ function renderContents() {
   list.replaceChildren();
   const scenes = $('#extras');
   scenes.replaceChildren();
+  let lit = false; // the first open, unfinished story chapter's Read glows
   BOOK.forEach((chapter, i) => {
     const li = document.createElement('li');
     const left = document.createElement('div');
@@ -455,6 +468,7 @@ function renderContents() {
     go.textContent = 'Read';
     go.disabled = !unlocked;
     go.onclick = () => { state.chapter = i; state.page = 0; show('story'); };
+    if (!lit && unlocked && !done && !isExtra(i)) { lit = true; glow(go, 'next'); }
     li.append(left, status, go);
     (isExtra(i) ? scenes : list).append(li);
   });

@@ -1,0 +1,110 @@
+/* XG26 glowing buttons: "the glowing rectangle is a button".
+ *
+ * One shared style for the storybook (light DOM, after theme.css and book.css)
+ * and the game frame (bridge.js links this file into its shadow root).
+ * Mark a button with class "xg-glow" and one data-glow value:
+ *
+ *   data-glow="next"    the one button that moves you on (Turn the page,
+ *                       Next chapter, Play, Start, Continue the story, OK).
+ *                       Solid amber ring with a slow breathing halo.
+ *   data-glow="kiosk"   the Scratch-Off Kiosk. Dashed blue "perforated
+ *                       ticket" ring with a twinkling ✦ on the corner.
+ *   data-glow="replay"  Play again. Double plum ring with a ↻ icon and a
+ *                       ripple that rolls outward.
+ *
+ * Colorblind rule: the three differ by line pattern (solid, dashed, double),
+ * corner mark (none, ✦, ↻) and motion (breathe, twinkle, ripple), never by
+ * hue alone, and none of them is red vs green. The glow sits outside the
+ * button, so the label keeps its own AA contrast at every decay tier.
+ *
+ * The glow decays with the book like everything else:
+ *   0 stationery  soft blurred halo
+ *   1 flicker     the halo flickers like a cheap tube now and then
+ *   2 budget      no blur: a hard offset outline that blinks in two steps
+ *   3 cardboard   marker outline with a highlighter band, a bit crooked
+ *   4 crayon      wobbly crayon loop, still a highlighter band
+ * Reduced motion keeps every glow and stops every animation.
+ *
+ * Each tier rule is written twice, once for the page ([data-decay-tier]) and
+ * once for the frame's shadow host (:host([data-tier])), as separate rules so
+ * a browser that drops one still applies the other.
+ */
+
+.xg-glow[data-glow] { position: relative; isolation: isolate; overflow: visible;
+  --glow-ring: #9a5600; --glow-halo: #ffb02e; --glow-band: #ffe14d; --glow-style: solid; --glow-w: 2px }
+.xg-glow[data-glow="kiosk"] { --glow-ring: #1b5aa6; --glow-halo: #6fbaff; --glow-band: #a9dcff; --glow-style: dashed }
+.xg-glow[data-glow="replay"] { --glow-ring: #5a2d8c; --glow-halo: #c39bff; --glow-band: #dcc6ff; --glow-style: double; --glow-w: 4px }
+
+a.xg-glow[data-glow] { display: inline-block }
+
+/* The ring and its halo */
+.xg-glow[data-glow]::after {
+  content: ""; position: absolute; inset: -5px; z-index: -1; pointer-events: none; border-radius: 6px;
+  border: var(--glow-w) var(--glow-style) var(--glow-ring);
+  box-shadow: 0 0 10px 3px var(--glow-halo), inset 0 0 6px 1px color-mix(in srgb, var(--glow-halo) 55%, transparent);
+  animation: xg-glow-breathe 2.4s ease-in-out infinite
+}
+.xg-glow[data-glow="kiosk"]::after { animation-name: xg-glow-flick; animation-duration: 3.2s }
+.xg-glow[data-glow="replay"]::after { animation-name: xg-glow-ripple; animation-duration: 2.2s; animation-timing-function: ease-out }
+
+/* Corner marks: shape, not colour, tells the special buttons apart */
+.xg-glow[data-glow="kiosk"]::before, .xg-glow[data-glow="replay"]::before {
+  position: absolute; z-index: 1; pointer-events: none; display: grid; place-items: center;
+  width: 20px; height: 20px; top: -11px; right: -11px; border-radius: 50%;
+  font: 700 13px/1 system-ui, sans-serif; color: #fff; background: var(--glow-ring);
+  box-shadow: 0 0 0 2px #fffaf0, 0 0 8px var(--glow-halo)
+}
+.xg-glow[data-glow="kiosk"]::before { content: "✦"; content: "✦" / ""; animation: xg-glow-twinkle 3.2s ease-in-out infinite }
+.xg-glow[data-glow="replay"]::before { content: "↻"; content: "↻" / ""; animation: xg-glow-spin 2.2s ease-in-out infinite }
+
+@keyframes xg-glow-breathe {
+  0%, 100% { box-shadow: 0 0 6px 1px var(--glow-halo), inset 0 0 4px 0 color-mix(in srgb, var(--glow-halo) 40%, transparent) }
+  50% { box-shadow: 0 0 16px 5px var(--glow-halo), inset 0 0 8px 1px color-mix(in srgb, var(--glow-halo) 65%, transparent) }
+}
+@keyframes xg-glow-flick {
+  0%, 100% { box-shadow: 0 0 10px 3px var(--glow-halo) }
+  45% { box-shadow: 0 0 14px 4px var(--glow-halo) }
+  48%, 52% { box-shadow: 0 0 3px 0 var(--glow-halo) }
+  50% { box-shadow: 0 0 18px 6px var(--glow-halo) }
+}
+@keyframes xg-glow-ripple {
+  0% { box-shadow: 0 0 4px 1px var(--glow-halo), 0 0 0 0 color-mix(in srgb, var(--glow-halo) 80%, transparent) }
+  70%, 100% { box-shadow: 0 0 10px 3px var(--glow-halo), 0 0 0 12px color-mix(in srgb, var(--glow-halo) 0%, transparent) }
+}
+@keyframes xg-glow-twinkle { 0%, 70%, 100% { transform: scale(1) rotate(0) } 80% { transform: scale(1.35) rotate(45deg) } 90% { transform: scale(.9) rotate(90deg) } }
+@keyframes xg-glow-spin { 0%, 55% { transform: rotate(0) } 100% { transform: rotate(360deg) } }
+
+/* ---------- Tier 1: flicker. The halo hiccups like the rest of the lights. ---------- */
+[data-decay-tier="1"] .xg-glow[data-glow="next"]::after { animation-name: xg-glow-breathe, xg-glow-hiccup; animation-duration: 2.4s, 5s; animation-timing-function: ease-in-out, steps(1) }
+:host([data-tier="1"]) .xg-glow[data-glow="next"]::after { animation-name: xg-glow-breathe, xg-glow-hiccup; animation-duration: 2.4s, 5s; animation-timing-function: ease-in-out, steps(1) }
+@keyframes xg-glow-hiccup { 0%, 87%, 93%, 100% { opacity: 1 } 88%, 94% { opacity: .55 } }
+
+/* ---------- Tier 2: budget cuts. No blur budget: a hard offset outline that blinks. ---------- */
+[data-decay-tier="2"] .xg-glow[data-glow]::after { border-radius: 0; border-width: max(3px, var(--glow-w)); inset: -5px -6px -6px -4px;
+  box-shadow: 3px 3px 0 0 var(--glow-halo); animation: xg-glow-blink 1.6s steps(1) infinite }
+:host([data-tier="2"]) .xg-glow[data-glow]::after { border-radius: 0; border-width: max(3px, var(--glow-w)); inset: -5px -6px -6px -4px;
+  box-shadow: 3px 3px 0 0 var(--glow-halo); animation: xg-glow-blink 1.6s steps(1) infinite }
+@keyframes xg-glow-blink { 50% { box-shadow: 3px 3px 0 0 var(--glow-halo), 0 0 0 4px var(--glow-band) } }
+
+/* ---------- Tiers 3 and 4: someone went over it with a marker and a highlighter ---------- */
+[data-decay-tier="3"] .xg-glow[data-glow]::after, [data-decay-tier="4"] .xg-glow[data-glow]::after {
+  --glow-ring: #1f140b; border-radius: 2px; border-width: max(3px, var(--glow-w)); inset: -6px -7px -5px -6px; transform: rotate(-1deg);
+  box-shadow: 0 0 0 5px var(--glow-band); animation: xg-glow-marker 1.8s steps(1) infinite }
+:host([data-tier="3"]) .xg-glow[data-glow]::after, :host([data-tier="4"]) .xg-glow[data-glow]::after {
+  --glow-ring: #1f140b; border-radius: 2px; border-width: max(3px, var(--glow-w)); inset: -6px -7px -5px -6px; transform: rotate(-1deg);
+  box-shadow: 0 0 0 5px var(--glow-band); animation: xg-glow-marker 1.8s steps(1) infinite }
+[data-decay-tier="4"] .xg-glow[data-glow]::after { border-radius: 42% 9% 38% 12% / 18% 46% 14% 40%; inset: -8px -10px -7px -9px; transform: rotate(1.5deg) }
+:host([data-tier="4"]) .xg-glow[data-glow]::after { border-radius: 42% 9% 38% 12% / 18% 46% 14% 40%; inset: -8px -10px -7px -9px; transform: rotate(1.5deg) }
+[data-decay-tier="3"] .xg-glow[data-glow]::before, [data-decay-tier="4"] .xg-glow[data-glow]::before { background: #1f140b; box-shadow: 0 0 0 2px var(--glow-band) }
+:host([data-tier="3"]) .xg-glow[data-glow]::before, :host([data-tier="4"]) .xg-glow[data-glow]::before { background: #1f140b; box-shadow: 0 0 0 2px var(--glow-band) }
+@keyframes xg-glow-marker { 50% { box-shadow: 0 0 0 8px var(--glow-band) } }
+
+/* ---------- Reduced motion: keep the glow, drop the movement ---------- */
+html[data-reduce-motion] .xg-glow[data-glow]::after, html[data-reduce-motion] .xg-glow[data-glow]::before { animation: none !important }
+:host([data-motion="reduce"]) .xg-glow[data-glow]::after, :host([data-motion="reduce"]) .xg-glow[data-glow]::before { animation: none !important }
+@media (prefers-reduced-motion: reduce) {
+  .xg-glow[data-glow]::after, .xg-glow[data-glow]::before { animation: none !important }
+}
+
+/* Room for the halo between neighbouring buttons */
+.actions:has(> .xg-glow) { gap: 14px }
