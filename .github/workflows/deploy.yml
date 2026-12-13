@@ -65,7 +65,7 @@ jobs:
             const { ADMIN_TOKEN, IP_SALT, CAST_NAMES } = process.env;
             if (!ADMIN_TOKEN || !IP_SALT) { console.error("ADMIN_TOKEN and IP_SALT secrets must be set"); process.exit(1); }
             const secrets = { ADMIN_TOKEN, IP_SALT };
-            // Optional. Never print it: it holds the family's names.
+            // Optional. Never print it: it holds the family names.
             if (CAST_NAMES) {
               try { JSON.parse(CAST_NAMES); secrets.CAST_NAMES = CAST_NAMES; }
               catch (_) { console.error("::warning::CAST_NAMES is not valid JSON; the story will use stand-in names."); }
