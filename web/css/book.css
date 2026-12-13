@@ -232,3 +232,12 @@
   .board li.rank-3 .xg-badge { width: 40px; height: 40px }
   .board li.rank-1 .name { font-size: 1.32rem }
 }
+
+/* The complete lists: same rows as the top 5, paged */
+.full-open { margin-top: 8px; min-height: 44px; width: 100% }
+.full-dialog { width: min(640px, calc(100% - 24px)); max-height: 88vh; overflow: auto }
+.full-dialog .list-title { font-size: 1rem }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 0 }
+.pager .button { min-height: 44px }
+.pager .button:disabled { opacity: 1; background: transparent; color: #4a3f37; border-style: dashed }
+.board li.me { padding-left: 12px }

@@ -45,7 +45,8 @@ Best-per-game (not sum of all runs) means grinding one game does not win.
 | Method | Path | |
 | --- | --- | --- |
 | POST | `/api/scores` | `{ device, name, results: [{ runId, gameId, nice, naughty, at }] }` |
-| GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me }` |
+| GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me, place }`: the top 5 on each list |
+| GET | `/api/lists?list=nice\|naughty&page=&device=` | `{ list, page, pages, per, total, rows: [{ rank, ... }], me, mine }`: the complete list, 50 per page; `mine` is your position and page |
 | POST | `/api/rooms` | `{ device }` → `{ code }` |
 | GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | relay: `{type:'message', data}` |
 | * | `/api/admin/*` | Bearer `ADMIN_TOKEN` |

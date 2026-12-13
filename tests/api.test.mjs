@@ -155,3 +155,22 @@ test('scratch-off: the Confession Booth takes naughty off, within its cap', opts
   assert.equal(lb.place.naughty, 300);
   assert.equal(lb.place.score, 12);
 });
+
+test('full lists: every player, paged, with your own position', opts, async () => {
+  const device = dev();
+  await post('scores', { device, name: 'Pager', results: [{ runId: run(), gameId: 'eula', nice: 1, naughty: 0 }] });
+  const page1 = await fetch(BASE + '/api/lists?list=nice&page=1&device=' + device).then(r => r.json());
+  assert.equal(page1.list, 'nice');
+  assert.equal(page1.page, 1);
+  assert.ok(page1.per >= 5 && page1.rows.length <= page1.per);
+  assert.ok(page1.total >= 1 && page1.pages === Math.max(1, Math.ceil(page1.total / page1.per)));
+  assert.ok(page1.rows.every((r, i) => r.rank === i + 1), 'ranks count from 1');
+  assert.ok(page1.rows.every((r, i, a) => !i || a[i - 1].score >= r.score), 'highest score first');
+  assert.ok(page1.mine && page1.mine.position >= 1, 'your own position comes back');
+  const mine = await fetch(`${BASE}/api/lists?list=nice&page=${page1.mine.page}&device=${device}`).then(r => r.json());
+  assert.ok(mine.rows.some(r => r.id === device && r.rank === page1.mine.position), 'your page has your row');
+  const naughty = await fetch(BASE + '/api/lists?list=naughty&page=999').then(r => r.json());
+  assert.equal(naughty.page, naughty.pages, 'a page past the end shows the last page');
+  assert.ok(naughty.rows.every(r => r.score < 0 && r.id.length === 8), 'only the naughty side, ids cut short');
+  assert.equal(naughty.mine, null);
+});

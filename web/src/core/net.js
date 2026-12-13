@@ -51,6 +51,11 @@ export function leaderboard() {
   return call('leaderboard?device=' + deviceId());
 }
 
+// One page of the complete Nice or Naughty List: { list, page, pages, per, total, rows, me, mine }.
+export function fullList(list, page = 1) {
+  return call(`lists?list=${list === 'naughty' ? 'naughty' : 'nice'}&page=${Math.max(1, Math.floor(page) || 1)}&device=${deviceId()}`);
+}
+
 export function createRoom(gameId = null) {
   return call('rooms', { method: 'POST', body: { device: deviceId(), gameId } });
 }
