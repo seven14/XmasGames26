@@ -11,16 +11,20 @@
 // opts: { look: [dx, dy], alert, dive, pose, decay }. Shading follows the
 // decay dial: smooth at decay 0, flat by the cardboard tier.
 
+import { castName } from '../core/cast.js';
+
+// Some of the shared family are the story's cast (core/cast.js): their names
+// are the real family's when the storybook has fetched them, else stand-ins.
 export const PATTERNS = ['stripes', 'dots', 'zigzag', 'checks', 'diamonds', 'plain'];
 
 export const FAMILY = [
   { id: 'grandma', name: 'Grandma', sweater: '#7a3b52', trim: '#f4d9a6', pattern: 'diamonds', hair: '#e8e4dc', hairStyle: 'bun', skin: '#efc3a0', glasses: true },
-  { id: 'aunt-carol', name: 'Aunt Carol', sweater: '#2f6d8a', trim: '#f6eed6', pattern: 'stripes', hair: '#7a4a2a', hairStyle: 'bob', skin: '#e9b48e' },
-  { id: 'uncle-bob', name: 'Uncle Bob', sweater: '#b8812d', trim: '#3a2416', pattern: 'checks', hair: '#3a2a22', hairStyle: 'bald', skin: '#c98d68', beard: true },
-  { id: 'cousin-max', name: 'Cousin Max', sweater: '#4f8a4a', trim: '#fff6e2', pattern: 'zigzag', hair: '#1f1a17', hairStyle: 'spiky', skin: '#8d5a3b' },
+  { id: 'aunt-carol', name: 'Aunt ' + castName('photo'), sweater: '#2f6d8a', trim: '#f6eed6', pattern: 'stripes', hair: '#7a4a2a', hairStyle: 'bob', skin: '#e9b48e' },
+  { id: 'uncle-bob', name: 'Uncle ' + castName('candle'), sweater: '#b8812d', trim: '#3a2416', pattern: 'checks', hair: '#3a2a22', hairStyle: 'bald', skin: '#c98d68', beard: true },
+  { id: 'cousin-max', name: 'Cousin ' + castName('cookie'), sweater: '#4f8a4a', trim: '#fff6e2', pattern: 'zigzag', hair: '#1f1a17', hairStyle: 'spiky', skin: '#8d5a3b' },
   { id: 'dad', name: 'Dad', sweater: '#5b4a8a', trim: '#ffd76a', pattern: 'dots', hair: '#5a3b26', hairStyle: 'short', skin: '#f0c6a4' },
   { id: 'mom', name: 'Mom', sweater: '#a8463f', trim: '#fff6e2', pattern: 'plain', hair: '#c88a3a', hairStyle: 'long', skin: '#e2a97f' },
-  { id: 'cousin-ivy', name: 'Cousin Ivy', sweater: '#2f7a6d', trim: '#ffd9e0', pattern: 'dots', hair: '#2b1d16', hairStyle: 'pony', skin: '#6e4530' },
+  { id: 'cousin-ivy', name: 'Cousin ' + castName('teammate'), sweater: '#2f7a6d', trim: '#ffd9e0', pattern: 'dots', hair: '#2b1d16', hairStyle: 'pony', skin: '#6e4530' },
   { id: 'grandpa', name: 'Grandpa', sweater: '#6b5a3a', trim: '#f4d9a6', pattern: 'stripes', hair: '#bdb8ae', hairStyle: 'short', skin: '#e7b996', glasses: true },
   { id: 'neighbor', name: 'The Neighbour', sweater: '#8a6b2f', trim: '#2b2320', pattern: 'zigzag', hair: '#d6b25e', hairStyle: 'bob', skin: '#f1cdb0' }
 ];

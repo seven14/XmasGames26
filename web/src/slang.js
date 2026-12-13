@@ -90,7 +90,7 @@ window.XG26_SLANG = [
   {
     "term": "delulu",
     "unc": "Delusional, kidding yourself, in a fun way.",
-    "example": "Aunt Jo is delulu."
+    "example": "One quick family photo? That is delulu."
   },
   {
     "term": "demure",
@@ -160,7 +160,7 @@ window.XG26_SLANG = [
   {
     "term": "lock in / locked in",
     "unc": "Focus completely.",
-    "example": "Max. MAX. Lock in!"
+    "example": "Grandma, eyes OPEN. Lock in!"
   },
   {
     "term": "lowkey",

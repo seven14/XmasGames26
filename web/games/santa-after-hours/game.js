@@ -2,7 +2,7 @@
 // Ported from the hallway demo. Gameplay numbers follow the integration
 // prompt. Art and audio are procedural (src/art/santa.js, src/core/audio.js).
 //
-// GOAL: the Nightmare toll (chosen by Mr Steve). This plays straight after the
+// GOAL: the Nightmare toll (chosen by the project owner). This plays straight after the
 // game it is paired with in the story. The points you just earned there are
 // the stake. Survive until dawn (45 s) to keep them; every catch, Santa takes
 // a quarter of the stake and you earn naughty points. Lose all four quarters
