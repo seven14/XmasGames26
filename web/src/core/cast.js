@@ -63,9 +63,11 @@ export function castName(key) {
   return real || CAST.find(c => c.key === key)?.standIn || key;
 }
 
-// Fill every {@role} in a piece of text.
+// Fill every {@role} in a piece of text. {@role.lc} is lower case, for
+// pages where the book's capital letters have given up.
 export function fillCast(text) {
-  return String(text || '').replace(/\{@([a-z]+)\}/g, (all, key) => KNOWN.has(key) ? castName(key) : all);
+  return String(text || '').replace(/\{@([a-z]+)(\.lc)?\}/g, (all, key, lc) =>
+    !KNOWN.has(key) ? all : lc ? castName(key).toLowerCase() : castName(key));
 }
 
 // The credits' Starring card, grouped.

@@ -281,13 +281,14 @@ test('family cast: every {@role} in the book is a known role, and every role has
   const text = JSON.stringify([BOOK, GAME_ENDINGS]);
   const keys = new Set(CAST.map(c => c.key));
   const used = new Map();
-  for (const [, key] of text.matchAll(/\{@([a-z]+)\}/g)) {
+  for (const [, key] of text.matchAll(/\{@([a-z]+)(?:\.lc)?\}/g)) {
     assert.ok(keys.has(key), 'unknown cast role {@' + key + '}');
     used.set(key, (used.get(key) || 0) + 1);
   }
   for (const c of CAST) assert.ok((used.get(c.key) || 0) >= 1, c.key + ' never appears in the story');
   assert.equal(new Set(CAST.map(c => c.standIn)).size, CAST.length, 'stand-in names are unique');
   assert.equal(fillCast('Hi {@teammate} and {@nobody}'), 'Hi Holly and {@nobody}');
+  assert.equal(fillCast('read by {@narrator.lc}'), 'read by clive');
   assert.deepEqual(cleanCast({ teammate: ' <b>Ann</b> ', nobody: 'x', helper: 5 }), { teammate: 'bAnn/b' });
   assert.deepEqual(cleanCast('junk'), {});
 });

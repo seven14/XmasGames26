@@ -307,10 +307,10 @@ export const STORY = [
       "{name} threw open the window and shouted to a kid going past on a scooter. It was Cousin {@scooter}, who had been sent to find {name}, as always. \"What day is it?\" \"It's Christmas Day, [[Unc|sir]],\" said {@scooter}.",
       "{name} ran downstairs and hugged Grandma, and sat down in the seat {@teammate} had been saving, and said, \"Deal me in.\" {@teammate}'s face did something wonderful. {@papercraft}'s paper ornament went on the tree, right at the front. {@champ} handed over the pickle crown, just for today (the pickle had been in Grandma's cardigan pocket all along, and {@decoy} finally confessed to the decoys). {@sheep} laughed at exactly the right moment, the way he always does. Aunt {@milk} had left out milk for Santa and a second, smaller cookie \"for the elf,\" and the second cookie was gone.",
       "Then Aunt {@photo} said \"one quick family photo,\" and for once nobody ran. Nearly everyone was looking at the camera. {@photobomb} was a blur. Biscuit sat, for {@dog}, for the first time in recorded history, and then sat in Grandpa's chair. Nobody minded. It was [[lowkey the best photo ever|quietly the best photo ever]].",
-      "and {name} kept christmas well ever after, if anyone alive did. bah, [[mid|humbug]]? never again. it was [[peak|wonderful]]. \"merry christmas everybody,\" said Cousin {@cookie}, through a cookie. gavin started a toast. nobody stopped him.",
+      "and {name} kept christmas well ever after, if anyone alive did. bah, [[mid|humbug]]? never again. it was [[peak|wonderful]]. \"merry christmas everybody,\" said Cousin {@cookie}, through a cookie. {@toast.lc} started a toast. nobody stopped him.",
       { nice: 'and up on the shelf, jacob gave a small, perfectly rendered thumbs up. [[slay|well done]].',
         naughty: 'and in the stocking was one lump of coal, beautifully modeled. second best looking thing in the book. [[L + ratio.|A loss, and everybody agrees.]]' },
-      "THE END. read by uncle steve, who did all the voices. even jacob's. book delivered 11:58pm dec 24. 2 min early. elves on vacation. do not contact. [[we're so done|we are finished]]"
+      "THE END. read by uncle {@narrator.lc}, who did all the voices. even jacob's. book delivered 11:58pm dec 24. 2 min early. elves on vacation. do not contact. [[we're so done|we are finished]]"
     ],
     segue: 'Roll the credits. It starts with Jingle Bells. It does not stay Jingle Bells.',
     game: 'credits',
