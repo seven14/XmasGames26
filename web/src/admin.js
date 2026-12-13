@@ -130,7 +130,7 @@ async function players() {
         const name = prompt('New display name', p.name);
         if (name) await call(`players/${p.id}`, { name });
       }),
-      button('Reset scores', async () => { if (confirm('Delete this player\'s scores?')) await call(`players/${p.id}`, { resetScores: true }); })
+      button('Reset scores', async () => { if (confirm('Reset this player\'s scores? Their game also clears its points, bests and achievements the next time it goes online. Chapters, name and tickets are kept.')) await call(`players/${p.id}`, { resetScores: true }); })
     );
     cell(tr, actions);
   });

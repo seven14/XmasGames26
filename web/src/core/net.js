@@ -1,7 +1,7 @@
 // Online client: leaderboard and multiplayer rooms (Cloudflare Worker, see
 // worker/). Every call fails soft: offline single player never depends on it.
 
-import { KEYS, read, write, deviceId, displayName, settings } from './store.js';
+import { KEYS, read, write, deviceId, displayName, settings, applyReset, resetSeen } from './store.js';
 
 const API = new URL('api/', new URL('../../', import.meta.url)).href;
 
@@ -16,6 +16,10 @@ async function call(path, { method = 'GET', body, timeout = 6000 } = {}) {
       signal: ctrl.signal
     });
     const data = await res.json().catch(() => ({}));
+    // An admin reset this player's scores: clear the book's own totals too.
+    if (data && data.reset && applyReset(data.reset)) {
+      window.dispatchEvent(new CustomEvent('xg26:reset', { detail: { at: data.reset } }));
+    }
     if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status, data });
     return data;
   } finally {
@@ -34,11 +38,12 @@ export async function flushOutbox() {
   if (!Array.isArray(outbox) || !outbox.length) return 0;
   const data = await call('scores', {
     method: 'POST',
-    body: { device: deviceId(), name: displayName(), results: outbox.slice(0, 20) }
+    body: { device: deviceId(), name: displayName(), seen: resetSeen(), results: outbox.slice(0, 20) }
   });
   const done = new Set(data.accepted || []);
   for (const id of data.rejected || []) done.add(id); // rejected for good: drop it
-  write(KEYS.outbox, outbox.filter(r => !done.has(r.runId)));
+  // Re-read: a reset in the reply has already emptied the queue.
+  write(KEYS.outbox, read(KEYS.outbox, []).filter(r => !done.has(r.runId)));
   return (data.accepted || []).length;
 }
 

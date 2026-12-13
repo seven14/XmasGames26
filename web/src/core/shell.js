@@ -1215,6 +1215,15 @@ function init() {
   setInterval(checkPlace, 120_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPlace(); });
   $('#rank-news button').onclick = () => { $('#rank-news').hidden = true; };
+  // An admin reset this player's scores: the book has already cleared its
+  // totals (store.applyReset). Say so plainly and redraw what is on screen.
+  window.addEventListener('xg26:reset', () => {
+    const box = $('#rank-news');
+    box.querySelector('span').textContent = 'Your scores were reset by the North Pole admin. Points, bests and achievements start again from zero. Your chapters stay open.';
+    box.hidden = false;
+    renderHeader();
+    if (state.view) setTimeout(() => show(state.view), 0);
+  });
   requestAnimationFrame(loop);
   // The family's real names arrive from the Worker; until then, stand-ins.
   loadCast(net.fetchCast).then(changed => { if (changed && state.view) show(state.view); });
