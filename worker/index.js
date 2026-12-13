@@ -9,9 +9,9 @@
 
 import { GAMES } from '../web/src/core/games.js';
 import { cleanCastData } from '../web/src/core/cast.js';
+import * as TR from '../web/src/core/table-rules.js';
 
 const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
-const MAX_PLAYERS = 8;
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
@@ -220,7 +220,9 @@ export class Registry {
       'stats': () => this.stats(),
       'rooms/create': () => this.createRoom(body),
       'rooms/check': () => this.checkRoom(body),
-      'rooms/update': () => this.updateRoom(body)
+      'rooms/update': () => this.updateRoom(body),
+      'rooms/results': () => this.tableRuns(body),
+      'rooms/flag': () => { this.log('flag', { why: 'table score over cap', ...body }); return json({ ok: true }); }
     }[route];
     if (handler) return handler();
     if (route.startsWith('admin/')) return this.admin(route.slice(6), body);
@@ -499,6 +501,37 @@ export class Registry {
     return json({ ok: true, host: room.host === device });
   }
 
+  // A finished table game, filed by the Room (never by a phone): each
+  // player's share of the pot as their run's nice, and their own naughty.
+  // The run id comes from the room, round and device, so filing twice
+  // counts once. The usage row keeps the player's own score and the mode.
+  tableRuns({ code, round, runs }) {
+    const accepted = [];
+    for (const r of Array.isArray(runs) ? runs.slice(0, 4) : []) {
+      const id = String(r?.runId || '');
+      const game = GAMES[r?.gameId];
+      if (!/^[a-f0-9]{16}$/.test(id) || !game?.table || typeof r.device !== 'string' || !/^[a-f0-9]{32}$/.test(r.device)) continue;
+      if (this.deletedAt(r.device)) continue;
+      if (this.sql.exec('SELECT 1 FROM runs WHERE id = ?', id).toArray().length) { accepted.push(id); continue; }
+      const p = this.player(r.device, cleanName(r.name) || 'Unregistered Elf', 'table');
+      const nice = Math.round(Number(r.nice)), naughty = Math.round(Number(r.naughty));
+      let status = 'ok';
+      if (!(nice >= 0 && nice <= game.maxNice && naughty >= 0 && naughty <= game.maxNaughty)) status = 'over cap';
+      else if (p.banned) status = 'banned';
+      this.sql.exec('INSERT INTO runs (id, player, game, nice, naughty, at, received, ip, status, toll) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+        id, r.device, game.id, nice || 0, naughty || 0, Date.now(), Date.now(), 'table', status);
+      if (status !== 'ok') { if (status === 'over cap') this.log('flag', { why: 'table share over cap', code, round, device: r.device, nice, naughty }); continue; }
+      this.sql.exec(`INSERT INTO bests (player, game, nice, naughty, at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (player, game) DO UPDATE SET nice = MAX(nice, excluded.nice), naughty = MAX(naughty, excluded.naughty), at = excluded.at`,
+        r.device, game.id, nice, naughty, Date.now());
+      this.play(id, r.device, game.id, 'run', { difficulty: r.difficulty, failed: r.failed, nice, naughty,
+        detail: { table: String(r.mode || '').slice(0, 12), own: Math.max(0, Math.round(Number(r.own)) || 0), walkout: !!r.walkout, code: String(code || '').slice(0, 4) } });
+      accepted.push(id);
+    }
+    if (accepted.length) this.log('table', { code, round: String(round || '').slice(0, 40), runs: accepted.length });
+    return json({ accepted });
+  }
+
   updateRoom({ code, players, closed }) {
     this.sql.exec('UPDATE rooms SET players = ?, seen = ?, closed = CASE WHEN ? THEN 1 ELSE closed END WHERE code = ?',
       players | 0, Date.now(), closed ? 1 : 0, code);
@@ -590,15 +623,110 @@ export class Registry {
 }
 
 // ======================================================================
-// Room: relays JSON messages between up to MAX_PLAYERS phones.
-// Uses the WebSocket Hibernation API so idle rooms cost nothing.
+// Room: one table (one per room code). Up to 4 seats. The Room is a light
+// referee, not a game server: it keeps the seats, the table options, the
+// vote, the round (game, mode, difficulty, seed, start time), who has
+// finished, the pot split and the night's tally. Every phone plays the
+// round on its own from the shared seed. State lives in the Durable
+// Object's storage, so the table survives the Room going to sleep
+// (WebSocket Hibernation API) and phones leaving for a game page and back.
+// Rules shared with the client: web/src/core/table-rules.js.
 // ======================================================================
 export class Room {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.table = null;
+    ctx.blockConcurrencyWhile(async () => { this.table = (await ctx.storage.get('table')) || null; });
   }
 
+  // ---------- state ----------
+  fresh(code) {
+    return { code, created: Date.now(), phase: 'lobby', options: { santa: true }, seats: [], hostDevice: null, voteNo: 0,
+      vote: null, round: null, last: null, santa: null, tally: { rounds: 0, players: {} }, kicks: { voteNo: 0, used: false }, kicked: {}, roundNo: 0 };
+  }
+  async save() { await this.ctx.storage.put('table', this.table); }
+
+  sockets(device) { return this.ctx.getWebSockets().filter(ws => ws.deserializeAttachment()?.device === device); }
+  connected(seat) { return this.sockets(seat.device).length > 0; }
+  seatOf(device) { return this.table.seats.find(s => s.device === device) || null; }
+  hostSeat() { return this.table.seats.find(s => s.device === this.table.hostDevice) || null; }
+
+  publicState() {
+    const t = this.table, r = t.round;
+    return {
+      code: t.code, phase: t.phase, options: t.options, voteNo: t.voteNo, now: Date.now(),
+      seats: t.seats.map(s => ({ seat: s.seat, name: s.name, host: s.device === t.hostDevice, connected: this.connected(s), cookie: !!s.cookie }))
+        .sort((a, b) => a.seat - b.seat),
+      vote: t.vote && { deadline: t.vote.deadline, games: t.vote.games, ballots: t.vote.ballots },
+      round: r && {
+        id: r.id, no: r.no, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed, ties: r.ties,
+        players: r.players, ready: r.ready, loaded: r.loaded, startAt: r.startAt, readyDeadline: r.readyDeadline,
+        paused: !!r.paused, done: Object.keys(r.results).map(Number),
+        cookies: r.cookies
+      },
+      last: t.last, santa: t.santa, tally: t.tally,
+      kicksLeft: t.kicks.voteNo === t.voteNo && t.kicks.used ? 0 : 1
+    };
+  }
+
+  send(ws, msg) { try { ws.send(JSON.stringify(msg)); } catch (_) { /* gone */ } }
+  broadcast(msg, except) {
+    const text = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) if (ws !== except && ws.deserializeAttachment()?.device) { try { ws.send(text); } catch (_) { /* gone */ } }
+  }
+  async changed() {
+    await this.save();
+    this.broadcast({ type: 'state', state: this.publicState() });
+    await this.schedule();
+  }
+
+  // One alarm at a time: the nearest deadline, or a check-in while a round runs.
+  async schedule() {
+    const t = this.table, r = t.round, times = [];
+    if (t.phase === 'voting' && t.vote) times.push(t.vote.deadline);
+    if (t.phase === 'ready' && r) times.push(r.readyDeadline);
+    if (t.phase === 'playing' && r) {
+      if (!r.startAt) times.push(r.loadDeadline);
+      if (r.finishDeadline && !r.paused) times.push(r.finishDeadline);
+      times.push(Date.now() + 30_000);
+    }
+    if (t.phase === 'santa' && t.santa) times.push(t.santa.deadline);
+    if (this.hostSeat() && !this.connected(this.hostSeat())) times.push(Date.now() + TR.DROP_MS);
+    if (times.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...times)));
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  async alarm() {
+    if (!this.table) return;
+    await this.tick();
+    await this.changed();
+  }
+
+  // Deadlines and housekeeping. Safe to call at any time.
+  async tick() {
+    const t = this.table, r = t.round, now = Date.now();
+    this.migrateHost();
+    if (t.phase === 'voting' && t.vote && now >= t.vote.deadline) this.closeVote();
+    if (t.phase === 'ready' && r && now >= r.readyDeadline) this.launchRound();
+    if (t.phase === 'playing' && r) {
+      if (!r.startAt && now >= r.loadDeadline) this.startRound();
+      if (r.finishDeadline && !r.paused && now >= r.finishDeadline) await this.finishRound();
+      else if (this.roundSettled()) await this.finishRound();
+    }
+    if (t.phase === 'santa' && t.santa && now >= t.santa.deadline) { t.phase = 'results'; t.santa.timedOut = true; }
+  }
+
+  // The host role moves to the longest-seated connected player when the
+  // host has been gone for a minute.
+  migrateHost() {
+    const t = this.table, host = this.hostSeat();
+    if (host && (this.connected(host) || Date.now() - (host.lastSeen || 0) < TR.DROP_MS)) return;
+    const next = t.seats.filter(s => this.connected(s)).sort((a, b) => a.joined - b.joined)[0];
+    if (next) t.hostDevice = next.device;
+  }
+
+  // ---------- connections ----------
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/close') {
@@ -610,74 +738,306 @@ export class Room {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
+    const refuse = (code, reason) => {
+      server.send(JSON.stringify({ type: 'error', error: reason, fatal: true }));
+      server.close(code, reason);
+      return new Response(null, { status: 101, webSocket: client });
+    };
     const code = url.searchParams.get('code');
-    if (url.searchParams.get('ok') !== '1') {
-      server.send(JSON.stringify({ type: 'error', error: url.searchParams.get('reason') || 'Room unavailable.' }));
-      server.close(4004, url.searchParams.get('reason') || 'Room unavailable.');
-      return new Response(null, { status: 101, webSocket: client });
+    if (url.searchParams.get('ok') !== '1') return refuse(4004, url.searchParams.get('reason') || 'Room unavailable.');
+    const device = url.searchParams.get('device') || '';
+    if (!/^[a-f0-9]{32}$/.test(device)) return refuse(4004, 'Room unavailable.');
+    if (!this.table) this.table = this.fresh(code);
+    const t = this.table, now = Date.now();
+    if (t.kicked[device] != null && t.kicked[device] === t.voteNo) {
+      return refuse(4005, 'The host removed you from this game. You can sit down again when the next vote starts.');
     }
-    const sockets = this.ctx.getWebSockets().filter(ws => ws !== server);
-    const device = url.searchParams.get('device');
+    let seat = this.seatOf(device);
+    if (!seat) {
+      if (t.seats.length >= TR.MAX_SEATS) {
+        // A seat that has been empty for a minute, and is not in a game, can be taken.
+        const inRound = s => t.round && ['ready', 'playing'].includes(t.phase) && t.round.players.includes(s.seat);
+        const free = t.seats.find(s => !this.connected(s) && now - (s.lastSeen || 0) > TR.DROP_MS && !inRound(s));
+        if (!free) return refuse(4003, 'This table is full. A table seats 4.');
+        t.seats = t.seats.filter(s => s !== free);
+      }
+      const taken = new Set(t.seats.map(s => s.seat));
+      const index = [0, 1, 2, 3].find(i => !taken.has(i));
+      seat = { seat: index, device, name: url.searchParams.get('name') || 'Unregistered Elf', joined: now, lastSeen: now, cookie: null };
+      t.seats.push(seat);
+    } else {
+      seat.name = url.searchParams.get('name') || seat.name;
+    }
+    // The phone that set the table is the host. It takes the role back on
+    // return unless someone else has been handed it and is still here.
+    const current = this.hostSeat();
+    if (!current || (url.searchParams.get('host') === '1' && (current.device === device || !this.connected(current)))) t.hostDevice = device;
     // A device reconnecting replaces its old socket.
-    for (const ws of sockets) if (ws.deserializeAttachment()?.device === device) { try { ws.close(4001, 'replaced'); } catch (_) { /* */ } }
-    const live = this.players().filter(p => p.device !== device);
-    if (live.length >= MAX_PLAYERS) {
-      server.send(JSON.stringify({ type: 'error', error: 'The room is full.' }));
-      server.close(4003, 'The room is full.');
-      return new Response(null, { status: 101, webSocket: client });
-    }
-    const id = crypto.randomUUID().slice(0, 8);
-    // The device that created the room (per the Registry) is the host.
-    const host = url.searchParams.get('host') === '1';
-    server.serializeAttachment({ id, device, name: url.searchParams.get('name'), host, code, tokens: 10, at: Date.now() });
-    server.send(JSON.stringify({ type: 'welcome', id, players: this.publicPlayers() }));
-    this.broadcastPlayers();
+    for (const ws of this.sockets(device)) if (ws !== server) { try { ws.serializeAttachment({}); ws.close(4001, 'replaced'); } catch (_) { /* */ } }
+    server.serializeAttachment({ device, seat: seat.seat, tokens: 10, at: now });
+    seat.lastSeen = now;
+    this.migrateHost();
+    server.send(JSON.stringify({ type: 'welcome', seat: seat.seat, state: this.publicState() }));
+    await this.changed();
+    this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/update', {
+      method: 'POST', body: JSON.stringify({ code: t.code, players: t.seats.filter(s => this.connected(s)).length })
+    }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  players() {
-    return this.ctx.getWebSockets().map(ws => ws.deserializeAttachment()).filter(a => a && a.id);
-  }
-  publicPlayers() { return this.players().map(({ id, name, host }) => ({ id, name, host })); }
-
-  broadcast(message, except) {
-    const text = JSON.stringify(message);
-    for (const ws of this.ctx.getWebSockets()) if (ws !== except) { try { ws.send(text); } catch (_) { /* gone */ } }
-  }
-
-  broadcastPlayers() {
-    const players = this.publicPlayers();
-    this.broadcast({ type: 'players', players });
-    const code = this.players()[0]?.code;
-    if (code) this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/update', {
-      method: 'POST', body: JSON.stringify({ code, players: players.length })
-    }));
-  }
-
-  webSocketMessage(ws, raw) {
+  async webSocketMessage(ws, raw) {
     const me = ws.deserializeAttachment();
-    if (!me?.id) return;
+    if (!me?.device || !this.table) return;
     // Token bucket: about 10 messages per second, 2 KB each.
     const now = Date.now();
     me.tokens = Math.min(10, me.tokens + (now - me.at) / 100);
     me.at = now;
     if (me.tokens < 1 || typeof raw !== 'string' || raw.length > 2048) {
-      ws.send(JSON.stringify({ type: 'error', error: 'slow down' }));
       ws.serializeAttachment(me);
+      this.send(ws, { type: 'error', error: 'slow down' });
       return;
     }
     me.tokens -= 1;
     ws.serializeAttachment(me);
     let msg;
     try { msg = JSON.parse(raw); } catch (_) { return; }
-    if (msg?.type === 'message') this.broadcast({ type: 'message', from: me.id, data: msg.data }, ws);
+    const seat = this.seatOf(me.device);
+    if (!seat) return;
+    seat.lastSeen = now;
+    const err = text => this.send(ws, { type: 'error', error: text });
+    const t = this.table, r = t.round, isHost = me.device === t.hostDevice;
+    switch (msg?.type) {
+      case 'ping': this.send(ws, { type: 'pong', t: msg.t, now }); return;
+      case 'message': this.broadcast({ type: 'message', from: seat.seat, data: msg.data }, ws); return;   // the bell
+      case 'cookie': {
+        const points = TR.packCookie(msg.points);
+        seat.cookie = points;
+        break;
+      }
+      case 'options': {
+        if (!isHost) return err('Only the host can change the table options.');
+        if (!['lobby', 'results'].includes(t.phase)) return err('Table options can change between games.');
+        t.options.santa = !!msg.santa;
+        break;
+      }
+      case 'vote-open': {
+        if (!isHost) return err('Only the host can start the vote.');
+        if (!['lobby', 'results'].includes(t.phase)) return err(t.phase === 'santa' ? 'Wait for Santa After Hours to finish.' : 'A game is already on.');
+        const present = t.seats.filter(s => this.connected(s));
+        if (present.length < 2) return err('A table game needs at least 2 players.');
+        t.voteNo += 1;
+        t.kicks = { voteNo: t.voteNo, used: false };
+        for (const d of Object.keys(t.kicked)) if (t.kicked[d] < t.voteNo) delete t.kicked[d];
+        t.vote = { deadline: now + TR.VOTE_MS, games: TR.tableGames(present.length).map(g => g.id), ballots: {} };
+        t.phase = 'voting';
+        t.santa = null;
+        break;
+      }
+      case 'vote': {
+        if (t.phase !== 'voting') return;
+        const g = GAMES[msg.game];
+        if (!g?.table || !t.vote.games.includes(g.id)) return err('That game is not on the menu.');
+        t.vote.ballots[seat.seat] = {
+          game: g.id,
+          mode: g.table.modes.includes(msg.mode) ? msg.mode : g.table.modes[0],
+          difficulty: g.table.difficulties.some(d => d.id === msg.difficulty) ? msg.difficulty : g.table.difficulty
+        };
+        const present = t.seats.filter(s => this.connected(s));
+        if (present.every(s => t.vote.ballots[s.seat])) this.closeVote();
+        break;
+      }
+      case 'ready': {
+        if (t.phase !== 'ready' || !r?.players.includes(seat.seat)) return;
+        if (!r.ready.includes(seat.seat)) r.ready.push(seat.seat);
+        if (r.players.every(p => r.ready.includes(p) || !this.connectedSeat(p))) this.launchRound();
+        break;
+      }
+      case 'loaded': {
+        if (t.phase !== 'playing' || !r || msg.round !== r.id || !r.players.includes(seat.seat)) return err('That game is over.');
+        if (!r.loaded.includes(seat.seat)) r.loaded.push(seat.seat);
+        if (r.startAt) { this.send(ws, { type: 'start', round: r.id, startAt: r.startAt, now }); break; }
+        if (r.players.every(p => r.loaded.includes(p))) this.startRound();
+        break;
+      }
+      case 'score': {
+        if (t.phase !== 'playing' || !r?.players.includes(seat.seat)) return;
+        const cap = GAMES[r.game] || {};
+        this.broadcast({ type: 'score', seat: seat.seat, nice: clampInt(msg.nice, 0, cap.maxNice || 1000), naughty: clampInt(msg.naughty, 0, cap.maxNaughty || 500) }, ws);
+        return;
+      }
+      case 'result':
+      case 'walkout': {
+        if (t.phase !== 'playing' || !r || msg.round !== r.id || !r.players.includes(seat.seat) || r.results[seat.seat]) return;
+        const g = GAMES[r.game];
+        const nice = Math.round(Number(msg.nice)), naughty = Math.round(Number(msg.naughty));
+        if (msg.type === 'result' && !(nice >= 0 && nice <= g.maxNice && naughty >= 0 && naughty <= g.maxNaughty)) {
+          this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/flag', { method: 'POST', body: JSON.stringify({ code: t.code, device: me.device, game: r.game, nice, naughty }) }));
+          return err('That score is over the game’s limit and was not counted.');
+        }
+        r.results[seat.seat] = msg.type === 'walkout' ? { walkout: true, nice: 0, naughty: clampInt(msg.naughty, 0, g.maxNaughty) }
+          : { nice, naughty, failed: !!msg.failed, bestPossible: clampInt(msg.bestPossible, 0, g.maxNice) };
+        if (!r.finishDeadline) r.finishDeadline = now + TR.FINISH_MS;
+        if (this.roundSettled()) await this.finishRound();
+        break;
+      }
+      case 'pause':
+      case 'resume': {
+        if (!isHost) return err('Only the host can pause the game.');
+        if (t.phase !== 'playing' || !r?.startAt) return;
+        if (msg.type === 'pause' && !r.paused) { r.paused = true; r.pausedAt = now; }
+        else if (msg.type === 'resume' && r.paused) {
+          r.paused = false;
+          if (r.finishDeadline) r.finishDeadline += now - r.pausedAt;
+        } else return;
+        this.broadcast({ type: msg.type, round: r.id, by: seat.seat });
+        break;
+      }
+      case 'kick': {
+        if (!isHost) return err('Only the host can remove a player.');
+        const target = t.seats.find(s => s.seat === Number(msg.seat));
+        if (!target || target.device === me.device) return;
+        if (t.kicks.voteNo === t.voteNo && t.kicks.used) return err('You have used this game’s kick.');
+        t.kicks = { voteNo: t.voteNo, used: true };
+        t.kicked[target.device] = t.voteNo;
+        t.seats = t.seats.filter(s => s !== target);
+        if (r && r.players.includes(target.seat)) {
+          r.players = r.players.filter(p => p !== target.seat);
+          r.kicked = (r.kicked || []).concat(target.seat);
+          delete r.results[target.seat];
+        }
+        for (const sock of this.sockets(target.device)) {
+          this.send(sock, { type: 'kicked', reason: 'The host removed you from this game. You can sit down again when the next vote starts.' });
+          try { sock.serializeAttachment({}); sock.close(4005, 'removed'); } catch (_) { /* gone */ }
+        }
+        if (t.phase === 'playing' && r && this.roundSettled()) await this.finishRound();
+        break;
+      }
+      case 'santa-done': {
+        if (t.phase !== 'santa' || !t.santa || !t.santa.seats.includes(seat.seat)) return;
+        if (!t.santa.done.includes(seat.seat)) t.santa.done.push(seat.seat);
+        if (t.santa.seats.every(p => t.santa.done.includes(p) || !this.connectedSeat(p))) t.phase = 'results';
+        break;
+      }
+      default: return;
+    }
+    await this.changed();
   }
 
-  webSocketClose(ws) {
+  connectedSeat(n) { const s = this.table.seats.find(x => x.seat === n); return !!s && this.connected(s); }
+
+  closeVote() {
+    const t = this.table, present = t.seats.filter(s => this.connected(s));
+    const pick = TR.tally(t.vote.ballots, present.length);
+    if (!pick) { t.phase = 'lobby'; t.vote = null; return; }
+    t.roundNo += 1;
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const players = present.map(s => s.seat).sort((a, b) => a - b);
+    t.round = {
+      id: t.code + '-' + t.roundNo + '-' + seed.toString(36), no: t.roundNo, game: pick.game, mode: pick.mode, difficulty: pick.difficulty, seed,
+      ties: pick.ties, players, ready: [], loaded: [], results: {}, startAt: null, readyDeadline: Date.now() + TR.READY_MS,
+      cookies: pick.game === 'cookie-cutter' ? Object.fromEntries(present.filter(s => s.cookie).map(s => [s.seat, s.cookie])) : null
+    };
+    t.vote.closed = true;
+    t.phase = 'ready';
+  }
+
+  launchRound() {
+    const t = this.table, r = t.round;
+    r.players = r.players.filter(p => this.connectedSeat(p));
+    if (r.players.length < 2) { t.phase = 'lobby'; t.round = null; return; }
+    t.phase = 'playing';
+    r.loadDeadline = Date.now() + TR.LOAD_MS;
+  }
+
+  startRound() {
+    const r = this.table.round;
+    if (r.startAt) return;
+    r.startAt = Date.now() + TR.COUNTDOWN_MS;
+    this.broadcast({ type: 'start', round: r.id, startAt: r.startAt, now: Date.now() });
+  }
+
+  // Everyone in the round has finished, walked out, or dropped for a minute.
+  roundSettled() {
+    const t = this.table, r = t.round, now = Date.now();
+    return r.players.every(p => {
+      if (r.results[p]) return true;
+      const s = t.seats.find(x => x.seat === p);
+      return !s || (!this.connected(s) && now - (s.lastSeen || 0) > TR.DROP_MS);
+    });
+  }
+
+  async finishRound() {
+    const t = this.table, r = t.round;
+    if (t.phase !== 'playing') return;
+    // Who is in the split: everyone who finished or walked out, plus anyone
+    // still connected at the deadline (they count as walking out). A dropped
+    // connection is left out, so the table isn't punished for bad Wi-Fi.
+    const rows = [];
+    for (const p of r.players) {
+      const s = t.seats.find(x => x.seat === p);
+      if (r.results[p]) rows.push({ seat: p, ...r.results[p] });
+      else if (s && this.connected(s)) rows.push({ seat: p, walkout: true, nice: 0, naughty: 0 });
+    }
+    const host = this.hostSeat();
+    const out = TR.split(r.game, r.mode, rows, host ? host.seat : -1, { santa: !!t.options.santa });
+    const nameOf = p => t.seats.find(x => x.seat === p)?.name || 'Someone';
+    t.last = {
+      round: r.id, no: r.no, game: r.game, mode: r.mode, difficulty: r.difficulty,
+      pot: out.pot, share: out.share, leftover: out.leftover, tier: out.tier, bonus: out.bonus, santaOn: !!t.options.santa,
+      // who: the first 8 characters of the player's device id, so a phone can
+      // tell its own row from a later player in the same seat.
+      rows: out.rows.map(x => ({ seat: x.seat, who: (t.seats.find(y => y.seat === x.seat)?.device || '').slice(0, 8), name: nameOf(x.seat), nice: x.nice, naughty: x.naughty, share: x.share, place: x.place,
+        host: x.host, lowest: x.lowest, walkout: !!x.walkout, failed: !!x.failed, bestPossible: x.bestPossible })),
+      dropped: r.players.filter(p => !rows.some(x => x.seat === p)).map(p => ({ seat: p, name: nameOf(p) })),
+      kicked: (r.kicked || []).map(p => ({ seat: p }))
+    };
+    // The night's tally, by seat name.
+    t.tally.rounds += 1;
+    for (const x of t.last.rows) {
+      const k = x.who || String(x.seat);
+      const e = t.tally.players[k] || (t.tally.players[k] = { name: x.name, games: 0, wins: 0, best: 0, santa: 0 });
+      e.name = x.name;
+      e.games += 1;
+      if (r.mode === 'rivalry' && x.place === 1) e.wins += 1;
+      e.best = Math.max(e.best, x.nice);
+      if (x.lowest) e.santa += 1;
+    }
+    if (r.mode === 'effort' && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
+    const lowest = t.last.rows.filter(x => x.lowest).map(x => x.seat);
+    t.santa = lowest.length ? { seats: lowest, done: [], deadline: Date.now() + TR.SANTA_MS } : null;
+    t.phase = lowest.length ? 'santa' : 'results';
+    t.round = null;
+    // The Room files everyone's share with the Registry, so a phone can't
+    // claim a share it didn't get.
+    const runs = [];
+    for (const x of out.rows) {
+      const s = t.seats.find(y => y.seat === x.seat);
+      if (!s) continue;
+      runs.push({ runId: await runIdFor(t.code, r.id, s.device), device: s.device, name: s.name, gameId: r.game, nice: x.share, naughty: x.naughty,
+        own: x.nice, mode: r.mode, difficulty: r.difficulty, failed: !!x.failed, walkout: !!x.walkout });
+    }
+    this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/results', { method: 'POST', body: JSON.stringify({ code: t.code, round: r.id, runs }) }));
+    this.broadcast({ type: 'results', last: t.last, runIds: Object.fromEntries(runs.map(x => [t.seats.find(y => y.device === x.device)?.seat, x.runId])) });
+  }
+
+  async webSocketClose(ws) {
+    const me = ws.deserializeAttachment();
     ws.serializeAttachment({});
     try { ws.close(); } catch (_) { /* already closed */ }
-    this.broadcastPlayers();
+    if (!me?.device || !this.table) return;
+    const seat = this.seatOf(me.device);
+    if (seat) seat.lastSeen = Date.now();
+    await this.changed();
   }
 
-  webSocketError(ws) { this.webSocketClose(ws); }
+  async webSocketError(ws) { await this.webSocketClose(ws); }
+}
+
+function clampInt(v, lo, hi) { const x = Math.round(Number(v) || 0); return Math.max(lo, Math.min(hi, x)); }
+
+// A table run's id: 16 hex characters from the room, round and device, so
+// the Room can file the same run twice without counting it twice.
+async function runIdFor(code, round, device) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('table:' + code + ':' + round + ':' + device));
+  return [...new Uint8Array(digest).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
 }

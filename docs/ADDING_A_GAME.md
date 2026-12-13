@@ -108,6 +108,24 @@ kiosk's `PRIZES`, and the game's opt-in; `npm test` checks the two lists match.
 Ticket achievements live on the Lists page, in Your file. The kiosk copies a
 summary to `xg26.ticketFile` for it.
 
+### Table play (multiplayer)
+
+A game joins the table vote with a `table` entry in `games.js` (players,
+modes, difficulties, a one-line `twist` per mode). The table screen then
+launches it with `XG26.context.table` = `{ code, round, game, mode,
+difficulty, seed, seat, host, santa, players: [{ seat, name }], cookies }`.
+
+- Use `table.seed` for anything random, so every phone gets the same round.
+- `frame({ tableNote(table) {...} })`: one line on the waiting card about
+  this mode. `frame({ onPrime() {...} })`: runs inside the player's *I'm
+  ready* tap, the only moment a phone allows sound to start; unlock audio there.
+- `onStart({ difficulty, options, perks, table })` is called by the Room's
+  clock, not by a tap. Difficulty comes from the vote; no options, no perks.
+- Report the run with `end()` as usual. The bridge sends it to the table and
+  shows the table results card (standings, the pot split, your share); the
+  game shows nothing extra. The frame Menu doesn't pause a table game; only the
+  host can pause it for everyone.
+
 ### Handing off to another game
 
 `XG26.handoff('eula', '../eula/')` sends the player to another game and brings them back to this page when it ends (the other game's Continue returns here, not to the book). On return, `XG26.context.handedBack` holds the other game's result record, or `{ quit: true }` if they left without finishing, and this page's own launch is restored, so its `end()` still counts for the chapter. Orientation uses it for the EULA interruption.

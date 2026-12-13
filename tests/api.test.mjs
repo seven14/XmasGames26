@@ -95,11 +95,11 @@ test('rooms: create, join, relay, close', opts, async () => {
   assert.match(body.code, /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
   const a = socket(body.code, host, 'Host Elf');
   const welcome = await a.next('welcome');
-  assert.equal(welcome.players.find(p => p.id === welcome.id).host, true);
+  assert.equal(welcome.state.seats.find(p => p.seat === welcome.seat).host, true);
   const b = socket(body.code, guest, 'Guest Elf');
   await b.next('welcome');
-  const list = await a.next('players');
-  assert.ok(list.players.length >= 1);
+  const list = await a.next('state');
+  assert.ok(list.state.seats.length >= 1);
   b.send(JSON.stringify({ type: 'message', data: { kind: 'bell' } }));
   const msg = await a.next('message');
   assert.deepEqual(msg.data, { kind: 'bell' });
