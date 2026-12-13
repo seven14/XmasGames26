@@ -9,6 +9,9 @@
  *   window.XG26FS.toggle()   enter or leave real full screen
  *   window.XG26FS.label()    the honest button text for the current state
  *   window.XG26FS.steps()    Add to Home Screen steps for this device
+ *   window.XG26FS.on(fn)     call fn(isFullScreen) whenever full screen
+ *                            starts or ends, however it happened (the
+ *                            toggle, Esc, the back gesture); returns an off()
  *
  * Full screen ends whenever a page changes (book to game and back). If the
  * player turned it on, their next tap on the new page turns it back on.
@@ -92,7 +95,16 @@
     return ['Use the Full screen button, or your browser\'s install option, to play without browser bars.'];
   }
 
-  function onChange() { if (!element() && !standalone()) remember(false); }
+  var listeners = [];
+  function on(fn) {
+    listeners.push(fn);
+    return function off() { listeners = listeners.filter(function (f) { return f !== fn; }); };
+  }
+  function onChange() {
+    if (!element() && !standalone()) remember(false);
+    var now = !!element();
+    listeners.slice().forEach(function (fn) { try { fn(now); } catch (_) {} });
+  }
   document.addEventListener('fullscreenchange', onChange);
   document.addEventListener('webkitfullscreenchange', onChange);
   // Turned on before a page change? The next tap or key brings it back.
@@ -106,5 +118,5 @@
     window.addEventListener('keydown', resume, true);
   }
 
-  window.XG26FS = { mode: mode, active: active, toggle: toggle, enter: enter, leave: leave, label: label, steps: steps, ios: ios, android: android };
+  window.XG26FS = { mode: mode, active: active, toggle: toggle, enter: enter, leave: leave, label: label, steps: steps, on: on, isOn: function () { return !!element(); }, ios: ios, android: android };
 })();
