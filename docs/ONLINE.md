@@ -48,6 +48,10 @@ Best-per-game (not sum of all runs) means grinding one game does not win.
 | GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me, place }`: the top 5 on each list |
 | GET | `/api/lists?list=nice\|naughty&page=&device=` | `{ list, page, pages, per, total, rows: [{ rank, ... }], me, mine }`: the complete list, 50 per page; `mine` is your position and page |
 | GET | `/api/stats` | `{ games: [{ id, title, runs, players }], kiosk: { tickets, players }, nightmare: { runs, players, survived } }`: anonymous popularity for the Games tab, most played first |
+| POST | `/api/book` | `{ device, seen, book: { keys, stamps, own } }` → `{ book: { keys, stamps }, others, reset }`: send this device's copy of the book, get the merged one |
+| POST | `/api/link/new` | `{ device }` → `{ code, expires }`: a 6-character link code, 10 minutes, once |
+| POST | `/api/link/peek` | `{ device, code }` → `{ kind, summary: { name, chapters, nice, naughty } }`: whose book a code opens |
+| POST | `/api/link/claim` | `{ device, code }` → `{ book, others }`: this device now plays that book |
 | POST | `/api/rooms` | `{ device }` → `{ code }` |
 | GET (WS) | `/api/rooms/<CODE>/ws?device=&name=` | relay: `{type:'message', data}` |
 | * | `/api/admin/*` | Bearer `ADMIN_TOKEN` |
@@ -96,3 +100,48 @@ practice runs, failed runs, median and average time per run, average ★ and ◆
 best ★, last played, and the same per difficulty. Usage rows live in the
 `plays` table; `POST /api/scores` accepts entries with `kind` set to
 `practice`, `quit`, `bounce` or `ticket`, which carry no points.
+
+## Carry your profile between devices
+
+No accounts, email or passwords. Every book is kept on the server
+(`books` table, one row per player), so it can be continued elsewhere:
+
+- **Settings → Continue on another device** shows a 6-character code and a
+  plain QR code (no Rudolph). It works once, for 10 minutes; a new code
+  replaces the last. Letters and digits without vowels, 0/O or 1/I.
+- **I already have a book** (on the title page and in Settings, or opened
+  by the QR's `?link=` address) shows whose book the code opens, then asks
+  to continue it. If the device already has a book, the player keeps only
+  one: taking the code's book throws the device's own away (its runs leave
+  the lists when no other device plays it). Books are never added together.
+- **Recovery code**: in the admin console, Recovery code on a player makes an
+  8-character code, once, for 24 hours, for when the old phone is gone. It is
+  written to the event log (`recovery`). The player types it into "I already
+  have a book".
+
+**One player, many devices.** The `devices` table points a device at its
+player. A device with no row is its own player (the id it was born with);
+`seenDevice` adds that row on the first score or book sync. Scores, the
+lists, rank and resets look up the player, so they follow the player across
+devices. Room code still uses the raw device id.
+
+**The book on the server.** `web/src/core/sync.js` merges two copies of the
+same book, on the server and in the book alike: chapters, achievements and
+perks are a union (a perk used on one device is used on all), the kiosk
+ledger keeps each ticket as far as either copy got and never issues an
+earned ticket twice, and the certificate, settings, cookie and ornament go to
+the newest change. The running totals are the sum of each device's own
+share (`counters`), which a device only ever overwrites, so retries never add
+twice. A waiting nightmare and the online switch stay on their own device.
+The book syncs when it opens, every two minutes while open, when it comes
+back into view, and before a link code is made. Two devices offline at once
+can both use the same perk before they sync; after that it shows as used.
+
+**Admin.** Players show a Devices count; open it to see each device, how it
+joined (first device, link code, recovery code) and recent codes. Unlink
+removes a linked device that got the book by mistake: that device starts
+over as a new player, the book stays on the others. A first device can't be
+unlinked (delete the player instead). Delete removes the book and every
+linked device starts over; deleted players' codes stop working and can't be
+reissued. Reset scores also resets the server's copy of the book, and a
+device that has not caught up sends no points until it does.

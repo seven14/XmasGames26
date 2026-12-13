@@ -9,7 +9,8 @@ export const KEYS = {
   outbox: 'xg26.outbox',         // results waiting to be sent to the leaderboard
   settings: 'xg26.settings',     // { muted, musicVolume, reduceMotion, online, tilt, unc }
   launch: 'xg26.launch',         // context handed to a game page by the storybook
-  result: 'xg26.lastResult'      // most recent finished run, read by the storybook on return
+  result: 'xg26.lastResult',     // most recent finished run, read by the storybook on return
+  sync: 'xg26.sync'              // the book on the server: { others, fp, stamps } (see net.syncBook, sync.js)
 };
 
 const memory = new Map(); // fallback when localStorage throws
@@ -203,6 +204,9 @@ export function applyReset(at) {
   write(KEYS.progress, { completed: raw.completed && typeof raw.completed === 'object' ? raw.completed : {}, reset: when });
   remove(KEYS.outbox);
   remove('xg26.place');
+  // The other devices' share of the totals was reset on the server too.
+  const sync = read(KEYS.sync, null);
+  if (sync && typeof sync === 'object') write(KEYS.sync, { ...sync, others: null });
   return true;
 }
 // An admin deleted this player. The book starts over as a new player: a new

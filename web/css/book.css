@@ -267,3 +267,12 @@
 
 .board .pts { margin-left: auto }
 .board .honour { overflow-wrap: normal; word-break: keep-all }
+
+/* Continue on another device (Settings) and "I already have a book". Plain:
+   no ragebait here. The QR is black on white whatever the decay. */
+.link-panel { margin: 10px 0; padding: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--edge) }
+.link-panel[hidden], .have-book[hidden] { display: none }
+.link-code { font: 700 2rem/1.1 var(--mono); letter-spacing: .18em; margin: 6px 0 }
+#link-qr { display: block; background: #fff; width: min(240px, 70vw); height: auto; image-rendering: pixelated; margin: 6px 0 }
+.code-input { font: 700 1.5rem/1 var(--mono); width: 10ch; max-width: 100%; text-transform: uppercase; letter-spacing: .15em; padding: 6px 8px; min-height: 48px; display: block; margin: 4px 0 }
+.have-summary { font-weight: 700 }
