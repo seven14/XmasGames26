@@ -77,7 +77,9 @@ Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`,
 `options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty, grinch}`,
 `ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
 second), `result {round, nice, naughty, failed, bestPossible}`,
-`walkout {round}`, `pause` / `resume` (host), `kick {seat}` (host, once per
+`walkout {round}`, `act {data}` (a move in a shared round, numbered and sent
+to every phone including the sender; a phone reopening the game gets
+`acts {list}`), `pause` / `resume` (host), `kick {seat}` (host, once per
 game), `earn` and `trick {target, trick}` (tricks), `accuse {seat}` (Secret
 Grinch), `santa-done`, and `message {data}` (the bell, passed on as is).
 

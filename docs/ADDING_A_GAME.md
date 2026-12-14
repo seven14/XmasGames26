@@ -129,6 +129,11 @@ difficulty, seed, seat, host, santa, players: [{ seat, name }], cookies }`.
   trick lands (about 4 seconds of trouble, never a lost run). A trick with
   id `fog` is done by the frame for any game. The frame draws the 🎁 button,
   the send panel and the incoming warning.
+- Shared rounds (Returns Desk): `XG26.act(data)` sends a small move to every
+  phone in the round, yours too, and `XG26.on('act', ({ from, data, seq }) => ...)`
+  receives them in one order on every phone. Apply moves only when they come
+  back, never locally first, and every phone stays in step.
+  `context.table.startAt` is the shared start on this phone's clock.
 - Report the run with `end()` as usual. The bridge sends it to the table and
   shows the table results card (standings, the pot split, your share); the
   game shows nothing extra. The frame Menu doesn't pause a table game; only the
