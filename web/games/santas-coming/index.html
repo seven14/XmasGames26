@@ -62,6 +62,17 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
 #objectives{list-style:none;margin:0;padding:6px 9px;font:600 11.5px/1.35 system-ui;background:#0b060acc;border:1px solid #bd925b77;border-radius:6px;max-width:min(42vw,360px);flex:0 1 auto}
 #objectives li[data-state="done"]{color:#ffe2a8}
 #objectives li[data-state="open"]{color:#f8e8cd}
+/* Table play: the round clock, who is still inside, names over elves,
+   the Snitch Bell, and a pale wash while you are a Snitch or have escaped.
+   Every state is spelled out in text, never colour alone. */
+#roster{list-style:none;margin:0;padding:5px 9px;font:600 11px/1.4 system-ui;background:#0b060acc;border:1px solid #bd925b77;border-radius:6px;flex:0 1 auto}
+#roster li[data-state="caught"],#roster li[data-state="gone"]{color:#c9d7e6}
+#roster li[data-state="out"]{color:#ffe2a8}
+#labels span{position:absolute;transform:translate(-50%,-100%);padding:2px 7px;border-radius:4px;background:#0b060ad9;border:1px solid #bd925b88;font:700 12px/1.3 system-ui;color:#f8e8cd;white-space:nowrap}
+#snitch{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));pointer-events:auto;font-size:15px;padding:.8em 1.3em}
+#snitch:disabled{background:#4a3a33;color:#f8e8cd;border-color:#8a6d50;cursor:default}
+#ghostTag{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(12% + 52px);padding:4px 12px;border-radius:4px;background:#0b060ad9;border:1px solid #c9d7e6;font:800 12px/1.3 system-ui;letter-spacing:.14em;color:#e4eef8}
+body[data-ghost="snitch"] #screen::after,body[data-ghost="out"] #screen::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#9fc4e01a 40%,#9fc4e055);mix-blend-mode:screen}
 </style>
 </head>
 <body class="xg26-game" data-xg26-game="silent-halls">
@@ -74,11 +85,16 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
       <div class="stat"><small>Score</small><b id="score" data-ui="score-value">0</b></div>
       <div class="stat"><small>Multiplier</small><b id="mult" data-ui="multiplier-value">1.0×</b></div>
       <div class="stat"><small>Bells</small><b id="bells" data-ui="bell-count">0/3</b></div>
+      <div class="stat" id="clockStat" hidden><small>Time</small><b id="clock" data-ui="round-clock">4:00</b></div>
     </div>
     <ul id="objectives" data-ui="objectives" aria-label="Objectives"></ul>
+    <ul id="roster" data-ui="roster" aria-label="Elves at the table" hidden></ul>
     <div class="meter"><span>Composure</span><div id="track" role="meter" aria-label="Composure" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="fill"></div></div></div>
   </div>
+  <div id="labels" aria-hidden="true"></div>
   <div id="notice" role="status" aria-live="polite" data-ui="notice"></div>
+  <div id="ghostTag" data-ui="ghost-tag" hidden></div>
+  <button id="snitch" type="button" data-ui="snitch-bell" hidden>🔔 Snitch Bell</button>
   <div id="joy" hidden><div id="nub"></div></div>
 </div>
 <main id="panel" data-ui="panel" hidden>

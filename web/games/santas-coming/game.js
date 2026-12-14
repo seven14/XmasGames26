@@ -23,6 +23,13 @@ const OBJECTIVES = [
   { id: 'shave', name: 'Close Shave', line: 'Get within 2 metres of Santa, then get away.', pays: 100 }
 ];
 const LIST_EDIT = 50, LIST_SECONDS = 3;
+// Table play (XG26.context.table). Last Elf Standing is the Sibling Rivalry mode.
+const TABLE = XG?.context?.table || null;
+const AT_TABLE = !!TABLE && TABLE.game === 'santas-coming';
+const ARENA = { round: 240, doorAt: 60, shift: 45, warn: 3, posHz: 8, snitchGap: 10, snitchPay: 50, snitchWindow: 12, speedUp: .05, stale: 3, gone: 15 };
+const ARENA_START = [[-5, 0, -5.6], [5, 0, -5.6], [-5, 0, 6], [5, 0, 6]];   // the foyer's corners
+const SYM = ['●', '▲', '■', '◆'];
+const arena = { seats: [], order: [], names: {}, status: {}, elves: new Map(), cycle: [], me: 0 };
 // Where the room objectives are: room, spot, how close counts.
 const SPOTS = { cookie: { room: 5, p: [.5, 0, 1], r: 1.75 }, list: { room: 3, p: [-3, 0, -4.4], r: 1.35 }, sack: { room: 4, p: [0, 0, 0], r: 2.45 } };
 let muted = !!XG?.context?.settings?.muted;
@@ -629,6 +636,7 @@ function reset(){
   paintObjectives();
   $('panel').hidden=true;$('screen').hidden=false;
   say('Three Golden Bells and one objective open the front door.',3);
+  if(AT_TABLE)arenaReset();
 }
 function paintObjectives(){
   const list=$('objectives');
@@ -714,6 +722,270 @@ function finish(win,reason){
       bells:game.bells,traps:game.traps,objectives:game.objectives.filter(o=>o.done).map(o=>o.id),elapsedMs:Math.round(game.time*1000),bestPossible:1000}
   });
 }
+// ---------- table play: Last Elf Standing ----------
+// Every elf is in the same manor. Positions go through the Room about 8
+// times a second (XG26.pos, not stored); bells, catches, Snitch Bells and
+// escapes are numbered moves (XG26.act), so every phone agrees who got
+// what. Santa runs on the host's phone with the solo chase code; if the
+// host goes quiet, the next seat takes him over. To move Santa to the Room
+// on Cloudflare later, swap arenaRunner() for "never" and feed santa from
+// the Room's own position messages: nothing else here would change.
+function arenaElapsed(){return game.time;}
+// Seconds since the table's shared start, not counting host pauses.
+function arenaClock(){
+  const now=Date.now(),paused=arena.pausedMs+(arena.pausedAt?now-arena.pausedAt:0);
+  return clamp((now-arena.t0-paused)/1000,0,ARENA.round);
+}
+function arenaName(s){return s===arena.me?'You':SYM[s]+' '+(arena.names[s]||'Someone');}
+function arenaLiving(){return arena.seats.filter(s=>arena.status[s]==='in');}
+function arenaReset(){
+  const players=(TABLE.players||[]).slice().sort((a,b)=>a.seat-b.seat);
+  arena.me=TABLE.seat;
+  arena.seats=players.map(p=>p.seat);
+  if(!arena.seats.includes(arena.me))arena.seats.push(arena.me);
+  arena.names=Object.fromEntries(players.map(p=>[p.seat,p.name]));
+  const host=players.find(p=>p.host)?.seat??(TABLE.host?arena.me:arena.seats[0]);
+  arena.order=[host,...arena.seats.filter(s=>s!==host)];
+  arena.status=Object.fromEntries(arena.seats.map(s=>[s,'in']));
+  arena.elves=new Map();
+  for(const s of arena.seats)if(s!==arena.me)arena.elves.set(s,{seat:s,room:0,p:ARENA_START[arena.seats.indexOf(s)%4].slice(),tp:null,yaw:0,sprint:false,seen:0,stride:0});
+  arena.cycle=rooms.map(()=>0);
+  Object.assign(arena,{pendingBell:-1,pendingAt:0,sent:0,snitchReady:0,rung:{},catching:{},snitchPays:0,ended:false,warned:-1,runner:null,santaAt:0,santaTo:null,outAt:null});
+  const start=ARENA_START[arena.seats.indexOf(arena.me)%4];
+  Object.assign(player,{room:0,p:clearOf(0,start,.3),yaw:Math.atan2(-start[0],start[2])});
+  Object.assign(santa,{room:4,p:clearOf(4,[3.6,0,3.6],.35),yaw:-Math.PI*.75,alert:0,route:0,last:null,wait:0,
+    speed:1+ARENA.speedUp*Math.max(0,arena.seats.length-1)});
+  // The clock runs from the table's shared start, so a phone that reopens
+  // the game mid-round lands at the same moment as everyone else.
+  Object.assign(arena,{t0:TABLE.startAt||Date.now(),pausedMs:0,pausedAt:0});
+  game.time=arenaClock();
+  game.route=Math.floor(game.time/ARENA.shift);
+  $('objectives').hidden=true;$('roster').hidden=false;
+  $('clockStat').hidden=false;
+  paintArena();
+  say('Last Elf Standing: ring the most bells, then get out. The door opens at one minute.',4);
+}
+// Which phone runs Santa: the host, or the next seat if the host goes quiet.
+function arenaRunner(){
+  const now=performance.now();
+  for(const s of arena.order){
+    if(s===arena.me)return s;
+    const e=arena.elves.get(s);
+    if(e&&now-e.seen<ARENA.stale*1000)return s;
+  }
+  return arena.me;
+}
+function arenaSanta(dt,heard){
+  const runner=arenaRunner();
+  if(runner!==arena.runner){
+    // Taking Santa over: start from where he was last seen, calm.
+    if(arena.runner!==null&&runner===arena.me){santa.alert=0;santa.last=null;santa.route=0;}
+    arena.runner=runner;
+  }
+  if(runner===arena.me){
+    const targets=[];
+    if(arena.status[arena.me]==='in')targets.push({room:player.room,p:player.p,heard,self:true,seat:arena.me});
+    for(const e of arena.elves.values())if(arena.status[e.seat]==='in'&&e.tp)targets.push({room:e.room,p:e.p,heard:e.sprint,seat:e.seat});
+    // A Snitch Bell pulls him toward the rung elf.
+    const ring=Object.values(arena.rung).filter(x=>x.pull>game.time).sort((a,b)=>b.at-a.at)[0];
+    if(ring&&!santa.alert){const t=ring.target===arena.me?{room:player.room,p:player.p}:arena.elves.get(ring.target);if(t){santa.alert=3.5;santa.last={room:t.room,p:t.p.slice()};}}
+    const sees=ai(dt,targets);
+    // Catches are decided here, so only one phone ever calls them.
+    for(const t of targets){
+      if(t.room===santa.room&&Math.hypot(...sub(t.p,santa.p))<.76&&visible(santa.room,santa.p,t.p))arenaCatch(t.seat,'caught');
+    }
+    return sees;
+  }
+  // Someone else runs him: ease toward the latest position they sent.
+  if(arena.santaTo){
+    const to=arena.santaTo;
+    if(to.room!==santa.room||Math.hypot(...sub(to.p,santa.p))>4){santa.room=to.room;santa.p=to.p.slice();}
+    else{
+      const before=santa.p;
+      santa.p=add(santa.p,scale(sub(to.p,santa.p),1-Math.exp(-dt*10)));
+      santa.v=scale(sub(santa.p,before),1/Math.max(dt,1e-3));
+    }
+    santa.yaw=to.yaw;santa.alert=to.alert;
+  }
+  return false;
+}
+function arenaCatch(seat,why){
+  if(arena.status[seat]!=='in'||game.time-(arena.catching[seat]||-9)<1.5)return;
+  arena.catching[seat]=game.time;
+  const ring=arena.rung[seat];
+  const by=ring&&game.time-ring.at<ARENA.snitchWindow?ring.by:null;
+  XG.act({k:'catch',seat,why,by});
+}
+function arenaTakeBell(room){
+  if(arena.pendingBell===room&&performance.now()-arena.pendingAt<1500)return;
+  arena.pendingBell=room;arena.pendingAt=performance.now();
+  XG.act({k:'bell',room,c:arena.cycle[room],m:Math.round(game.mult*10)});
+}
+function arenaEscape(){
+  if(arena.status[arena.me]!=='in'||arena.outAt!==null)return;
+  arena.outAt=game.time;
+  XG.act({k:'out'});
+}
+function arenaSnitch(){
+  if(arena.status[arena.me]!=='caught'||game.time<arena.snitchReady)return;
+  const target=arenaSnitchTarget();
+  if(target==null){say('No elf close enough to snitch on. Find one in this room.',2.2);return;}
+  arena.snitchReady=game.time+ARENA.snitchGap;
+  XG.act({k:'snitch',target});
+}
+// The nearest living elf in this room, within 8 metres.
+function arenaSnitchTarget(){
+  let best=null,min=8;
+  for(const e of arena.elves.values()){
+    if(arena.status[e.seat]!=='in'||e.room!==player.room||!e.tp)continue;
+    const d=Math.hypot(...sub(e.p,player.p));
+    if(d<min){min=d;best=e.seat;}
+  }
+  return best;
+}
+function arenaAct({from,data}){
+  if(!AT_TABLE||!data||game.mode==='loading')return;
+  const k=data.k;
+  if(k==='bell'){
+    const room=data.room|0;
+    if(arena.pendingBell===room&&from===arena.me)arena.pendingBell=-1;
+    if(!rooms[room]||found[room]||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
+    found[room]=true;arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
+    if(from===arena.me){
+      game.bells++;
+      const earned=Math.round(BELL*clamp((data.m|0)/10,1,5));
+      game.score+=earned;audio?.pickup();emitScore();
+      say(`+${earned.toLocaleString()}`+(game.bells===3?(arenaElapsed()<ARENA.doorAt?' · Three bells. The door opens at one minute.':' · Three bells. The front door is open to you.'):''));
+    }else{
+      if(player.room===room)say(arenaName(from)+' took this room’s bell.',2);
+      arena.bells=arena.bells||{};arena.bells[from]=(arena.bells[from]||0)+1;
+    }
+  }else if(k==='catch'){
+    const seat=data.seat|0;
+    if(arena.status[seat]!=='in')return;
+    arena.status[seat]='caught';
+    if(data.by===arena.me&&seat!==arena.me){
+      arena.snitchPays++;game.score+=ARENA.snitchPay;emitScore();
+      say(`Your Snitch Bell got ${arenaName(seat)} caught · +${ARENA.snitchPay}`,3);
+    }
+    if(seat===arena.me){
+      game.caught=true;audio?.stinger();emitScore();
+      arena.snitchReady=game.time+3;
+      say(data.why==='composure'?'Composure lost. You’re a Snitch now: ring a Snitch Bell near an elf to send Santa after them.':'Santa caught you. You’re a Snitch now: ring a Snitch Bell near an elf to send Santa after them.',4.5);
+    }else say(arenaName(seat)+(data.why==='composure'?' lost their composure.':' was caught by Santa.')+' They’re a Snitch now.',3);
+    santa.alert=0;santa.last=null;
+  }else if(k==='out'){
+    if(arena.status[from]!=='in')return;
+    arena.status[from]='out';
+    if(from===arena.me){
+      game.escapeBonus=ESCAPE_BONUS;game.score+=ESCAPE_BONUS;emitScore();
+      say(`You escaped · +${ESCAPE_BONUS}. You can watch the others until the round ends.`,4);
+    }else say(arenaName(from)+' escaped through the front door.',3);
+  }else if(k==='snitch'){
+    const target=data.target|0;
+    if(arena.status[from]!=='caught'||arena.status[target]!=='in')return;
+    arena.rung[target]={by:from,target,at:game.time,pull:game.time+5};
+    const where=target===arena.me?player.room:arena.elves.get(target)?.room;
+    if(where===player.room)audio?.jingle(0,1);
+    say(target===arena.me?arenaName(from)+' rang a Snitch Bell on you. Santa is coming.':arenaName(from)+' rang a Snitch Bell on '+arenaName(target)+'.',3);
+  }
+  paintArena();
+}
+function arenaPos({from,data}){
+  if(!AT_TABLE||!data||from===arena.me)return;
+  const e=arena.elves.get(from);
+  if(!e)return;
+  const p=[Number(data.x)||0,0,Number(data.z)||0],room=clamp(data.r|0,0,rooms.length-1);
+  if(e.room!==room||!e.tp){e.room=room;e.p=p.slice();}
+  if(arena.status[from]==='gone')arena.status[from]='in';
+  e.tp=p;e.yaw=Number(data.y)||0;e.sprint=!!data.sp;e.seen=performance.now();
+  if(Array.isArray(data.s)&&from===arenaRunner()){
+    const [r,x,z,yaw,alert]=data.s.map(Number);
+    arena.santaTo={room:clamp(r|0,0,rooms.length-1),p:[x||0,0,z||0],yaw:yaw||0,alert:alert||0};
+  }
+}
+function arenaStep(dt,running){
+  const t=arenaElapsed();
+  // The manor rearranges for everyone at once, on the shared clock.
+  const route=Math.floor(t/ARENA.shift);
+  const warnAt=(route+1)*ARENA.shift-ARENA.warn;
+  if(t>=warnAt&&arena.warned!==route+1){arena.warned=route+1;say('The manor shifts in 3 seconds. Mind the doorways.',2.6);}
+  if(route!==game.route){
+    game.route=route;
+    const fade=$('fade');
+    if(!reducedEffects){fade.classList.add('on');setTimeout(()=>fade.classList.remove('on'),320);}
+    say('The manor rearranges itself.',2);
+  }
+  // Ease the other elves toward their last reported spot.
+  const now=performance.now();
+  for(const e of arena.elves.values()){
+    if(!e.tp)continue;
+    const before=e.p;
+    e.p=add(e.p,scale(sub(e.tp,e.p),1-Math.exp(-dt*10)));
+    e.stride+=Math.hypot(...sub(e.p,before))*6;
+    // A phone silent for 15 seconds has left; it no longer holds the round open.
+    if(arena.status[e.seat]==='in'&&now-e.seen>ARENA.gone*1000&&t>ARENA.gone)arena.status[e.seat]='gone';
+  }
+  if(now-arena.sent>1000/ARENA.posHz){
+    arena.sent=now;
+    const d={r:player.room,x:+player.p[0].toFixed(2),z:+player.p[2].toFixed(2),y:+player.yaw.toFixed(2),sp:running?1:0};
+    if(arena.runner===arena.me)d.s=[santa.room,+santa.p[0].toFixed(2),+santa.p[2].toFixed(2),+santa.yaw.toFixed(2),+santa.alert.toFixed(1)];
+    XG.pos?.(d);
+  }
+  const left=Math.max(0,Math.ceil(ARENA.round-t));
+  $('clock').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  const btn=$('snitch');
+  if(arena.status[arena.me]==='caught'){
+    btn.hidden=false;
+    const wait=Math.ceil(arena.snitchReady-game.time);
+    btn.disabled=wait>0;
+    btn.textContent=wait>0?'Snitch Bell · '+wait+' s':'🔔 Snitch Bell';
+  }else btn.hidden=true;
+  if(!arenaLiving().length||t>=ARENA.round)arenaEnd();
+}
+function paintArena(){
+  const me=arena.status[arena.me];
+  document.body.dataset.ghost=me==='caught'?'snitch':me==='out'?'out':'';
+  $('ghostTag').textContent=me==='caught'?'SNITCH · Santa can’t see you':me==='out'?'ESCAPED · watching':'';
+  $('ghostTag').hidden=me==='in';
+  $('roster').replaceChildren(...arena.seats.map(s=>{
+    const li=document.createElement('li');
+    const st=arena.status[s];
+    li.dataset.state=st;
+    li.textContent=SYM[s]+' '+(s===arena.me?'You':arena.names[s]||'Someone')+' · '+(st==='in'?'inside':st==='out'?'escaped':st==='caught'?'Snitch':'left');
+    return li;
+  }));
+}
+function arenaEnd(){
+  if(arena.ended)return;
+  arena.ended=true;game.ended=true;
+  const st=arena.status[arena.me];
+  const win=st==='out';
+  // An elf still inside at the end counts as caught.
+  if(st==='in'){game.caught=true;arena.status[arena.me]='caught';}
+  game.mode=win?'escaped':'caught';
+  clearControls();
+  if(document.pointerLockElement===canvas)document.exitPointerLock();
+  audio?.set(0,false);
+  $('snitch').hidden=true;
+  const reason=win?'Escaped':st==='in'?'Still inside at the bell':'Caught';
+  XG?.end({
+    nice:Math.min(1000,game.score),
+    naughty:naughty(),
+    title:win?'You escaped.':'Ho, ho, no.',
+    summary:win?'Out the front door with '+game.bells+' bells.':reason+'. Santa kept you for the night.',
+    lines:[
+      ['Outcome',reason],
+      ['Golden Bells',String(game.bells)],
+      ...(win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
+      ...(arena.snitchPays?[['Snitch Bells that landed',arena.snitchPays+' · +'+arena.snitchPays*ARENA.snitchPay]]:[]),
+      ['★ Nice points',game.score.toLocaleString()],
+      ['Traps sprung',String(game.traps)]
+    ],
+    details:{gameId:'santas-coming',difficulty:'manor',table:'last-elf',outcome:win?'escaped':'caught',reason,failed:!win,
+      bells:game.bells,traps:game.traps,snitched:arena.snitchPays,elapsedMs:Math.round(game.time*1000),bestPossible:1000}
+  });
+}
 function targetDoor(source,sprinting=false){
   const i=portals.indexOf(source);
   return portals[i===3&&sprinting?2:routes[game.route % routes.length][i]];
@@ -788,12 +1060,14 @@ function release(e){
   if(e.pointerType==='mouse')controls.mouseDrag=false;
 }
 for(const name of ['pointerup','pointercancel','lostpointercapture'])addEventListener(name,release);
-const gameKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','KeyQ']);
+const gameKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','KeyQ','KeyE']);
 addEventListener('keydown',e=>{
   if(game.mode!=='playing'||!gameKeys.has(e.code))return;
   e.preventDefault();controls.keys.add(e.code);
   if(e.code==='KeyQ'&&!e.repeat)look(Math.PI,0);
+  if(e.code==='KeyE'&&!e.repeat&&AT_TABLE)arenaSnitch();
 });
+$('snitch').addEventListener('click',()=>{if(game.mode==='playing'&&AT_TABLE)arenaSnitch();});
 addEventListener('keyup',e=>controls.keys.delete(e.code));
 addEventListener('blur',clearControls);
 portrait.addEventListener('change',clearControls);
@@ -923,18 +1197,27 @@ function nearDoor(p,radius=1.25){
   const offset=sub(player.p,p.p);
   return player.room===p.room&&dot(offset,p.n)>=0&&dot(offset,p.n)<radius&&Math.abs(dot(offset,p.t))<p.width/2+.12;
 }
-function ai(dt,heard){
-  const distance=Math.hypot(...sub(player.p,santa.p));
-  const delta=unit(sub(player.p,santa.p));
-  const same=player.room===santa.room;
-  const clear=same&&visible(santa.room,santa.p,player.p);
-  const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),delta)>.48);
-  if(sees||(same&&heard&&distance<17)){
-    santa.alert=sees?4.6:3.5;
-    santa.last={room:player.room,p:player.p.slice()};
+// targets: the elves Santa can chase, [{room, p, heard, self}]. Solo it is
+// just the player; at a table the phone running Santa passes every elf
+// still inside. Returns whether he sees this phone's player.
+function ai(dt,targets){
+  let best=null;
+  for(const t of targets){
+    const distance=Math.hypot(...sub(t.p,santa.p));
+    const same=t.room===santa.room;
+    const clear=same&&visible(santa.room,santa.p,t.p);
+    const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),unit(sub(t.p,santa.p)))>.48);
+    const hears=same&&t.heard&&distance<17;
+    if(!sees&&!hears)continue;
+    if(!best||(sees&&!best.sees)||(sees===best.sees&&distance<best.distance))best={t,sees,distance};
+  }
+  if(best){
+    santa.alert=best.sees?4.6:3.5;
+    santa.last={room:best.t.room,p:best.t.p.slice()};
   }else{
     santa.alert=Math.max(0,santa.alert-dt);
   }
+  const sees=!!(best&&best.sees),same=!!(santa.last&&santa.last.room===santa.room);
   let goal, chase=santa.alert>0&&santa.last;
   const roomBefore=santa.room;
   if(chase){
@@ -954,10 +1237,10 @@ function ai(dt,heard){
     const desired=heading(dir),turn=Math.atan2(Math.sin(desired-santa.yaw),Math.cos(desired-santa.yaw));
     santa.yaw+=clamp(turn,-dt*7.8,dt*7.8);
   }
-  santa.v=scale(dir,chase?3.05:santa.wait>0?0:1.42);
+  santa.v=scale(dir,(chase?3.05:santa.wait>0?0:1.42)*(santa.speed||1));
   moveActor(santa,dt,false);
   if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;}
-  return sees;
+  return !!(best&&best.sees&&best.t.self);
 }
 function santaRelative(){
   if(player.room===santa.room){
@@ -979,7 +1262,9 @@ function santaRelative(){
   return result;
 }
 function simulation(dt){
-  game.time+=dt;
+  // At a table the clock is the shared one, so a slow phone never falls
+  // behind on the rearranges or the end of the round.
+  if(AT_TABLE)game.time=arenaClock();else game.time+=dt;
   const pressing=(a,b)=>+(controls.keys.has(a)||controls.keys.has(b));
   const x=controls.x+pressing('KeyD','ArrowRight')-pressing('KeyA','ArrowLeft');
   const z=-controls.y+pressing('KeyW','ArrowUp')-pressing('KeyS','ArrowDown');
@@ -1007,14 +1292,15 @@ function simulation(dt){
     }
   }else game.step=Math.min(game.step,game.time+.10);
   game.bob+=( (moving?(running?.046:.022):0)-game.bob)*ease;
-  const sees=ai(dt,heard);
+  const sees=AT_TABLE?arenaSanta(dt,heard):ai(dt,[{room:player.room,p:player.p,heard,self:true}]);
   const rel=santaRelative();
   const delta=rel?sub(rel.p,player.p):[0,0,99];
   const distance=Math.hypot(...delta);
   const direct=rel?.clear&&distance<20&&dot(forward(player.yaw,player.pitch),unit(add(delta,[0,.24,0])))>.968;
   const danger=distance<6||direct;
-  game.mult=clamp(game.mult+dt*(danger?1.72:-.67),1,5);
-  game.composure=clamp(game.composure+dt*(danger?-(direct?.17:.12):.115),0,1);
+  const ghost=AT_TABLE&&arena.status[arena.me]!=='in';
+  game.mult=clamp(game.mult+dt*(danger&&!ghost?1.72:-.67),1,5);
+  game.composure=ghost?1:clamp(game.composure+dt*(danger?-(direct?.17:.12):.115),0,1);
   const proximity=clamp((20-distance)/16,0,1);
   game.tension=clamp(proximity+(sees?.28:0)+(1-game.composure)*.49,0,1);
   game.nearby=clamp((9-distance)/8,0,1);
@@ -1023,14 +1309,18 @@ function simulation(dt){
     game.jingle=game.time+1.05+(1-game.tension)*2.3;
   }
   audio?.set(game.tension,true);
-  if(game.composure<=0||(player.room===santa.room&&distance<.76&&rel?.clear)){
+  if(AT_TABLE){
+    if(!ghost&&game.composure<=0)arenaCatch(arena.me,'composure');
+  }else if(game.composure<=0||(player.room===santa.room&&distance<.76&&rel?.clear)){
     audio?.stinger();game.caught=true;finish(false,game.composure<=0?'Composure lost':'Santa caught you');return;
   }
   const r=rooms[player.room];
   for(let i=0;i<found.length;i++){
     if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i)say('A Golden Bell rings back into place.',2.2);}
   }
-  if(!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
+  if(AT_TABLE){
+    if(!ghost&&!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
+  }else if(!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
     found[player.room]=true;game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
     const earned=Math.round(BELL*game.mult);
     game.score+=earned;audio?.pickup();emitScore();
@@ -1043,7 +1333,8 @@ function simulation(dt){
       `+${earned.toLocaleString()} · Something in the manor shifts.`);
     if(!game.sprintedHere)complete('light');
   }
-  objectives(dt,distance,!!rel?.clear,running);
+  if(AT_TABLE)arenaStep(dt,running);
+  else objectives(dt,distance,!!rel?.clear,running);
   // Cleaner room changes: rearrange only when the player is clear of every
   // doorway, behind a short fade, so no portal changes under your feet.
   if(game.pendingRoute!==null&&!roomDoors[player.room].some(p=>nearDoor(p,3))){
@@ -1052,18 +1343,20 @@ function simulation(dt){
     game.route=game.pendingRoute;game.pendingRoute=null;
     say('The manor rearranges itself.',2);
   }
-  if(nearDoor(decoy)&&game.fakeAt===null){
+  if(!ghost&&nearDoor(decoy)&&game.fakeAt===null){
     game.fakeAt=game.time;game.traps++;emitScore();say('Santa: “Naughty List. You read the sign, at least.”',3.6);
     audio?.stinger();
     if(santa.room===1){santa.alert=4.5;santa.last={room:1,p:player.p.slice()};}
   }
-  if(nearDoor(front)){
+  if(AT_TABLE)game.unlocked=game.bells>=3&&arenaElapsed()>=ARENA.doorAt;
+  if(!ghost&&nearDoor(front)){
     if(game.unlocked){
       if(game.exitAt===null){game.exitAt=game.time;audio?.pickup();}
-      if(game.time-game.exitAt>.44&&nearDoor(front,.66))finish(true);
+      if(game.time-game.exitAt>.44&&nearDoor(front,.66)){if(AT_TABLE)arenaEscape();else finish(true);}
     }else if(game.time-game.doorHint>3.5){
       game.doorHint=game.time;
-      say(game.bells>=3?'The front door needs one objective done too.':'The front door needs three Golden Bells and one objective.');
+      say(AT_TABLE?(arenaElapsed()<ARENA.doorAt?'The front door opens at the one minute mark.':'The front door needs three Golden Bells.')
+        :game.bells>=3?'The front door needs one objective done too.':'The front door needs three Golden Bells and one objective.');
     }
   }
   if(game.time>game.notice)$('notice').style.opacity='0';
@@ -1225,6 +1518,31 @@ function santaMesh(g,time){
   g.lathe(x,2.06+bob,z,[[.30,0],[.267,.116],[.169,.234],[.077,.34],[0,.39]],M.velvet);
   g.orb(...local(.06,2.44+bob,-.035),.102,M.snow);
 }
+// Another elf at the table: green tunic, red hat, and their seat shape
+// floating above the hat (● ▲ ■ ◆), so nobody is told apart by colour.
+// Snitches and escaped elves are drawn in pale ice light.
+function elfMesh(g,e,time){
+  const [x,,z]=e.p,ghost=arena.status[e.seat]!=='in';
+  const f=forward(e.yaw),right=cross(f,up);
+  const local=(u,y,d)=>add([x,y,z],add(scale(f,d),scale(right,u)));
+  const walk=Math.sin(e.stride)*.16,bob=Math.abs(walk)*.15+(ghost?.18+Math.sin(time*2.2)*.06:0);
+  const body=ghost?M.ice:M.jade,hat=ghost?M.ice:M.ruby,skin=ghost?M.ice:M.skin;
+  for(const s of [-1,1]){
+    g.box(...local(s*.11,.2+bob,s*walk*.6),.14,.4,.15,ghost?M.ice:M.coal,e.yaw);
+    g.box(...local(s*.28,.78+bob,-s*walk*.4),.12,.4,.13,body,e.yaw);
+  }
+  g.lathe(x,.38+bob,z,[[0,0],[.3,0],[.27,.38],[.2,.62],[0,.66]],body,12);
+  g.lathe(x,.52+bob,z,[[.285,0],[.3,.03],[.29,.08]],ghost?M.ice:M.brass,12);
+  g.orb(x,1.18+bob,z,.2,skin);
+  g.lathe(x,1.3+bob,z,[[.23,0],[.2,.12],[.1,.34],[0,.5]],hat,10);
+  g.orb(x,1.83+bob,z,.06,M.snow);
+  // The seat shape, slowly turning above the head.
+  const y=2.12+bob,spin=time*1.6,shape=e.seat%4;
+  if(shape===0)g.orb(x,y,z,.13,M.gold);
+  else if(shape===1)g.lathe(x,y-.1,z,[[0,0],[.17,0],[0,.24]],M.gold,3,spin);
+  else if(shape===2)g.box(x,y,z,.22,.22,.22,M.gold,spin);
+  else g.lathe(x,y-.15,z,[[0,0],[.15,.15],[0,.3]],M.gold,4,spin);
+}
 function doorPanel(g,p,opened){
   const w=p.width,h=p.height;
   const hinge=pointOn(p,-w/2,0,.073),t=add(scale(p.t,Math.cos(opened)),scale(p.n,Math.sin(opened)));
@@ -1241,6 +1559,7 @@ function animationMesh(idx,time){
   const g=new Mesh();
   if(!found[idx])bellMesh(g,rooms[idx],time);
   if(santa.room===idx)santaMesh(g,time);
+  if(AT_TABLE)for(const e of arena.elves.values())if(e.tp&&e.room===idx&&arena.status[e.seat]!=='gone')elfMesh(g,e,time);
   if(idx===0){
     opening(g,front,M.void,-.04);
     const open=game.exitAt==null?0:clamp((time-game.exitAt)*2.75,0,1)*1.42;
@@ -1287,6 +1606,13 @@ function render(){
     for(const n of g.data)dynamicData.push(n);
     return range;
   });
+  // Other elves at a table add geometry: grow the animated buffer when it runs out.
+  const bytes=dynamicData.length*4;
+  if(bytes>gpu.dynamic.size){
+    gpu.dynamic.destroy();
+    gpu.dynamic=device.createBuffer({size:Math.ceil(bytes*1.5/65536)*65536,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+    for(const range of ranges)range.buffer=gpu.dynamic;
+  }
   device.queue.writeBuffer(gpu.dynamic,0,new Float32Array(dynamicData));
   device.queue.writeBuffer(gpu.fx,0,new Float32Array([clamp((.68-(game.composure??1))/.68,0,1),game.nearby||0,0,0]));
   const encoder=device.createCommandEncoder();
@@ -1319,6 +1645,27 @@ function render(){
   const post=encoder.beginRenderPass({colorAttachments:[{view:gpu.context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
   post.setPipeline(gpu.screen);post.setBindGroup(0,gpu.postGroup);post.draw(3);post.end();
   device.queue.submit([encoder.finish()]);
+  if(AT_TABLE)arenaLabels(eye,dir,aspect);
+}
+// Names above the other elves in your room (plain DOM text, always readable).
+function arenaLabels(eye,dir,aspect){
+  const box=$('labels'),right=unit(cross(dir,up)),sky=cross(right,dir),f=1/Math.tan(1.12/2);
+  const want=[];
+  for(const e of arena.elves.values()){
+    if(!e.tp||e.room!==player.room||arena.status[e.seat]==='gone')continue;
+    const p=add(e.p,[0,2.45,0]),v=sub(p,eye),depth=dot(v,dir);
+    if(depth<.3||depth>22||!visible(player.room,player.p,e.p))continue;
+    const sx=dot(v,right)*f/aspect/depth,sy=dot(v,sky)*f/depth;
+    if(Math.abs(sx)>1.1||Math.abs(sy)>1.1)continue;
+    const st=arena.status[e.seat];
+    want.push({text:SYM[e.seat]+' '+(arena.names[e.seat]||'Someone')+(st==='caught'?' · Snitch':st==='out'?' · out':''),x:(sx+1)/2*100,y:(1-sy)/2*100});
+  }
+  while(box.children.length<want.length)box.append(document.createElement('span'));
+  [...box.children].forEach((n,i)=>{
+    const w=want[i];
+    n.hidden=!w;
+    if(w){if(n.textContent!==w.text)n.textContent=w.text;n.style.left=w.x+'%';n.style.top=w.y+'%';}
+  });
 }
 let last=0,previouslyActive=false;
 function loop(now){
@@ -1355,7 +1702,7 @@ if(framed){
   frameApi=XG.frame({
     title:'Santa’s Coming',
     pitch:'Collect Golden Bells and finish an objective in a six-room manor that rearranges itself, then find the real front door. Santa is home.',
-    difficulties:[{id:'manor',label:'The Manor · one run'}],
+    difficulties:[{id:'manor',label:AT_TABLE?'The Manor · 4 min':'The Manor · one run'}],
     difficulty:'manor',
     offset:false,
     howTo:{
@@ -1381,14 +1728,21 @@ if(framed){
         c.restore();
       }
     },
+    tableNote:()=>'Last Elf Standing: everyone is in the same manor with one Santa. Ring the most bells; the front door opens at one minute for anyone with 3 bells. Caught elves come back as Snitches and can ring a Snitch Bell near a living elf (50 points if Santa catches them). The manor rearranges for everyone every 45 seconds. 4 minutes.',
+    onPrime:()=>startAudio(),
     onStart:()=>enter(),
     onPause:()=>{
+      if(AT_TABLE&&!arena.pausedAt)arena.pausedAt=Date.now();
       if(game.mode==='playing'){game.mode='paused';clearControls();audio?.set(0,false);}
       if(document.pointerLockElement===canvas)document.exitPointerLock();
     },
-    onResume:()=>{ if(game.mode==='paused'){game.mode='playing';last=performance.now();} },
+    onResume:()=>{
+      if(AT_TABLE&&arena.pausedAt){arena.pausedMs+=Date.now()-arena.pausedAt;arena.pausedAt=0;}
+      if(game.mode==='paused'){game.mode='playing';last=performance.now();}
+    },
     onRestart:()=>{ game.mode='title';$('screen').hidden=true; }
   });
+  if(AT_TABLE){XG.on('act',arenaAct);XG.on('pos',arenaPos);}
 }
 const SKIP_TEXT='Santa’s Coming runs on WebGPU, and this phone’s browser has never heard of it. Santa has, though. He is disappointed.';
 try{
@@ -1408,4 +1762,4 @@ try{
     if(pendingStart||!framed){pendingStart=false;if(!framed){$('panel').hidden=false;$('start').onclick=enter;}else enter();}
   }
 }catch(error){fail(error);}
-window.__sc={player,game,rooms,santa,controls,simulation,reset}; // QA hooks
+window.__sc={player,game,rooms,santa,controls,simulation,reset,arena,arenaRunner}; // QA hooks

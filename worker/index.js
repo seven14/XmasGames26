@@ -894,7 +894,7 @@ export class Room {
     const t = this.table, r = t.round;
     return {
       code: t.code, phase: t.phase, options: t.options, voteNo: t.voteNo, now: Date.now(),
-      seats: t.seats.map(s => ({ seat: s.seat, name: s.name, host: s.device === t.hostDevice, connected: this.connected(s), cookie: !!s.cookie, badges: s.badges || null }))
+      seats: t.seats.map(s => ({ seat: s.seat, name: s.name, host: s.device === t.hostDevice, connected: this.connected(s), cookie: !!s.cookie, badges: s.badges || null, webgpu: s.webgpu ?? null }))
         .sort((a, b) => a.seat - b.seat),
       vote: t.vote && { deadline: t.vote.deadline, games: t.vote.games, ballots: t.vote.ballots },
       round: r && {
@@ -1031,8 +1031,26 @@ export class Room {
   async webSocketMessage(ws, raw) {
     const me = ws.deserializeAttachment();
     if (!me?.device || !this.table) return;
-    // Token bucket: about 10 messages per second, 2 KB each.
     const now = Date.now();
+    // Live positions (Santa's Coming): relayed to the other phones in the
+    // round and never stored, with their own bucket (12 a second) so they
+    // don't eat into the moves'.
+    if (typeof raw === 'string' && raw.startsWith('{"type":"pos"')) {
+      me.ptokens = Math.min(12, (me.ptokens ?? 12) + (now - (me.pat || now)) / 80);
+      me.pat = now;
+      if (me.ptokens < 1 || raw.length > 512) { ws.serializeAttachment(me); return; }
+      me.ptokens -= 1;
+      ws.serializeAttachment(me);
+      const t = this.table, r = t.round, seat = this.seatOf(me.device);
+      if (!seat || t.phase !== 'playing' || !r?.startAt || now < r.startAt || r.paused || !r.players.includes(seat.seat)) return;
+      let msg;
+      try { msg = JSON.parse(raw); } catch (_) { return; }
+      if (!msg.d || typeof msg.d !== 'object' || Array.isArray(msg.d)) return;
+      seat.lastSeen = now;
+      this.broadcast({ type: 'pos', round: r.id, from: seat.seat, d: msg.d }, ws);
+      return;
+    }
+    // Token bucket: about 10 messages per second, 2 KB each.
     me.tokens = Math.min(10, me.tokens + (now - me.at) / 100);
     me.at = now;
     if (me.tokens < 1 || typeof raw !== 'string' || raw.length > 2048) {
@@ -1057,6 +1075,10 @@ export class Room {
         seat.cookie = points;
         break;
       }
+      case 'caps': {   // what this phone can run: { webgpu } (Santa's Coming needs it)
+        seat.webgpu = msg.webgpu === true;
+        break;
+      }
       case 'ornament': {   // the player's Orientation ornament, for Lost in the Tinsel
         seat.ornament = TR.packOrnament(msg.design);
         break;
@@ -1075,7 +1097,7 @@ export class Room {
         t.voteNo += 1;
         t.kicks = { voteNo: t.voteNo, used: false };
         for (const d of Object.keys(t.kicked)) if (t.kicked[d] < t.voteNo) delete t.kicked[d];
-        t.vote = { deadline: now + TR.VOTE_MS, games: TR.tableGames(present.length).map(g => g.id), ballots: {} };
+        t.vote = { deadline: now + TR.VOTE_MS, games: TR.tableGames(present.length, { webgpu: present.every(s => s.webgpu) }).map(g => g.id), ballots: {} };
         t.phase = 'voting';
         t.santa = null;
         break;
