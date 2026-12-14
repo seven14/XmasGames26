@@ -337,7 +337,7 @@
     var t = tableLaunch, ws = null, tries = 0, offset = 0, closed = false, started = false, startTimer = 0;
     var state = null, pending = null, applied = false, sendTimer = 0, queued = null, lastSent = 0, here = false;
     var standings = {};
-    var tricks = { can: false, charges: 0, grinch: false };
+    var tricks = { can: false, charges: 0, grinch: false }, lastAct = 0, actQueue = [];
     var api = script && script.src ? new URL('../api/', script.src).href : null;
     function call(name) {
       var fn = frame && frame.table && frame.table[name];
@@ -388,6 +388,15 @@
         call('charges', tricks, m);
         return;
       }
+      if ((m.type === 'act' || m.type === 'acts') && m.round === t.round) {
+        (m.type === 'acts' ? m.list || [] : [m]).forEach(function (a) {
+          if (a.seq <= lastAct) return;
+          lastAct = a.seq;
+          // Moves wait until the game has started on this phone.
+          if (started) fire('act', { from: a.from, data: a.data, seq: a.seq }); else actQueue.push(a);
+        });
+        return;
+      }
       if (m.type === 'trick' && m.round === t.round) {
         // Shown now, lands at landsAt on the Room's clock.
         var lands = m.landsAt - offset;
@@ -416,7 +425,12 @@
       var local = at - offset;
       clearTimeout(startTimer);
       call('countdown', local);
-      startTimer = setTimeout(function () { started = true; call('begin'); }, Math.max(0, local - Date.now()));
+      startTimer = setTimeout(function () {
+        started = true;
+        t.startAt = local;   // the shared start, on this phone's clock (context.table.startAt)
+        call('begin');
+        actQueue.splice(0).forEach(function (a) { fire('act', { from: a.from, data: a.data, seq: a.seq }); });
+      }, Math.max(0, local - Date.now()));
     }
     function sendResult() {
       var d = pending.record.details || {};
@@ -441,6 +455,7 @@
       earn: function () { if (started && tricks.can && !pending) send({ type: 'earn' }); },
       trick: function (target, id) { send({ type: 'trick', target: target, trick: id }); },
       accuse: function (seat) { send({ type: 'accuse', seat: seat }); },
+      act: function (data) { send({ type: 'act', data: data }); },
       // The player tapped I'm ready on this page (which also unlocks sound).
       loaded: function () { here = true; send({ type: 'loaded', round: t.round }); },
       isHost: function () {
@@ -522,6 +537,9 @@
     // At a table with tricks on: the player did something that earns a
     // trick (each game says what). Does nothing anywhere else.
     earn: function () { if (tableLink) tableLink.earn(); },
+    // At a table: send a move to every phone in the round (yours too), in
+    // the order the Room received it. Listen with on('act', { from, data, seq }).
+    act: function (data) { if (tableLink) tableLink.act(data); },
     // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
     usage: function (kind, data) {
       if (kind !== 'ticket') return;

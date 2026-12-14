@@ -176,7 +176,7 @@ export const GAMES = {
     table: {
       players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'medium', grinch: true,
       difficulties: [{ id: 'easy', label: 'Participation Trophy' }, { id: 'medium', label: 'Festively Delusional' }, { id: 'hard', label: 'Certified Sleigh Wreck' }, { id: 'expert', label: 'Biblically Accurate Caroler' }],
-      twist: { rivalry: 'Battle of the Bands: the same carol and chart for everyone, scores live at the top.', effort: 'Choir Night: everyone sings the same carol; a strong team average earns the team bonus.', sabotage: 'Battle of the Bands with tricks: every 15 notes in a row earns a trick to throw into someone else’s chart.' },
+      twist: { rivalry: 'Battle of the Bands: the same carol and chart for everyone, scores live at the top.', effort: 'Choir Practice: the carol is shared out note by note, so each of you sings a different part. A teammate’s miss sounds sour on every phone.', sabotage: 'Battle of the Bands with tricks: every 15 notes in a row earns a trick to throw into someone else’s chart.' },
       earn: 'Hit 15 notes in a row.',
       tricks: [
         { id: 'coal', name: 'Coal Note', line: 'Three coal notes drop into their chart. Don’t hit them.' },
@@ -241,7 +241,7 @@ export const GAMES = {
     table: {
       players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'store-credit-only', grinch: true,
       difficulties: [{ id: 'gift-receipt-enclosed', label: 'Gift Receipt Enclosed' }, { id: 'store-credit-only', label: 'Store Credit Only' }, { id: 'manager-override', label: 'Manager Override' }, { id: 'you-bought-this-where', label: 'You Bought This Where?' }],
-      twist: { rivalry: 'Straight Race: the same deal on every phone. Clear it first and best.', effort: 'Returns Desk: everyone clears the same deal; a strong team average earns the team bonus.', sabotage: 'Straight Race with tricks: every 3 matches in a row earns a trick to mess with someone else’s shelf.' },
+      twist: { rivalry: 'Straight Race: the same deal on every phone. Clear it first and best.', effort: 'Returns Desk: the receipts and gifts are split across your phones. Put a receipt on the desk, and whoever has its gift hands it over. One team score.', sabotage: 'Straight Race with tricks: every 3 matches in a row earns a trick to mess with someone else’s shelf.' },
       earn: 'Make 3 matches in a row.',
       tricks: [
         { id: 'restock', name: 'Restock', line: 'Their shelf gets reshuffled at the next safe moment.' },

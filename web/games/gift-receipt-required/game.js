@@ -2,6 +2,7 @@
 
 import { XAudio } from '../../src/core/audio.js';
 import { profileFor } from '../../src/core/decay.js';
+import * as Desk from './desk.js';
 
 const R = window.ReceiptRules;
 const XG = window.XG26;
@@ -43,6 +44,7 @@ function config(level) {
 }
 function start(id) {
   levelIndex = Math.max(0, IDS.indexOf(id));
+  if (deskMode) { startDesk(levelIndex); return; }
   game = R.create(config(levelIndex), Date.now());
   pauseAt = null; notice = ''; lastSwap = null; lastOutcome = ''; lastAttempts = 0; reported = false;
   board.replaceChildren();
@@ -72,6 +74,14 @@ function choose(i) {
 // frame for every game; Restock swaps two face-down cards at the next safe
 // moment, marked the same way as a Price Check.
 function onTrick({ id }) {
+  if (desk && desk.end == null && id === 'restock') {
+    // Returns Desk: your cards get shuffled around on your counter.
+    const kids = [...board.children];
+    for (let i = kids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [kids[i], kids[j]] = [kids[j], kids[i]]; }
+    board.replaceChildren(...kids);
+    notice = 'Restock! Your counter got rearranged.';
+    return;
+  }
   if (!game || game.end != null) return;
   if (id === 'restock') { game.queued = true; notice = 'Restock! Two cards just swapped places. Follow the marked cards.'; }
 }
@@ -147,10 +157,14 @@ function finish(g) {
       pairs: g.pairs, misses: g.misses, streakPoints: g.streakPoints, bonus: g.bonus, missedPoints: g.missedPoints, bestPossible: bestPossible(g.level) }
   });
 }
-function pause() { if (game && game.end == null && pauseAt == null) { pauseAt = Date.now(); paint(pauseAt); } }
+function pause() {
+  if (desk && desk.end == null && pauseAt == null) { pauseAt = Date.now(); paintDesk(); return; }
+  if (game && game.end == null && pauseAt == null) { pauseAt = Date.now(); paint(pauseAt); }
+}
 function resume() {
   if (pauseAt == null) return;
   const shift = Date.now() - pauseAt;
+  if (desk) { deskDeadline += shift; pauseAt = null; paintDesk(); return; }
   game.start += shift; game.deadline += shift; game.lockedUntil += shift;
   if (game.swap) game.swap.at += shift;
   pauseAt = null;
@@ -161,6 +175,158 @@ setInterval(() => {
   if (pauseAt == null) R.tick(game, now);
   paint(now);
 }, 100);
+
+// ---------- Returns Desk (Family Effort at a table, see desk.js) ----------
+const deskMode = table?.mode === 'effort';
+const mySeat = table?.seat;
+const SYM = ['●', '▲', '■', '◆'];
+let desk = null, deskDeadline = 0, selectedGift = null, deskEl = null, deskSig = '';
+const seatName = s => s === mySeat ? 'You' : SYM[s] + ' ' + (table.players.find(p => p.seat === s)?.name || 'Someone');
+const giftOf = c => R.gifts.find(g => g.id === c.id);
+function startDesk(level) {
+  desk = Desk.deal(R, level, table.seed >>> 0, table.players.map(p => p.seat));
+  // The clock runs from the table's shared start, so a phone that reopens
+  // the game mid-round keeps the same deadline.
+  deskDeadline = Math.min(Date.now(), table.startAt || Date.now()) + desk.seconds * 1000;
+  pauseAt = null; reported = false; selectedGift = null; notice = ''; deskSig = '';
+  const mine = desk.cards.filter(c => c.owner === mySeat);
+  const cols = Math.max(2, Math.min(3, mine.length));
+  board.replaceChildren();
+  board.style.setProperty('--cols', cols);
+  board.style.setProperty('--rows', Math.ceil(mine.length / cols));
+  for (const c of mine) {
+    const card = document.createElement('button');
+    card.type = 'button'; card.className = 'grr-card'; card.dataset.ui = 'card'; card.dataset.card = String(c.index); card.dataset.state = 'up';
+    const gift = giftOf(c);
+    if (c.type === 'receipt') {
+      const face = document.createElement('span'); face.className = 'grr-receipt';
+      const head = document.createElement('small'); head.textContent = 'YOUR RECEIPT';
+      face.append(head, gift.clue); card.append(face);
+    } else {
+      const img = new Image(); img.className = 'grr-gift'; img.alt = gift.name; img.src = art[gift.id]; card.append(img);
+    }
+    card.addEventListener('click', () => deskTap(c.index));
+    board.append(card);
+  }
+  if (!deskEl) {
+    deskEl = document.createElement('section');
+    deskEl.className = 'grr-desk'; deskEl.dataset.ui = 'desk'; deskEl.setAttribute('aria-label', 'The returns desk');
+    q('.grr-field').after(deskEl);
+  }
+  XG?.newRun?.();
+  XG?.emit('score', { nice: 0, naughty: 0 });
+  paintDesk();
+}
+function deskTap(i) {
+  if (!desk || desk.end != null || pauseAt != null) return;
+  const c = desk.cards[i];
+  if (c.matched) return;
+  xa.unlock();
+  if (c.type === 'receipt') { XG.act({ k: 'offer', card: i }); notice = 'Your receipt is on the desk. Read the clue out loud.'; }
+  else { selectedGift = selectedGift === i ? null : i; notice = selectedGift == null ? '' : 'Now pick the receipt on the desk that it answers.'; }
+  paintDesk();
+}
+function handOver(receipt) {
+  if (selectedGift == null || !desk || desk.end != null || pauseAt != null) return;
+  XG.act({ k: 'give', card: selectedGift, offer: receipt });
+  selectedGift = null;
+  paintDesk();
+}
+XG?.on?.('act', ({ from, data }) => {
+  if (!desk) return;
+  const what = Desk.apply(desk, from, data);
+  if (!what) return;
+  if (what === 'match') { xa.cue('success'); if (from === mySeat) XG.earn?.(); }
+  else if (what === 'wrong') xa.cue('buzzer', 1);
+  if (selectedGift != null && desk.cards[selectedGift].matched) selectedGift = null;
+  if (desk.matched === desk.pairs) Desk.close(desk, deskDeadline - Date.now(), true);
+  notice = '';
+  XG.emit('score', { nice: Desk.score(desk), naughty: Desk.naughtyOf(desk, mySeat) });
+  paintDesk();
+});
+function deskLine() {
+  const L = desk.last;
+  if (!L) return 'Tap one of your receipts to ask the table for its gift.';
+  const c = desk.cards[L.card], gift = giftOf(c);
+  if (L.kind === 'offer') return seatName(L.from) + (L.from === mySeat ? ' put a receipt' : ' put a receipt') + ' on the desk: “' + gift.clue + '”';
+  if (L.kind === 'match') return '✓ ' + seatName(L.from) + ' handed over the ' + gift.name.toLowerCase() + '. Accepted!';
+  return '✗ ' + seatName(L.from) + ' handed over the ' + gift.name.toLowerCase() + '. Wrong gift: −' + Desk.DESK.wrong + ' for the team.';
+}
+function paintDesk() {
+  if (!desk) return;
+  const now = pauseAt ?? Date.now();
+  const left = Math.max(0, Math.ceil(((desk.end != null ? desk.end : now) > deskDeadline ? 0 : deskDeadline - (desk.end ?? now)) / 1000));
+  write(ui('timer'), left + 's');
+  q('#clock-box').classList.toggle('low', left <= 10 && desk.end == null);
+  write(ui('score'), Desk.score(desk));
+  write(ui('streak'), '—');
+  write(ui('pair-count'), desk.matched + '/' + desk.pairs);
+  const wrongs = Object.values(desk.wrong).reduce((a, b) => a + b, 0);
+  write(ui('miss-count'), wrongs + ' wrong hand-overs');
+  write(ui('feedback'), 'RETURNS DESK · TEAM');
+  write(ui('clerk-line'), notice || deskLine());
+  const locked = desk.end != null || pauseAt != null;
+  for (const el of board.children) {
+    const c = desk.cards[Number(el.dataset.card)], gift = giftOf(c);
+    const onDesk = Object.values(desk.offers).includes(c.index);
+    const state = c.matched ? 'matched' : 'up';
+    if (el.dataset.state !== state) el.dataset.state = state;
+    el.setAttribute('aria-disabled', String(locked || c.matched));
+    el.toggleAttribute('data-selected', selectedGift === c.index);
+    el.toggleAttribute('data-on-desk', onDesk && !c.matched);
+    el.setAttribute('aria-pressed', c.type === 'gift' ? String(selectedGift === c.index) : 'false');
+    el.setAttribute('aria-label', (c.type === 'receipt' ? 'Your receipt: ' + gift.clue + (onDesk ? ', on the desk' : ', tap to put it on the desk') : 'Your gift: ' + gift.name + (selectedGift === c.index ? ', picked' : ', tap to pick it')) + (c.matched ? ', accepted' : ''));
+  }
+  // The desk: every open receipt, with a hand-over button.
+  const offers = Object.entries(desk.offers).map(([s, i]) => [Number(s), i]);
+  const sig = JSON.stringify([offers, selectedGift, locked]);
+  if (sig !== deskSig) {
+    deskSig = sig;
+    const kids = [];
+    const h = document.createElement('strong'); h.textContent = 'ON THE DESK'; kids.push(h);
+    if (!offers.length) { const p = document.createElement('p'); p.textContent = 'Nothing yet. Tap one of your receipts to put it here.'; kids.push(p); }
+    for (const [s, i] of offers) {
+      const row = document.createElement('div'); row.className = 'grr-offer'; row.dataset.ui = 'offer';
+      const what = document.createElement('p');
+      what.textContent = seatName(s) + (s === mySeat ? ' need' : ' needs') + ': “' + giftOf(desk.cards[i]).clue + '”';
+      row.append(what);
+      if (s !== mySeat || desk.cards.some(c => c.owner === mySeat && c.type === 'gift' && !c.matched)) {
+        const b = document.createElement('button'); b.type = 'button'; b.dataset.action = 'hand-over'; b.dataset.offer = String(i);
+        b.textContent = selectedGift == null ? 'Pick one of your gifts first' : 'Hand over the ' + giftOf(desk.cards[selectedGift]).name.toLowerCase();
+        b.disabled = selectedGift == null || locked;
+        b.addEventListener('click', () => handOver(i));
+        row.append(b);
+      }
+      kids.push(row);
+    }
+    deskEl.replaceChildren(...kids);
+  }
+  if (desk.end != null && !reported) { reported = true; finishDesk(); }
+}
+function finishDesk() {
+  const d = desk, total = Desk.score(d), wrongs = Object.values(d.wrong).reduce((a, b) => a + b, 0);
+  XG?.end({
+    nice: total,
+    naughty: Desk.naughtyOf(d, mySeat),
+    title: d.cleared ? 'Desk cleared' : 'Desk closed',
+    summary: d.cleared ? 'Every receipt found its gift. The team score is everyone’s score.' : 'The desk closed with ' + (d.pairs - d.matched) + ' receipts still waiting.',
+    lines: [
+      ['Pairs', d.matched + ' of ' + d.pairs + ' × ' + Desk.DESK.base + ' = ' + d.matched * Desk.DESK.base],
+      ['Wrong hand-overs', wrongs + ' × −' + Desk.DESK.wrong],
+      ['Speed bonus', String(d.bonus)],
+      ['★ Team score', String(total)],
+      ['Your hand-overs', (d.made[mySeat] || 0) + ' accepted, ' + (d.wrong[mySeat] || 0) + ' wrong']
+    ],
+    details: { gameId: 'gift-receipt-required', difficulty: IDS[d.level], mode: 'returns-desk', outcome: d.cleared ? 'cleared' : 'timeout', failed: !d.cleared,
+      pairs: d.matched, wrong: wrongs, bonus: d.bonus, bestPossible: Desk.bestPossible(R, d.level) }
+  });
+}
+window.__grrDesk = { get desk() { return desk; }, get seat() { return mySeat; } };   // QA hook
+setInterval(() => {
+  if (!desk || reported) return;
+  if (pauseAt == null && desk.end == null && Date.now() >= deskDeadline) Desk.close(desk, 0, false);
+  paintDesk();
+}, 250);
 
 if (framed) {
   XG.frame({
@@ -193,7 +359,7 @@ if (framed) {
       }
     },
     tableNote: t => t.mode === 'effort'
-      ? 'Returns Desk: everyone gets the same deal. A strong team average earns the team bonus, and the team shares the pot.'
+      ? 'Returns Desk: the receipts and gifts are split across your phones, face up. Tap a receipt to put it on the desk; if you hold its gift, tap the gift and hand it over. Talk to each other! Everyone shares one team score.'
       : t.mode === 'sabotage' ? 'White Elephant Rules: the same deal on every phone. Every 3 matches in a row earns a trick to send.'
     : 'Straight Race: the same deal on every phone. Clear it first and best.',
     onPrime: () => xa.unlock(),

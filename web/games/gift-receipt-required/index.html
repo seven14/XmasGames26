@@ -109,6 +109,16 @@ radial-gradient(ellipse at 52% 33%,#396a51,#163b2d 85%);outline:2px solid #ba956
 .grr-board{width:min(60vw,calc((var(--xg-play-h) - 60px) / var(--rows,4) * 1.27 * var(--cols,3)))}
 .grr-foot{grid-area:foot;margin:0;width:100%}
 }
+.grr-desk{margin:12px auto 0;width:min(100%,565px);background:#fff1d4;color:#172520;border:2px solid #a38763;border-radius:8px;padding:8px 10px}
+.grr-desk strong{font:800 11px ui-monospace,monospace;letter-spacing:.1em;color:#5a2f37}
+.grr-desk p{margin:4px 0;font-size:14px}
+.grr-offer{border-top:1px dashed #8b6945;padding:6px 0}
+.grr-offer button{border:2px solid #214c3b;background:#214c3b;color:#fff8e6;min-height:42px;padding:6px 10px;font-weight:750;width:100%}
+.grr-offer button:disabled{background:#fff7e3;color:#3b3a33;border-style:dashed;opacity:1}
+.grr-card[data-selected]{outline:4px solid #172520;outline-offset:-4px;box-shadow:0 0 0 3px #f3c46d}
+.grr-card[data-selected]:before,.grr-card[data-on-desk]:before{position:absolute;left:3px;top:2px;z-index:2;background:#172520;color:#fff4dd;font:800 9px/1.4 ui-monospace,monospace;padding:0 4px;border-radius:3px}
+.grr-card[data-selected]:before{content:"✋ PICKED"}
+.grr-card[data-on-desk]:before{content:"⇧ ON THE DESK"}
 </style>
 </head>
 <body class="xg26-game">

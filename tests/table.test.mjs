@@ -358,3 +358,49 @@ test('room: Secret Grinch: one secret seat with 2 tricks, anonymous, then the ac
   assert.equal(res.last.pot, 1500 + 100 * 3 + 200, 'own scores + silver tray + catch bonus');
   phones.forEach(p => p.ws.close());
 });
+
+test('returns desk: the same deal on every phone, matches and wrong hand-overs', async () => {
+  const vm = await import('node:vm');
+  const fs = await import('node:fs');
+  const ctx = { window: {}, document: undefined };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(new URL('../web/games/gift-receipt-required/rules.js', import.meta.url), 'utf8') + ';window.ReceiptRules=ReceiptRules;', ctx);
+  const R = ctx.window.ReceiptRules;
+  const Desk = await import('../web/games/gift-receipt-required/desk.js');
+  const a = Desk.deal(R, 1, 12345, [0, 2, 3]), b = Desk.deal(R, 1, 12345, [0, 2, 3]);
+  assert.deepEqual(a.cards, b.cards, 'every phone gets the same deal');
+  assert.equal(a.cards.length, 12);
+  assert.deepEqual([...new Set(a.cards.map(c => c.owner))].sort(), [0, 2, 3]);
+  const receipt = a.cards.find(c => c.type === 'receipt');
+  const gift = a.cards.find(c => c.type === 'gift' && c.id === receipt.id);
+  const wrongGift = a.cards.find(c => c.type === 'gift' && c.id !== receipt.id);
+  assert.equal(Desk.apply(a, (receipt.owner + 1) % 4, { k: 'offer', card: receipt.index }), null, 'only the owner can offer it');
+  assert.equal(Desk.apply(a, receipt.owner, { k: 'offer', card: receipt.index }), 'offer');
+  assert.equal(Desk.apply(a, gift.owner, { k: 'give', card: gift.index, offer: 99 }), null, 'only a receipt on the desk');
+  assert.equal(Desk.apply(a, wrongGift.owner, { k: 'give', card: wrongGift.index, offer: receipt.index }), 'wrong');
+  assert.equal(a.points, -12);
+  assert.equal(Desk.naughtyOf(a, wrongGift.owner), 25);
+  assert.equal(Desk.apply(a, gift.owner, { k: 'give', card: gift.index, offer: receipt.index }), 'match');
+  assert.equal(a.points, 36);
+  assert.equal(Desk.score(a), 36);
+  assert.equal(Desk.apply(a, gift.owner, { k: 'give', card: gift.index, offer: receipt.index }), null, 'a matched pair is done');
+  Desk.close(a, 40_500, true);
+  assert.equal(a.bonus, Math.round(40 * 2.4));
+  assert.equal(Desk.bestPossible(R, 1), 6 * 48 + 240);
+});
+
+test('room: shared moves are numbered and reach every phone, the sender too', live, async () => {
+  const { phones: [a, b], round } = await tableOf(['Desk A', 'Desk B'], 'gift-receipt-required', 'effort');
+  await new Promise(r => setTimeout(r, 3100));
+  a.send({ type: 'act', data: { k: 'offer', card: 3 } });
+  b.send({ type: 'act', data: { k: 'give', card: 5, offer: 3 } });
+  const seen = [await a.next(m => m.type === 'act'), await a.next(m => m.type === 'act')];
+  const seenB = [await b.next(m => m.type === 'act'), await b.next(m => m.type === 'act')];
+  assert.deepEqual(seen.map(m => m.seq), [1, 2]);
+  assert.deepEqual(seenB.map(m => [m.seq, m.data.k]), seen.map(m => [m.seq, m.data.k]), 'same order on both phones');
+  // A phone that reopens the game gets the moves so far.
+  a.send({ type: 'loaded', round });
+  const replay = await a.next(m => m.type === 'acts');
+  assert.equal(replay.list.length, 2);
+  a.ws.close(); b.ws.close();
+});

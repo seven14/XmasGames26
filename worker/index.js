@@ -1100,6 +1100,8 @@ export class Room {
         if (t.phase !== 'playing' || !r || msg.round !== r.id || !r.players.includes(seat.seat)) return err('That game is over.');
         if (!r.loaded.includes(seat.seat)) r.loaded.push(seat.seat);
         this.sendCharges(ws, r, seat.seat);
+        // A phone that reopens the game mid-round gets the moves so far.
+        if (r.startAt && r.acts?.length) this.send(ws, { type: 'acts', round: r.id, list: r.acts });
         if (r.startAt) { this.send(ws, { type: 'start', round: r.id, startAt: r.startAt, now }); break; }
         if (r.players.every(p => r.loaded.includes(p))) this.startRound();
         break;
@@ -1159,6 +1161,20 @@ export class Room {
         if (t.phase === 'playing' && r && this.roundSettled()) await this.finishRound();
         else if (t.phase === 'accuse' && r && this.accuseSettled()) await this.settleRound();
         break;
+      }
+      case 'act': {
+        // A move in a shared round (Returns Desk, Choir Practice): numbered
+        // here and sent to every phone, the sender too, so all phones apply
+        // the same moves in the same order.
+        if (t.phase !== 'playing' || !r?.startAt || now < r.startAt || r.paused || !r.players.includes(seat.seat) || r.results[seat.seat]) return;
+        if (!msg.data || typeof msg.data !== 'object' || Array.isArray(msg.data)) return;
+        r.acts = r.acts || [];
+        if (r.acts.length >= 800) return err('Too many moves this round.');
+        const a = { seq: r.acts.length + 1, from: seat.seat, data: msg.data };
+        r.acts.push(a);
+        this.broadcast({ type: 'act', round: r.id, ...a });
+        await this.save();
+        return;
       }
       case 'earn': {
         // Playing well earns a trick (each game says what counts).
