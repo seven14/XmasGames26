@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { split, tally, tableGames, packCookie, MAX_SEATS, SEATS } from '../web/src/core/table-rules.js';
+import { split, tally, tableGames, packCookie, accuse, canTrick, MAX_SEATS, SEATS, TRICK_NAUGHTY_CAP, GRINCH_ESCAPE, GRINCH_CAUGHT, GRINCH_CATCH_BONUS } from '../web/src/core/table-rules.js';
 import { GAMES } from '../web/src/core/games.js';
 
 test('table rules: the pot is split evenly and the host gets the leftover', () => {
@@ -71,6 +71,7 @@ test('table rules: four seats, each with its own shape; every table game is regi
     assert.deepEqual(t.players, [2, 4]);
     assert.ok(t.difficulties.some(d => d.id === t.difficulty), id + ' default difficulty exists');
     assert.ok(t.modes.every(m => t.twist[m]), id + ' describes each mode');
+    assert.ok(t.modes.includes('sabotage') && t.tricks.length >= 2 && t.earn, id + ' has White Elephant Rules tricks');
   }
 });
 
@@ -80,6 +81,45 @@ test('table rules: a cookie packs small enough for one room message', () => {
   assert.ok(packed.length <= 64 && packed.length >= 8);
   assert.ok(JSON.stringify({ type: 'cookie', points: packed }).length < 2048);
   assert.equal(packCookie([[1, 2]]), null);
+});
+
+test('table rules: landed tricks add 25 ◆ each, capped at 200 and inside the game cap', () => {
+  const out = split('cookie-cutter', 'sabotage', [{ seat: 0, nice: 500, naughty: 100, landed: 3 }, { seat: 1, nice: 400, naughty: 480, landed: 20 }], 0);
+  assert.equal(out.rows[0].naughty, 175);
+  assert.equal(out.rows[0].trickNaughty, 75);
+  assert.equal(out.rows[1].naughty, 500, 'never over the game’s ◆ cap');
+  assert.equal(out.rows[1].trickNaughty, 20);
+  assert.equal(split('cookie-cutter', 'sabotage', [{ seat: 0, nice: 0, landed: 50 }, { seat: 1, nice: 0 }], 0).rows[0].trickNaughty, TRICK_NAUGHTY_CAP);
+  assert.equal(out.pot, 900, 'tricks never add ★');
+});
+
+test('table rules: Secret Grinch payouts, caught or escaped', () => {
+  const rows = [{ seat: 0, nice: 600, bestPossible: 1000 }, { seat: 1, nice: 600, bestPossible: 1000 }, { seat: 2, nice: 200, bestPossible: 1000 }];
+  const caught = split('gift-receipt-required', 'effort', rows, 0, { grinch: { seat: 2, caught: true } });
+  assert.equal(caught.grinchBonus, GRINCH_CATCH_BONUS * 2);
+  assert.equal(caught.pot, 1400 + 50 * 3 + 200, 'own scores + bronze tray + catch bonus');
+  assert.equal(caught.rows[2].naughty, GRINCH_CAUGHT);
+  const escaped = split('gift-receipt-required', 'effort', rows, 0, { grinch: { seat: 2, caught: false } });
+  assert.equal(escaped.grinchBonus, 0);
+  assert.equal(escaped.rows[2].naughty, GRINCH_ESCAPE);
+  assert.deepEqual(escaped.rows.slice(0, 2).map(r => r.naughty), [0, 0]);
+  // The vote: caught only when the Grinch alone has the most votes.
+  assert.equal(accuse({ 0: 2, 1: 2, 2: 0 }, 2).caught, true);
+  assert.equal(accuse({ 0: 1, 1: 2, 2: 0 }, 2).caught, false, 'a tie lets the Grinch get away');
+  assert.equal(accuse({}, 2).caught, false);
+  assert.ok(canTrick('sabotage', 1, null));
+  assert.ok(!canTrick('effort', 1, 2));
+  assert.ok(canTrick('effort', 2, 2));
+  assert.ok(!canTrick('rivalry', 2, 2));
+});
+
+test('table rules: Secret Grinch is on by default for Family Effort with 3 or more, off when most untick it', () => {
+  const b = (mode, grinch) => ({ game: 'carol-skill-issues', mode, difficulty: 'medium', grinch });
+  assert.equal(tally({ 0: b('effort'), 1: b('effort'), 2: b('effort') }, 3).grinch, true);
+  assert.equal(tally({ 0: b('effort', false), 1: b('effort', false), 2: b('effort') }, 3).grinch, false);
+  assert.equal(tally({ 0: b('effort', false), 1: b('effort') }, 3).grinch, true, 'a half-and-half split keeps it on');
+  assert.equal(tally({ 0: b('effort'), 1: b('effort') }, 2).grinch, false, 'needs 3 players');
+  assert.equal(tally({ 0: b('sabotage'), 1: b('sabotage'), 2: b('sabotage') }, 3).grinch, false, 'only in Family Effort');
 });
 
 // ---------- the Room, live ----------
@@ -210,4 +250,111 @@ test('room: host pause reaches every phone', live, async () => {
   host.send({ type: 'resume' });
   assert.equal((await a.next(m => m.type === 'resume')).type, 'resume');
   host.ws.close(); a.ws.close();
+});
+
+async function tableOf(names, game, mode, ballot = {}) {
+  const devices = names.map(() => dev());
+  const { code } = await fetch(BASE + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: devices[0] }) }).then(r => r.json());
+  const phones = [];
+  for (let i = 0; i < names.length; i++) {
+    phones.push(seatAt(code, devices[i], names[i]));
+    await phones[0].state(s => s.seats.length === i + 1 && s.seats.every(x => x.connected));
+  }
+  const [host] = phones;
+  host.send({ type: 'vote-open' });
+  await host.state(s => s.phase === 'voting');
+  for (const p of phones) p.send({ type: 'vote', game, mode, difficulty: GAMES[game].table.difficulty, ...ballot });
+  await host.state(s => s.phase === 'ready');
+  for (const p of phones) p.send({ type: 'ready' });
+  const playing = await host.state(s => s.phase === 'playing');
+  const round = playing.round.id;
+  for (const p of phones) p.send({ type: 'loaded', round });
+  for (const p of phones) await p.next(m => m.type === 'start');
+  const seatOf = {};
+  for (const x of playing.seats) seatOf[x.name] = x.seat;
+  return { code, phones, round, seatOf, playing };
+}
+
+test('room: White Elephant Rules: earn, send, telegraph, bounce, and 25 ◆ per landed trick', live, async () => {
+  const { phones: [a, b], round, seatOf } = await tableOf(['Trickster', 'Target'], 'cookie-cutter', 'sabotage');
+  await a.next(m => m.type === 'charges' && m.charges === 0 && m.can);
+  await new Promise(r => setTimeout(r, 3100));   // the round has started
+  a.send({ type: 'trick', target: seatOf.Target, trick: 'flour' });
+  assert.match((await a.next(m => m.type === 'error')).error, /No tricks/);
+  a.send({ type: 'earn' });
+  assert.equal((await a.next(m => m.type === 'charges' && m.earned)).charges, 1);
+  a.send({ type: 'earn' });   // too soon after the last one: ignored
+  a.send({ type: 'trick', target: seatOf.Target, trick: 'nope' });
+  assert.match((await a.next(m => m.type === 'error')).error, /not in this game/);
+  a.send({ type: 'trick', target: seatOf.Target, trick: 'flour' });
+  const hit = await b.next(m => m.type === 'trick');
+  assert.equal(hit.trick.name, 'Flour Cloud');
+  assert.equal(hit.from, seatOf.Trickster, 'the sender is shown');
+  assert.ok(hit.landsAt - hit.now >= 900, 'telegraphed a second ahead');
+  const sent = await a.next(m => m.type === 'charges' && m.sent);
+  assert.equal(sent.charges, 0);
+  assert.equal(sent.sent.bounced, false);
+  // B is guarded now, so B's trick back at A is fine but A's next one at B bounces.
+  a.send({ type: 'result', round, nice: 400, naughty: 10, bestPossible: 1000 });
+  b.send({ type: 'result', round, nice: 600, naughty: 0, bestPossible: 1000 });
+  const res = await a.next(m => m.type === 'results');
+  const mine = res.last.rows.find(r => r.name === 'Trickster');
+  assert.equal(mine.naughty, 35, 'own 10 + one landed trick');
+  assert.equal(mine.tricks.landed, 1);
+  assert.equal(res.last.rows.find(r => r.name === 'Target').tricks.got, 1);
+  assert.equal(res.last.pot, 1000);
+  a.ws.close(); b.ws.close();
+});
+
+test('room: a trick at a guarded player bounces back in White Elephant Rules', live, async () => {
+  const { phones: [a, b, c], seatOf } = await tableOf(['One', 'Two', 'Three'], 'gift-receipt-required', 'sabotage');
+  await new Promise(r => setTimeout(r, 3100));
+  a.send({ type: 'earn' }); c.send({ type: 'earn' });
+  await a.next(m => m.type === 'charges' && m.earned);
+  await c.next(m => m.type === 'charges' && m.earned);
+  a.send({ type: 'trick', target: seatOf.Two, trick: 'fog' });
+  await b.next(m => m.type === 'trick');
+  c.send({ type: 'trick', target: seatOf.Two, trick: 'restock' });
+  const back = await c.next(m => m.type === 'trick');
+  assert.equal(back.bounced, true, 'it landed on the sender');
+  assert.equal((await c.next(m => m.type === 'charges' && m.sent)).sent.bounced, true);
+  for (const p of [a, b, c]) p.ws.close();
+});
+
+test('room: Secret Grinch: one secret seat with 2 tricks, anonymous, then the accuse vote', live, async () => {
+  const { phones, round, seatOf } = await tableOf(['Ann', 'Bo', 'Cy'], 'carol-skill-issues', 'effort');
+  const roles = await Promise.all(phones.map(p => p.next(m => m.type === 'charges')));
+  const g = roles.findIndex(r => r.grinch);
+  assert.ok(g >= 0, 'someone is the Grinch');
+  assert.equal(roles.filter(r => r.grinch).length, 1);
+  assert.equal(roles[g].charges, 2);
+  assert.ok(roles.every((r, i) => i === g || (!r.can && r.charges === 0)), 'nobody else can trick');
+  const st = await phones[0].state(s => s.phase === 'playing');
+  assert.equal(st.round.grinchOn, true);
+  assert.ok(!('grinch' in st.round) && !('charges' in st.round) && !('log' in st.round), 'the public state never says who');
+  await new Promise(r => setTimeout(r, 3100));
+  const victim = (g + 1) % 3, other = (g + 2) % 3;
+  const names = ['Ann', 'Bo', 'Cy'];
+  phones[other].send({ type: 'trick', target: seatOf[names[victim]], trick: 'coal' });
+  assert.match((await phones[other].next(m => m.type === 'error')).error, /not on/);
+  phones[g].send({ type: 'trick', target: seatOf[names[victim]], trick: 'coal' });
+  const hit = await phones[victim].next(m => m.type === 'trick');
+  assert.equal(hit.from, null, 'the Grinch is anonymous');
+  phones[g].send({ type: 'trick', target: seatOf[names[victim]], trick: 'key' });
+  assert.match((await phones[g].next(m => m.type === 'error')).error, /just tricked/);
+  phones.forEach((p, i) => p.send({ type: 'result', round, nice: i === g ? 300 : 600, naughty: 0, bestPossible: 1000 }));
+  const acc = await phones[0].state(s => s.phase === 'accuse');
+  assert.deepEqual(acc.round.accuse.seats.sort(), [0, 1, 2]);
+  // The two others name the Grinch; the Grinch names someone else.
+  phones[victim].send({ type: 'accuse', seat: seatOf[names[g]] });
+  phones[other].send({ type: 'accuse', seat: seatOf[names[g]] });
+  phones[g].send({ type: 'accuse', seat: seatOf[names[victim]] });
+  const res = await phones[0].next(m => m.type === 'results');
+  assert.equal(res.last.grinch.caught, true);
+  assert.equal(res.last.grinch.name, names[g]);
+  assert.equal(res.last.grinchBonus, 200);
+  const grinchRow = res.last.rows.find(r => r.name === names[g]);
+  assert.equal(grinchRow.naughty, 150 + 25, 'caught, plus one landed trick');
+  assert.equal(res.last.pot, 1500 + 100 * 3 + 200, 'own scores + silver tray + catch bonus');
+  phones.forEach(p => p.ws.close());
 });

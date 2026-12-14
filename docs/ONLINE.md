@@ -70,19 +70,32 @@ screen and the tests live in `web/src/core/table-rules.js`; the screen is
 Phases: `lobby` → `voting` (20 s, or until everyone votes) → `ready`
 (15 s, or until everyone taps ready) → `playing` (every phone opens the game;
 it starts 3 s after everyone taps *I'm ready* on the game page, or after 20 s)
-→ `results`, or `santa` while the lowest scorer is in Santa After Hours
+→ `accuse` (Secret Grinch rounds only: 30 s to name a suspect) → `results`, or `santa` while the lowest scorer is in Santa After Hours
 (at most 150 s) → back to the vote.
 
 Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`,
-`options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty}`,
+`options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty, grinch}`,
 `ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
 second), `result {round, nice, naughty, failed, bestPossible}`,
 `walkout {round}`, `pause` / `resume` (host), `kick {seat}` (host, once per
-game), `santa-done`, and `message {data}` (the bell, passed on as is).
+game), `earn` and `trick {target, trick}` (tricks), `accuse {seat}` (Secret
+Grinch), `santa-done`, and `message {data}` (the bell, passed on as is).
 
 From the Room: `welcome {seat, state}`, `state {state}` on every change,
 `pong`, `start {round, startAt, now}`, `score {seat, ...}`, `pause`,
-`resume`, `results {last}`, `kicked`, `error {error, fatal?}`.
+`resume`, `results {last}`, `kicked`, `error {error, fatal?}`, and, only to
+the phone concerned, `charges {round, can, charges, grinch, earned?, sent?}`
+and `trick {round, trick, from, landsAt, bounced}` (`from` is null for the
+Grinch).
+
+**Tricks and the Secret Grinch.** In White Elephant Rules (`sabotage`) every
+player can earn and send tricks; in Family Effort with a Secret Grinch only
+the Grinch can. The Room is the referee: it checks the trick is in the
+game's `table.tricks`, the sender has a charge, and the target is still
+playing; it rate-limits earning (one per 8 s, 2 held), guards a just-tricked
+player for 8 s (bounce, or refuse for the Grinch), and counts landed tricks
+for the 25 ◆ each in the split. Who the Grinch is and everyone's charges are
+never in the public `state`. Constants live in table-rules.js.
 
 When everyone has finished (or two minutes after the first result), the
 Room splits the pot (`split()` in table-rules.js) and files each player's

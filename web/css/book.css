@@ -304,3 +304,7 @@
 .table-standings tr.me td { font-weight: 700 }
 .table-standings td:first-child { white-space: nowrap }
 .note { border-left: 4px solid currentColor; padding-left: 8px }
+/* On narrow phones the host's Remove button drops under the seat name instead of covering it. */
+.table-seat { flex-wrap: wrap }
+.table-seat .tiny-inline { margin-left: auto }
+.table-accuse .accuse-seats { flex-wrap: wrap }

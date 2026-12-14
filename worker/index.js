@@ -732,7 +732,8 @@ export class Registry {
         ON CONFLICT (player, game) DO UPDATE SET nice = MAX(nice, excluded.nice), naughty = MAX(naughty, excluded.naughty), at = excluded.at`,
         pid, game.id, nice, naughty, Date.now());
       this.play(id, pid, game.id, 'run', { difficulty: r.difficulty, failed: r.failed, nice, naughty,
-        detail: { table: String(r.mode || '').slice(0, 12), own: Math.max(0, Math.round(Number(r.own)) || 0), walkout: !!r.walkout, code: String(code || '').slice(0, 4) } });
+        detail: { table: String(r.mode || '').slice(0, 12), own: Math.max(0, Math.round(Number(r.own)) || 0), walkout: !!r.walkout, code: String(code || '').slice(0, 4),
+          tricks: Math.max(0, Math.round(Number(r.landed)) || 0), grinch: r.grinch ? String(r.grinch).slice(0, 8) : undefined } });
       accepted.push(id);
     }
     if (accepted.length) this.log('table', { code, round: String(round || '').slice(0, 40), runs: accepted.length });
@@ -900,7 +901,10 @@ export class Room {
         id: r.id, no: r.no, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed, ties: r.ties,
         players: r.players, ready: r.ready, loaded: r.loaded, startAt: r.startAt, readyDeadline: r.readyDeadline,
         paused: !!r.paused, done: Object.keys(r.results).map(Number),
-        cookies: r.cookies
+        cookies: r.cookies,
+        // Never who the Grinch is, or anyone's charges: those go privately.
+        grinchOn: !!r.grinchOn, feed: r.feed || [],
+        accuse: r.accuse ? { deadline: r.accuse.deadline, seats: (r.rows || []).map(x => x.seat), voted: Object.keys(r.accuse.votes).map(Number) } : null
       },
       last: t.last, santa: t.santa, tally: t.tally,
       kicksLeft: t.kicks.voteNo === t.voteNo && t.kicks.used ? 0 : 1
@@ -929,6 +933,7 @@ export class Room {
       times.push(Date.now() + 30_000);
     }
     if (t.phase === 'santa' && t.santa) times.push(t.santa.deadline);
+    if (t.phase === 'accuse' && r?.accuse) times.push(r.accuse.deadline);
     if (this.hostSeat() && !this.connected(this.hostSeat())) times.push(Date.now() + TR.DROP_MS);
     if (times.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...times)));
     else await this.ctx.storage.deleteAlarm();
@@ -951,6 +956,7 @@ export class Room {
       if (r.finishDeadline && !r.paused && now >= r.finishDeadline) await this.finishRound();
       else if (this.roundSettled()) await this.finishRound();
     }
+    if (t.phase === 'accuse' && r?.accuse && (now >= r.accuse.deadline || this.accuseSettled())) await this.settleRound();
     if (t.phase === 'santa' && t.santa && now >= t.santa.deadline) { t.phase = 'results'; t.santa.timedOut = true; }
   }
 
@@ -1077,7 +1083,8 @@ export class Room {
         t.vote.ballots[seat.seat] = {
           game: g.id,
           mode: g.table.modes.includes(msg.mode) ? msg.mode : g.table.modes[0],
-          difficulty: g.table.difficulties.some(d => d.id === msg.difficulty) ? msg.difficulty : g.table.difficulty
+          difficulty: g.table.difficulties.some(d => d.id === msg.difficulty) ? msg.difficulty : g.table.difficulty,
+          grinch: msg.grinch !== false
         };
         const present = t.seats.filter(s => this.connected(s));
         if (present.every(s => t.vote.ballots[s.seat])) this.closeVote();
@@ -1092,6 +1099,7 @@ export class Room {
       case 'loaded': {
         if (t.phase !== 'playing' || !r || msg.round !== r.id || !r.players.includes(seat.seat)) return err('That game is over.');
         if (!r.loaded.includes(seat.seat)) r.loaded.push(seat.seat);
+        this.sendCharges(ws, r, seat.seat);
         if (r.startAt) { this.send(ws, { type: 'start', round: r.id, startAt: r.startAt, now }); break; }
         if (r.players.every(p => r.loaded.includes(p))) this.startRound();
         break;
@@ -1141,12 +1149,69 @@ export class Room {
           r.players = r.players.filter(p => p !== target.seat);
           r.kicked = (r.kicked || []).concat(target.seat);
           delete r.results[target.seat];
+          if (r.rows) r.rows = r.rows.filter(x => x.seat !== target.seat);
+          if (r.accuse) { delete r.accuse.votes[target.seat]; for (const k of Object.keys(r.accuse.votes)) if (r.accuse.votes[k] === target.seat) delete r.accuse.votes[k]; }
         }
         for (const sock of this.sockets(target.device)) {
           this.send(sock, { type: 'kicked', reason: 'The host removed you from this game. You can sit down again when the next vote starts.' });
           try { sock.serializeAttachment({}); sock.close(4005, 'removed'); } catch (_) { /* gone */ }
         }
         if (t.phase === 'playing' && r && this.roundSettled()) await this.finishRound();
+        else if (t.phase === 'accuse' && r && this.accuseSettled()) await this.settleRound();
+        break;
+      }
+      case 'earn': {
+        // Playing well earns a trick (each game says what counts).
+        if (!this.tricksLive(r) || !r.players.includes(seat.seat) || r.results[seat.seat]) return;
+        if (!TR.canTrick(r.mode, seat.seat, r.grinch)) return;
+        if (now - (r.lastEarn[seat.seat] || 0) < TR.EARN_GAP_MS) return;
+        if ((r.charges[seat.seat] || 0) >= TR.MAX_CHARGES) return;
+        r.lastEarn[seat.seat] = now;
+        r.charges[seat.seat] = (r.charges[seat.seat] || 0) + 1;
+        this.sendCharges(ws, r, seat.seat, { earned: true });
+        break;
+      }
+      case 'trick': {
+        if (!this.tricksLive(r) || !r.players.includes(seat.seat) || r.results[seat.seat]) return err('Tricks only work while the game is running.');
+        if (!TR.canTrick(r.mode, seat.seat, r.grinch)) return err('Tricks are not on in this game.');
+        const trick = (GAMES[r.game].table.tricks || []).find(x => x.id === msg.trick);
+        if (!trick) return err('That trick is not in this game.');
+        if (!(r.charges[seat.seat] > 0)) return err('No tricks left. Play well to earn another.');
+        const target = Number(msg.target);
+        if (target === seat.seat || !r.players.includes(target) || r.results[target] || !this.connectedSeat(target)) return err('That player can’t be tricked right now.');
+        const secret = r.grinch === seat.seat && r.mode === 'effort';
+        let victim = target, bounced = false;
+        if ((r.guard[target] || 0) > now) {
+          // A seat that was just tricked is guarded. The Grinch keeps the
+          // charge; in White Elephant Rules the trick bounces back.
+          if (secret) return err('They were just tricked. Try again in a few seconds.');
+          victim = seat.seat;
+          bounced = true;
+        }
+        r.charges[seat.seat] -= 1;
+        const landsAt = now + TR.TRICK_LEAD_MS;
+        r.guard[victim] = landsAt + TR.TRICK_GUARD_MS;
+        const log = r.log[seat.seat] || (r.log[seat.seat] = { sent: 0, landed: 0, bounced: 0, got: 0 });
+        log.sent += 1;
+        if (bounced) log.bounced += 1; else log.landed += 1;
+        const vlog = r.log[victim] || (r.log[victim] = { sent: 0, landed: 0, bounced: 0, got: 0 });
+        vlog.got += 1;
+        const from = secret ? null : seat.seat;
+        const shown = { id: trick.id, name: trick.name };
+        r.feed = (r.feed || []).concat({ from, target, victim, trick: shown, bounced, at: now }).slice(-12);
+        for (const sock of this.sockets(this.table.seats.find(x => x.seat === victim).device)) {
+          this.send(sock, { type: 'trick', round: r.id, trick: shown, from, landsAt, now, bounced });
+        }
+        this.sendCharges(ws, r, seat.seat, { sent: { target, trick: shown, bounced } });
+        break;
+      }
+      case 'accuse': {
+        if (t.phase !== 'accuse' || !r?.accuse) return;
+        if (!r.rows.some(x => x.seat === seat.seat)) return err('Only players in this game can vote.');
+        const who = Number(msg.seat);
+        if (who === seat.seat || !r.rows.some(x => x.seat === who)) return err('Pick another player.');
+        r.accuse.votes[seat.seat] = who;
+        if (this.accuseSettled()) await this.settleRound();
         break;
       }
       case 'santa-done': {
@@ -1162,6 +1227,25 @@ export class Room {
 
   connectedSeat(n) { const s = this.table.seats.find(x => x.seat === n); return !!s && this.connected(s); }
 
+  // Tricks can be earned and sent once the round has started and while it
+  // isn't paused.
+  tricksLive(r) {
+    return this.table.phase === 'playing' && r && r.startAt && Date.now() >= r.startAt && !r.paused && r.charges;
+  }
+
+  // A player's own trick charges and role, sent only to their phone.
+  sendCharges(ws, r, seat, extra = {}) {
+    if (!r.charges) return;
+    const can = TR.canTrick(r.mode, seat, r.grinch);
+    this.send(ws, { type: 'charges', round: r.id, can, charges: can ? r.charges[seat] || 0 : 0, grinch: r.grinch === seat, ...extra });
+  }
+
+  // Everyone in the split who is still here has named someone.
+  accuseSettled() {
+    const r = this.table.round;
+    return !!r?.accuse && r.rows.every(x => r.accuse.votes[x.seat] != null || !this.connectedSeat(x.seat));
+  }
+
   closeVote() {
     const t = this.table, present = t.seats.filter(s => this.connected(s));
     const pick = TR.tally(t.vote.ballots, present.length);
@@ -1171,7 +1255,7 @@ export class Room {
     const players = present.map(s => s.seat).sort((a, b) => a - b);
     t.round = {
       id: t.code + '-' + t.roundNo + '-' + seed.toString(36), no: t.roundNo, game: pick.game, mode: pick.mode, difficulty: pick.difficulty, seed,
-      ties: pick.ties, players, ready: [], loaded: [], results: {}, startAt: null, readyDeadline: Date.now() + TR.READY_MS,
+      ties: pick.ties, players, ready: [], loaded: [], results: {}, startAt: null, readyDeadline: Date.now() + TR.READY_MS, grinchOn: !!pick.grinch,
       cookies: pick.game === 'cookie-cutter' ? Object.fromEntries(present.filter(s => s.cookie).map(s => [s.seat, s.cookie])) : null
     };
     t.vote.closed = true;
@@ -1184,6 +1268,14 @@ export class Room {
     if (r.players.length < 2) { t.phase = 'lobby'; t.round = null; return; }
     t.phase = 'playing';
     r.loadDeadline = Date.now() + TR.LOAD_MS;
+    // Tricks: charges, earn times, guards and a log per seat. The Grinch is
+    // picked now, from the players who actually made it to the game.
+    r.charges = {}; r.lastEarn = {}; r.guard = {}; r.log = {}; r.feed = [];
+    r.grinch = null;
+    if (r.grinchOn && r.mode === 'effort' && r.players.length >= TR.GRINCH_MIN_PLAYERS) {
+      r.grinch = r.players[crypto.getRandomValues(new Uint32Array(1))[0] % r.players.length];
+      r.charges[r.grinch] = TR.GRINCH_CHARGES;
+    } else r.grinchOn = false;
   }
 
   startRound() {
@@ -1215,16 +1307,40 @@ export class Room {
       if (r.results[p]) rows.push({ seat: p, ...r.results[p] });
       else if (s && this.connected(s)) rows.push({ seat: p, walkout: true, nice: 0, naughty: 0 });
     }
+    for (const x of rows) x.landed = r.log?.[x.seat]?.landed || 0;
+    r.rows = rows;
+    // With a Secret Grinch, the table names a suspect before the split.
+    if (r.grinch != null && rows.some(x => x.seat === r.grinch) && rows.length >= 2) {
+      t.phase = 'accuse';
+      r.accuse = { deadline: Date.now() + TR.ACCUSE_MS, votes: {} };
+      return;
+    }
+    await this.settleRound();
+  }
+
+  async settleRound() {
+    const t = this.table, r = t.round;
+    if (!['playing', 'accuse'].includes(t.phase) || !r?.rows) return;
+    const rows = r.rows;
+    let grinch = null;
+    if (r.accuse && r.grinch != null && rows.some(x => x.seat === r.grinch)) {
+      const verdict = TR.accuse(r.accuse.votes, r.grinch);
+      grinch = { seat: r.grinch, caught: verdict.caught, counts: verdict.counts, top: verdict.top, votes: r.accuse.votes };
+    }
     const host = this.hostSeat();
-    const out = TR.split(r.game, r.mode, rows, host ? host.seat : -1, { santa: !!t.options.santa });
+    const out = TR.split(r.game, r.mode, rows, host ? host.seat : -1, { santa: !!t.options.santa, grinch });
     const nameOf = p => t.seats.find(x => x.seat === p)?.name || 'Someone';
     t.last = {
       round: r.id, no: r.no, game: r.game, mode: r.mode, difficulty: r.difficulty,
       pot: out.pot, share: out.share, leftover: out.leftover, tier: out.tier, bonus: out.bonus, santaOn: !!t.options.santa,
+      grinchBonus: out.grinchBonus, grinchOn: !!r.grinchOn,
+      grinch: grinch && { seat: grinch.seat, name: nameOf(grinch.seat), caught: grinch.caught, counts: grinch.counts, top: grinch.top },
+      feed: r.feed || [],
       // who: the first 8 characters of the player's device id, so a phone can
       // tell its own row from a later player in the same seat.
       rows: out.rows.map(x => ({ seat: x.seat, who: (t.seats.find(y => y.seat === x.seat)?.device || '').slice(0, 8), name: nameOf(x.seat), nice: x.nice, naughty: x.naughty, share: x.share, place: x.place,
-        host: x.host, lowest: x.lowest, walkout: !!x.walkout, failed: !!x.failed, bestPossible: x.bestPossible })),
+        host: x.host, lowest: x.lowest, walkout: !!x.walkout, failed: !!x.failed, bestPossible: x.bestPossible,
+        tricks: r.log?.[x.seat] || null, trickNaughty: x.trickNaughty, grinchNaughty: x.grinchNaughty })),
       dropped: r.players.filter(p => !rows.some(x => x.seat === p)).map(p => ({ seat: p, name: nameOf(p) })),
       kicked: (r.kicked || []).map(p => ({ seat: p }))
     };
@@ -1235,11 +1351,13 @@ export class Room {
       const e = t.tally.players[k] || (t.tally.players[k] = { name: x.name, games: 0, wins: 0, best: 0, santa: 0 });
       e.name = x.name;
       e.games += 1;
+      e.tricks = (e.tricks || 0) + (x.tricks?.landed || 0);
       if (r.mode === 'rivalry' && x.place === 1) e.wins += 1;
       e.best = Math.max(e.best, x.nice);
       if (x.lowest) e.santa += 1;
     }
     if (r.mode === 'effort' && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
+    if (grinch) { const k = grinch.caught ? 'grinchCaught' : 'grinchEscaped'; t.tally[k] = (t.tally[k] || 0) + 1; }
     const lowest = t.last.rows.filter(x => x.lowest).map(x => x.seat);
     t.santa = lowest.length ? { seats: lowest, done: [], deadline: Date.now() + TR.SANTA_MS } : null;
     t.phase = lowest.length ? 'santa' : 'results';
@@ -1251,7 +1369,8 @@ export class Room {
       const s = t.seats.find(y => y.seat === x.seat);
       if (!s) continue;
       runs.push({ runId: await runIdFor(t.code, r.id, s.device), device: s.device, name: s.name, gameId: r.game, nice: x.share, naughty: x.naughty,
-        own: x.nice, mode: r.mode, difficulty: r.difficulty, failed: !!x.failed, walkout: !!x.walkout });
+        own: x.nice, mode: r.mode, difficulty: r.difficulty, failed: !!x.failed, walkout: !!x.walkout,
+        landed: x.landed || 0, grinch: grinch && x.seat === grinch.seat ? (grinch.caught ? 'caught' : 'escaped') : null });
     }
     this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/results', { method: 'POST', body: JSON.stringify({ code: t.code, round: r.id, runs }) }));
     this.broadcast({ type: 'results', last: t.last, runIds: Object.fromEntries(runs.map(x => [t.seats.find(y => y.device === x.device)?.seat, x.runId])) });

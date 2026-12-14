@@ -62,6 +62,32 @@ const table = ctxInfo.table || null;
 const rush = table?.mode === 'effort';
 const RUSH = { perCookie: 0.75 };   // Bake Sale Rush: each boxed cookie pays 75% of a solo cookie, no time bonus
 let perCookieScale = 1;
+// White Elephant Rules and the Secret Grinch (bridge.js sends 'trick'):
+// Flour Cloud covers the board, Judge's Cousin adds 5% to the next
+// inspection, Butter Fingers wobbles the cutter. A cookie boxed at 85% or
+// better earns a trick.
+const trick = { flourUntil: 0, butterUntil: 0, cousin: false };
+let lastMatch = 0;
+const passNeeded = () => rules.pass + (trick.cousin ? 5 : 0);
+function onTrick({ id }) {
+  const now = performance.now();
+  if (id === 'flour') trick.flourUntil = now + 4000;
+  if (id === 'butter') trick.butterUntil = now + 4000;
+  if (id === 'cousin') { trick.cousin = true; if (stage === 'judge') alignment(); }
+  draw();
+}
+function flour() {
+  const left = (trick.flourUntil - performance.now()) / 4000;
+  if (left <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, left * 3) * 0.9;
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.39996, r = 20 + (i * 37) % 120, drift = (1 - left) * 18;
+    ctx.fillStyle = i % 2 ? '#fffaf0' : '#f3ead8';
+    ctx.beginPath(); ctx.arc(150 + r * Math.cos(a) + drift, 150 + r * Math.sin(a) - drift * .5, 26 + (i * 13) % 22, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
 const STAR = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 48 : 105, a = -Math.PI / 2 + i * Math.PI / 5; return [Math.round(150 + r * Math.cos(a)), Math.round(150 + r * Math.sin(a))]; });
 function tableRng(seed) {
   let x = seed >>> 0;
@@ -213,6 +239,7 @@ function draw() {
   }
   if (stage === 'trace' && !trace.length) { startPin(shape[0]); if (coarse()) fingerSpot(shape[0]); }
   if (stage === 'trace' && pointer !== null && touchStroke && previous) cutterTip(previous.point);
+  flour();
   if (stage === 'verdict') stamp(accepted);
   if (stage === 'end' && !framed) {
     ctx.fillStyle = '#183c34ed'; ctx.fillRect(16, 112, 268, 76);
@@ -314,14 +341,16 @@ function start(untimed) {
 }
 
 function alignment() {
-  get('feedback').textContent = 'Match ' + quality() + '% · Inspector requires ' + rules.pass + '%';
+  get('feedback').textContent = 'Match ' + quality() + '% · Inspector requires ' + passNeeded() + '%' + (trick.cousin ? ' (the judge’s cousin is watching)' : '');
 }
 function turn(delta) { rotation = (rotation + delta) % 360; alignment(); draw(); }
 
 function inspect() {
   const score = quality();
   if (expired()) return;
-  accepted = score >= rules.pass;
+  accepted = score >= passNeeded();
+  trick.cousin = false;
+  lastMatch = score;
   cookiePoints = accepted ? Math.round(score * rules.multiplier * perCookieScale) : 0;
   if (!accepted) rejects++;
   audio.cue(accepted ? 'success' : 'buzzer');
@@ -339,6 +368,7 @@ function box() {
   if (stage !== 'verdict' || !accepted || expired()) return;
   points += cookiePoints;
   completed++;
+  if (table && lastMatch >= 85) XG?.earn?.();
   audio.cue('click');
   if (!rush && completed === order.length) {
     finishBonus = practice ? 0 : Math.round(rules.perSecond * Math.floor((deadline - performance.now()) / 1000));
@@ -425,7 +455,10 @@ function rawPosition(e) {
 }
 function position(e) {
   const [x, y] = rawPosition(e);
-  return stage === 'trace' ? [x + tipOffset[0], y + tipOffset[1]] : [x, y];
+  if (stage !== 'trace') return [x, y];
+  // Butter Fingers: the cutter wobbles.
+  const t = performance.now(), w = t < trick.butterUntil ? 7 : 0;
+  return [x + tipOffset[0] + w * Math.sin(t / 70), y + tipOffset[1] + w * Math.cos(t / 90)];
 }
 
 board.addEventListener('pointerdown', e => {
@@ -576,6 +609,7 @@ if (framed) {
     onRestart: () => { setStage('idle'); }
   });
   XG.on('mute', m => audio.setMuted(m));
+  XG.on('trick', onTrick);
   setStage('idle');
 } else {
   setStage(custom.length ? 'ready' : 'design');
@@ -587,8 +621,9 @@ let lastFrame = performance.now();
 (function tick(now) {
   const dt = (now - lastFrame) / 1000; lastFrame = now;
   if (stage === 'verdict' && verdictAge < 0.2) { verdictAge += dt; draw(); }
+  else if (now < trick.flourUntil + 200) draw();
   requestAnimationFrame(tick);
 })(lastFrame);
 
 window.__ccc = { order, LEVELS, get stage() { return stage; }, get points() { return points; }, quality, finish, setTrace: t => { trace = t; }, setStage, box, inspect, turn,
-  get paused() { return paused; }, get deadline() { return deadline; } }; // QA hooks
+  get paused() { return paused; }, get deadline() { return deadline; }, trick, onTrick }; // QA hooks
