@@ -11,7 +11,7 @@ import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
-import { mountTable, goToSanta } from './table.js';
+import { mountTable, goToSanta, renderTableGuide } from './table.js';
 import { fillCast, loadCast } from './cast.js';
 import { standing, recordEnding, recordScenes, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
 import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
@@ -1280,6 +1280,10 @@ function init() {
   // Coming back with the browser's Back button can restore a frozen page: reload to pick up the result.
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   wire();
+  $('#table-guide')?.addEventListener('toggle', e => {
+    const body = $('#table-guide-body');
+    if (e.target.open && !body.childElementCount) renderTableGuide(body);
+  });
   const absorbed = absorbResult();
   if (absorbed?.chapter) {
     lastResultInfo = absorbed;

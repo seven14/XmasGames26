@@ -84,9 +84,15 @@ export const GAMES = {
     multiplayer: 'optional',
     players: [2, 4],
     table: {
-      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'normal',
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'normal', grinch: true,
       difficulties: [{ id: 'gentle', label: 'Dough Not Panic' }, { id: 'normal', label: 'In Crumbtempt' }, { id: 'hard', label: 'No Crumbs for Appeals' }],
-      twist: { rivalry: 'Bake-Off: every player’s own cookie is in the order, the same order on every phone.', effort: 'Bake Sale Rush: box as many cookies as the team can before the kitchen closes. Every player’s cookie is in the queue.' }
+      twist: { rivalry: 'Bake-Off: every player’s own cookie is in the order, the same order on every phone.', effort: 'Bake Sale Rush: box as many cookies as the team can before the kitchen closes. Every player’s cookie is in the queue.', sabotage: 'Bake-Off with tricks: box a cookie at 85% or better to earn a trick, then flour someone’s board.' },
+      earn: 'Box a cookie at 85% or better.',
+      tricks: [
+        { id: 'flour', name: 'Flour Cloud', line: 'A cloud of flour drifts over their board for 4 seconds.' },
+        { id: 'cousin', name: 'Judge’s Cousin', line: 'Their next cookie needs 5% more to pass.' },
+        { id: 'butter', name: 'Butter Fingers', line: 'Their cutter wobbles for 4 seconds.' }
+      ]
     },
     sensors: [],
     nativePolish: 0.75
@@ -168,9 +174,15 @@ export const GAMES = {
     multiplayer: 'optional',   // table play; the bot modes stay standalone only
     players: [2, 4],
     table: {
-      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'medium',
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'medium', grinch: true,
       difficulties: [{ id: 'easy', label: 'Participation Trophy' }, { id: 'medium', label: 'Festively Delusional' }, { id: 'hard', label: 'Certified Sleigh Wreck' }, { id: 'expert', label: 'Biblically Accurate Caroler' }],
-      twist: { rivalry: 'Battle of the Bands: the same carol and chart for everyone, scores live at the top.', effort: 'Choir Night: everyone sings the same carol; a strong team average earns the team bonus.' }
+      twist: { rivalry: 'Battle of the Bands: the same carol and chart for everyone, scores live at the top.', effort: 'Choir Night: everyone sings the same carol; a strong team average earns the team bonus.', sabotage: 'Battle of the Bands with tricks: every 15 notes in a row earns a trick to throw into someone else’s chart.' },
+      earn: 'Hit 15 notes in a row.',
+      tricks: [
+        { id: 'coal', name: 'Coal Note', line: 'Three coal notes drop into their chart. Don’t hit them.' },
+        { id: 'key', name: 'Key Change', line: 'Their lanes swap places for 4 seconds.' },
+        { id: 'tempo', name: 'Tempo Wobble', line: 'Their notes speed up for 4 seconds.' }
+      ]
     },
     sensors: [],
     nativePolish: 0.85
@@ -227,9 +239,14 @@ export const GAMES = {
     multiplayer: 'optional',
     players: [2, 4],
     table: {
-      players: [2, 4], modes: ['rivalry', 'effort'], difficulty: 'store-credit-only',
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'store-credit-only', grinch: true,
       difficulties: [{ id: 'gift-receipt-enclosed', label: 'Gift Receipt Enclosed' }, { id: 'store-credit-only', label: 'Store Credit Only' }, { id: 'manager-override', label: 'Manager Override' }, { id: 'you-bought-this-where', label: 'You Bought This Where?' }],
-      twist: { rivalry: 'Straight Race: the same deal on every phone. Clear it first and best.', effort: 'Returns Desk: everyone clears the same deal; a strong team average earns the team bonus.' }
+      twist: { rivalry: 'Straight Race: the same deal on every phone. Clear it first and best.', effort: 'Returns Desk: everyone clears the same deal; a strong team average earns the team bonus.', sabotage: 'Straight Race with tricks: every 3 matches in a row earns a trick to mess with someone else’s shelf.' },
+      earn: 'Make 3 matches in a row.',
+      tricks: [
+        { id: 'restock', name: 'Restock', line: 'Their shelf gets reshuffled at the next safe moment.' },
+        { id: 'fog', name: 'Fogged Glasses', line: 'Their screen blurs for 4 seconds.' }
+      ]
     },
     sensors: [],
     nativePolish: 0.9

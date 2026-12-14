@@ -9,7 +9,7 @@
 // Rules shared with the Worker: table-rules.js.
 
 import { GAMES } from './games.js';
-import { MODES, SEATS, seatLabel, packCookie, VOTE_MS } from './table-rules.js';
+import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE } from './table-rules.js';
 import { KEYS, read, write, progress, saveProgress, displayName, deviceId } from './store.js';
 import { loadCookie } from '../art/cookie.js';
 
@@ -112,7 +112,8 @@ export function mountTable(room, box, ui) {
         code: room.code, round: r.id, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed,
         seat, host: isHost(), santa: !!st.options.santa,
         players: r.players.map(p => ({ seat: p, name: st.seats.find(s => s.seat === p)?.name || 'Someone' })),
-        cookies: r.cookies || null
+        cookies: r.cookies || null,
+        tricks: g.table.tricks || null, earn: g.table.earn || null, grinchOn: !!r.grinchOn
       },
       returnUrl: location.href.split('?')[0] + '?table=' + room.code,
       at: Date.now()
@@ -133,11 +134,11 @@ export function mountTable(room, box, ui) {
     }
     box.append(seatsView());
     if (['lobby', 'results'].includes(state.phase)) box.append(optionsView());
-    const view = { lobby: lobbyView, voting: votingView, ready: readyView, playing: playingView, results: resultsView, santa: resultsView }[state.phase];
+    const view = { lobby: lobbyView, voting: votingView, ready: readyView, playing: playingView, accuse: accuseView, results: resultsView, santa: resultsView }[state.phase];
     if (view) box.append(view());
     if (state.tally?.rounds) box.append(tallyView());
     // Countdowns tick without a new state.
-    if (['voting', 'ready', 'santa'].includes(state.phase)) ticking = setInterval(() => {
+    if (['voting', 'ready', 'santa', 'accuse'].includes(state.phase)) ticking = setInterval(() => {
       box.querySelectorAll('[data-deadline]').forEach(n => { n.textContent = left(Number(n.dataset.deadline)) + ' s'; });
     }, 500);
   }
@@ -154,7 +155,7 @@ export function mountTable(room, box, ui) {
         who.append(el('b', { text: s.name }), el('small', { text: seatLabel(i) + (s.seat === seat ? ' · you' : '') + (s.host ? ' · host' : '') + (s.connected ? '' : ' · away') }));
       } else who.append(el('small', { text: seatLabel(i) + ' · empty' }));
       li.append(who);
-      if (s && isHost() && s.seat !== seat && ['lobby', 'results', 'voting', 'ready', 'playing', 'santa'].includes(state.phase)) {
+      if (s && isHost() && s.seat !== seat && ['lobby', 'results', 'voting', 'ready', 'playing', 'accuse', 'santa'].includes(state.phase)) {
         li.append(el('button', { type: 'button', class: 'button secondary tiny-inline', 'data-action': 'kick', disabled: state.kicksLeft ? null : true,
           text: 'Remove', 'aria-label': 'Remove ' + s.name + ' from the table',
           on: { click: () => kick(s) } }));
@@ -205,14 +206,15 @@ export function mountTable(room, box, ui) {
     wrap.append(el('h3', {}, ['Vote · ', el('span', { 'data-deadline': v.deadline, text: left(v.deadline) + ' s' }), ' left']));
     wrap.append(el('p', { class: 'small', text: 'Votes show next to each game as seat shapes. The most votes wins; a tie is settled by a coin toss, and you’ll see that it was.' }));
     const mine = state.vote.ballots[seat];
-    if (!ballot) ballot = mine ? { ...mine } : { game: v.games[0], mode: GAMES[v.games[0]].table.modes[0], difficulty: GAMES[v.games[0]].table.difficulty };
+    if (!ballot) ballot = mine ? { ...mine } : { game: v.games[0], mode: GAMES[v.games[0]].table.modes[0], difficulty: GAMES[v.games[0]].table.difficulty, grinch: true };
+    const present = state.seats.filter(s => s.connected).length;
     for (const id of v.games) {
       const g = GAMES[id], t = g.table;
       const voters = Object.entries(state.vote.ballots).filter(([, b]) => b.game === id).map(([s]) => seatSymbol(Number(s)));
       const card = el('fieldset', { class: 'vote-game' + (ballot.game === id ? ' chosen' : '') });
       const pick = el('input', { type: 'radio', name: 'vote-game', id: 'vg-' + id, value: id, 'data-action': 'vote-game' });
       pick.checked = ballot.game === id;
-      pick.addEventListener('change', () => { ballot = { game: id, mode: t.modes[0], difficulty: t.difficulty }; render(); });
+      pick.addEventListener('change', () => { ballot = { game: id, mode: t.modes[0], difficulty: t.difficulty, grinch: true }; render(); });
       card.append(el('legend', {}, [pick, el('label', { for: 'vg-' + id, text: ' ' + g.title })]),
         el('p', { class: 'small votes', text: voters.length ? 'Votes: ' + voters.join(' ') + ' (' + voters.length + ')' : 'No votes yet' }));
       if (ballot.game === id) {
@@ -229,13 +231,24 @@ export function mountTable(room, box, ui) {
           return o;
         }));
         diff.addEventListener('change', () => { ballot.difficulty = diff.value; });
-        card.append(modes, el('p', { class: 'small', text: t.twist[ballot.mode] }), el('label', { class: 'row' }, ['Difficulty ', diff]));
+        card.append(modes, el('p', { class: 'small', text: t.twist[ballot.mode] }));
+        if (ballot.mode === 'sabotage' && t.tricks) card.append(el('p', { class: 'small', text: 'Earn a trick: ' + t.earn + ' Tricks: ' + t.tricks.map(x => x.name).join(', ') + '.' }));
+        if (ballot.mode === 'effort' && t.grinch) {
+          const g2 = el('input', { type: 'checkbox', id: 'vg-grinch', 'data-action': 'vote-grinch', disabled: present < GRINCH_MIN_PLAYERS ? true : null });
+          g2.checked = ballot.grinch !== false && present >= GRINCH_MIN_PLAYERS;
+          g2.addEventListener('change', () => { ballot.grinch = g2.checked; });
+          card.append(el('div', { class: 'row' }, [g2, el('label', { for: 'vg-grinch', text: 'Secret Grinch' })]),
+            el('p', { class: 'small', text: present < GRINCH_MIN_PLAYERS ? 'Secret Grinch needs 3 or more players.'
+              : 'One player is secretly the Grinch, with tricks to send at the team. Afterwards everyone names a suspect. It stays on unless more than half the votes untick it.' }));
+        }
+        card.append(el('label', { class: 'row' }, ['Difficulty ', diff]));
       }
       wrap.append(card);
     }
     wrap.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'button xg-glow', 'data-glow': 'next', 'data-action': 'cast-vote',
       text: mine ? 'Change my vote' : 'Cast my vote', on: { click: () => room.raw({ type: 'vote', ...ballot }) } })]));
-    if (mine) wrap.append(el('p', { class: 'small', text: 'Your vote: ' + GAMES[mine.game].title + ', ' + modeName(mine.mode) + ', ' + diffName(mine.game, mine.difficulty) + '.' }));
+    if (mine) wrap.append(el('p', { class: 'small', text: 'Your vote: ' + GAMES[mine.game].title + ', ' + modeName(mine.mode) + ', ' + diffName(mine.game, mine.difficulty) +
+      (mine.mode === 'effort' && GAMES[mine.game].table.grinch && present >= GRINCH_MIN_PLAYERS ? ', Secret Grinch ' + (mine.grinch === false ? 'off' : 'on') : '') + '.' }));
     const waiting = state.seats.filter(s => s.connected && !state.vote.ballots[s.seat]).map(s => s.name);
     if (waiting.length) wrap.append(el('p', { class: 'small', text: 'Still voting: ' + waiting.join(', ') + '.' }));
     return wrap;
@@ -249,6 +262,9 @@ export function mountTable(room, box, ui) {
     const r = state.round;
     const wrap = el('div', {}, [el('h3', { text: 'Next up' }), el('p', { class: 'next-up', text: roundLine(r) })]);
     wrap.append(el('p', { class: 'small', text: GAMES[r.game].table.twist[r.mode] }));
+    const gt = GAMES[r.game].table;
+    if (r.mode === 'sabotage' && gt.tricks) wrap.append(el('p', { class: 'small', text: 'Earn a trick: ' + gt.earn + ' Hold up to 2. Each trick that lands adds ' + TRICK_NAUGHTY + ' ◆ to your own naughty (up to ' + TRICK_NAUGHTY_CAP + ' a game). A player who was just tricked is guarded for a few seconds, and a trick sent at them bounces back on you.' }));
+    if (r.grinchOn) wrap.append(el('p', { class: 'note', 'data-ui': 'grinch-line', text: 'Secret Grinch is on. One of you is the Grinch. If it’s you, your phone tells you when the game opens. Afterwards, everyone names a suspect.' }));
     const ties = Object.entries(r.ties || {}).filter(([, v]) => v);
     for (const [field, list] of ties) {
       const names = list.map(x => field === 'game' ? GAMES[x].title : field === 'mode' ? modeName(x) : diffName(r.game, x));
@@ -277,6 +293,32 @@ export function mountTable(room, box, ui) {
     return wrap;
   }
 
+  // Secret Grinch: everyone in the split names a suspect before the results.
+  function accuseView() {
+    const r = state.round, a = r?.accuse;
+    const wrap = el('div', { class: 'table-accuse', 'data-ui': 'accuse' });
+    if (!a) return wrap;
+    wrap.append(el('h3', {}, ['Who was the Grinch? · ', el('span', { 'data-deadline': a.deadline, text: left(a.deadline) + ' s' }), ' left']));
+    wrap.append(el('p', { class: 'small', text: 'Catch the Grinch and the pot gets ' + GRINCH_CATCH_BONUS + ' ★ for each other player, and the Grinch gets ' + GRINCH_CAUGHT + ' ◆. If the Grinch gets away, they get ' + GRINCH_ESCAPE + ' ◆. A tie lets the Grinch get away.' }));
+    wrap.append(accuseButtons(a, r));
+    return wrap;
+  }
+
+  function accuseButtons(a, r) {
+    const box = el('div', { class: 'actions accuse-seats' });
+    const mineIn = a.seats.includes(seat), voted = a.voted.includes(seat);
+    for (const p of a.seats) {
+      if (p === seat) continue;
+      const name = state.seats.find(s => s.seat === p)?.name || 'Someone';
+      box.append(el('button', { type: 'button', class: 'button secondary', 'data-action': 'accuse', 'data-seat': p, disabled: mineIn ? null : true,
+        text: seatSymbol(p) + ' ' + name, on: { click: () => { room.raw({ type: 'accuse', seat: p }); ui.toast('You named ' + name + '.'); } } }));
+    }
+    const wrap = el('div', {}, [box]);
+    wrap.append(el('p', { class: 'small', text: (mineIn ? (voted ? 'Your vote is in. You can change it until time is up. ' : 'Tap the player you suspect. ') : 'You’re watching this one. ') +
+      'Voted: ' + (a.voted.map(seatSymbol).join(' ') || 'nobody yet') + '.' }));
+    return wrap;
+  }
+
   function resultsView() {
     const L = state.last;
     const wrap = el('div', { class: 'table-results' });
@@ -295,7 +337,15 @@ export function mountTable(room, box, ui) {
       el('tbody', {}, body)
     ]));
     const n = L.rows.length;
-    wrap.append(el('p', { 'data-ui': 'pot', text: 'Table pot: ' + L.pot + ' ★' + (L.bonus ? ' (including the ' + L.tier.name + ' bonus of ' + L.bonus + ')' : '') + ' ÷ ' + n + ' = ' + L.share + ' ★ each' + (L.leftover ? ', +' + L.leftover + ' ★ to the host' : '') + '. Naughty points are not split.' }));
+    if (L.grinch) {
+      const g = L.grinch;
+      wrap.append(el('p', { class: 'note', 'data-ui': 'grinch-reveal', text: (g.seat === seat ? 'You were the Grinch' : 'The Grinch was ' + seatSymbol(g.seat) + ' ' + g.name) + '. ' +
+        (g.caught ? 'Caught! The pot gets ' + L.grinchBonus + ' ★ and the Grinch gets ' + GRINCH_CAUGHT + ' ◆.' : 'They got away with it and get ' + GRINCH_ESCAPE + ' ◆.') }));
+    }
+    const trickRows = rows.filter(x => x.tricks && (x.tricks.sent || x.tricks.got));
+    if (trickRows.length) wrap.append(el('p', { class: 'small', 'data-ui': 'trick-line', text: 'Tricks: ' + trickRows.map(x => seatSymbol(x.seat) + ' ' + x.name + ' landed ' + x.tricks.landed +
+      (x.tricks.bounced ? ', bounced ' + x.tricks.bounced : '') + ', got ' + x.tricks.got + (x.trickNaughty ? ' (+' + x.trickNaughty + ' ◆)' : '')).join('; ') + '.' }));
+    wrap.append(el('p', { 'data-ui': 'pot', text: 'Table pot: ' + L.pot + ' ★' + (L.bonus || L.grinchBonus ? ' (including ' + [L.bonus ? 'the ' + L.tier.name + ' bonus of ' + L.bonus : '', L.grinchBonus ? L.grinchBonus + ' ★ for catching the Grinch' : ''].filter(Boolean).join(' and ') + ')' : '') + ' ÷ ' + n + ' = ' + L.share + ' ★ each' + (L.leftover ? ', +' + L.leftover + ' ★ to the host' : '') + '. Naughty points are not split.' }));
     if (L.mode === 'effort') wrap.append(el('p', { class: 'small', text: L.tier ? 'Team result: ' + L.tier.name + '.' : 'Team result: no tray this time (the team average was under 30% of the best possible).' }));
     if (L.mode === 'rivalry') {
       const winners = rows.filter(x => x.place === 1).map(x => x.name);
@@ -323,9 +373,10 @@ export function mountTable(room, box, ui) {
     return el('details', { class: 'table-tally' }, [
       el('summary', { text: 'Tonight’s tally · ' + t.rounds + (t.rounds === 1 ? ' game' : ' games') }),
       el('table', { class: 'bests' }, [
-        el('thead', {}, el('tr', {}, ['Player', 'Games', 'Crowns', 'Best ★', 'Santa trips'].map(h => el('th', { text: h })))),
-        el('tbody', {}, rows.map(([, e]) => el('tr', {}, [e.name, e.games, e.wins, e.best, e.santa].map(v => el('td', { text: String(v) })))))
+        el('thead', {}, el('tr', {}, ['Player', 'Games', 'Crowns', 'Best ★', 'Tricks', 'Santa trips'].map(h => el('th', { text: h })))),
+        el('tbody', {}, rows.map(([, e]) => el('tr', {}, [e.name, e.games, e.wins, e.best, e.tricks || 0, e.santa].map(v => el('td', { text: String(v) })))))
       ]),
+      t.grinchCaught || t.grinchEscaped ? el('p', { class: 'small', text: 'Grinches caught: ' + (t.grinchCaught || 0) + '. Got away: ' + (t.grinchEscaped || 0) + '.' }) : null,
       t.gold || t.silver || t.bronze ? el('p', { class: 'small', text: 'Family Effort trays: ' + [['gold', 'Gold'], ['silver', 'Silver'], ['bronze', 'Bronze']].filter(([k]) => t[k]).map(([k, n]) => n + ' ×' + t[k]).join(', ') + '.' }) : null
     ]);
   }
@@ -353,4 +404,71 @@ export function goToSanta(st) {
   write('xg26.launchHandled', id);
   write('xg26.tableSanta', { code, launchId: id, round: L.round, counted: false });
   location.href = new URL(GAMES['santa-after-hours'].path, location.href).href;
+}
+
+// "How table play works": the plain reference players can open on the Play
+// together screen. Built from games.js and table-rules.js so the numbers
+// always match the rules. No ragebait here.
+export function renderTableGuide(box) {
+  const h = (tag, text) => el(tag, { text });
+  const games = Object.values(GAMES).filter(g => g.table);
+  const list = items => el('ul', {}, items.map(t => h('li', t)));
+  box.replaceChildren(
+    h('h3', 'The table'),
+    list([
+      'A table seats ' + MAX_SEATS + ' players, each on their own phone. One phone sets the table and is the host; everyone else scans the QR or types the code.',
+      'Seats: ' + SEATS.map((s, i) => s.symbol + ' ' + seatLabel(i)).join(', ') + '. Each seat has its own shape and pattern too.',
+      'The table can play any table game, even ones you haven’t reached in the story. Table games use no perks.',
+      'The host starts each vote, can pause the game for everyone, can remove one player per game, and turns Santa After Hours on or off.'
+    ]),
+    h('h3', 'A round'),
+    el('ol', {}, [
+      'Everyone votes on the game, the mode and the difficulty (20 seconds). Most votes wins; a tie is a coin toss, and you’ll see that it was.',
+      'Everyone taps I’m ready, the game opens on every phone, and it starts for everyone at the same moment.',
+      'Everyone plays the same round on their own phone. Scores show live at the top.',
+      'When everyone has finished (or 2 minutes after the first finish), the results show the split.'
+    ].map(t => h('li', t))),
+    h('h3', 'Modes'),
+    list(Object.values(MODES).map(m => m.name + ': ' + m.line)),
+    h('h3', 'Points'),
+    list([
+      'Everyone’s own ★ go into one pot, split evenly. The host also gets whatever can’t be split evenly.',
+      '◆ naughty points are never split: you keep your own.',
+      'Sibling Rivalry: the winner gets the crown 👑, not extra points.',
+      'Family Effort: a team bonus per player by the team’s average, as a share of the best possible: ' + TIERS.map(t => t.name + ' ' + t.bonus + ' ★ (' + Math.round(t.min * 100) + '% or more)').join(', ') + '.',
+      'Your share counts on the Nice and Naughty lists like any run. Personal bests and scratch tickets go by your own score.'
+    ]),
+    h('h3', 'Tricks (White Elephant Rules)'),
+    list([
+      'Playing well earns a trick. Hold up to ' + MAX_CHARGES + '. Send one with the 🎁 button: a random player is picked for you, or tap someone else.',
+      'The target sees who sent it a second before it lands.',
+      'A player who was just tricked is protected for ' + TRICK_GUARD_MS / 1000 + ' seconds. A trick sent at them then bounces back on you.',
+      'Each trick that lands adds ' + TRICK_NAUGHTY + ' ◆ to your naughty, up to ' + TRICK_NAUGHTY_CAP + ' a game.'
+    ]),
+    h('h3', 'Secret Grinch (Family Effort, ' + GRINCH_MIN_PLAYERS + ' or more players)'),
+    list([
+      'On unless more than half the votes untick it. One player is secretly the Grinch; only their phone tells them.',
+      'The Grinch starts with ' + GRINCH_CHARGES + ' tricks to send at the team, and nobody sees who sent them.',
+      'Afterwards everyone has ' + ACCUSE_MS / 1000 + ' seconds to name a suspect.',
+      'Caught (the Grinch alone has the most votes): the pot gets ' + GRINCH_CATCH_BONUS + ' ★ for each other player, and the Grinch gets ' + GRINCH_CAUGHT + ' ◆. Got away (ties included): the Grinch gets ' + GRINCH_ESCAPE + ' ◆.'
+    ]),
+    h('h3', 'Santa After Hours'),
+    list([
+      'If the host leaves it on, the lowest score after each game goes to Santa After Hours. A tie sends everyone tied.',
+      'Survive 45 seconds to keep your points. Nothing else at the table sends anyone there.'
+    ]),
+    h('h3', 'Leaving and lost connections'),
+    list([
+      'Leaving mid-game puts 0 ★ in the pot, and you still count in the split, so everyone’s share goes down. 0 ★ may also make you the lowest score.',
+      'A lost connection keeps your seat for a minute. If you’re still gone at the end, you’re left out of the split.',
+      'If you join after the vote, you play the next game.'
+    ]),
+    h('h3', 'The games'),
+    ...games.flatMap(g => [
+      h('h4', g.title),
+      list(g.table.modes.map(m => MODES[m].name + ': ' + g.table.twist[m])
+        .concat(g.table.earn ? ['Earn a trick: ' + g.table.earn] : [])
+        .concat((g.table.tricks || []).map(t => 'Trick: ' + t.name + '. ' + t.line)))
+    ])
+  );
 }

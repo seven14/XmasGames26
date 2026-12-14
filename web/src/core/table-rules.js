@@ -23,8 +23,54 @@ export const seatLabel = i => ['Circle', 'Triangle', 'Square', 'Diamond'][i] + '
 
 export const MODES = {
   rivalry: { id: 'rivalry', name: 'Sibling Rivalry', line: 'Same round for everyone. Highest score wins the crown.' },
-  effort: { id: 'effort', name: 'Family Effort', line: 'One team. A team bonus for a strong average.' }
+  effort: { id: 'effort', name: 'Family Effort', line: 'One team. A team bonus for a strong average.' },
+  sabotage: { id: 'sabotage', name: 'White Elephant Rules', line: 'Earn tricks by playing well, then send them at the other phones.' }
 };
+
+// Tricks (White Elephant Rules, and the Secret Grinch in Family Effort).
+// A player earns a charge by playing well (each game says what counts),
+// holds at most MAX_CHARGES, and spends one to send a trick from the game's
+// own list (games.js table.tricks) at another seat. Every trick is shown on
+// the target's phone TRICK_LEAD_MS before it lands, with the sender's seat
+// shape (or "Someone" for the Grinch). A seat that was just tricked is
+// guarded for TRICK_GUARD_MS: in White Elephant Rules a trick sent at a
+// guarded seat bounces back onto the sender; a Grinch trick is refused and
+// the charge kept. Each landed trick adds TRICK_NAUGHTY ◆ to the sender's own
+// run, up to TRICK_NAUGHTY_CAP a round, inside the game's ◆ cap.
+export const MAX_CHARGES = 2;
+export const EARN_GAP_MS = 8_000;
+export const TRICK_LEAD_MS = 1_000;
+export const TRICK_GUARD_MS = 8_000;
+export const TRICK_NAUGHTY = 25;
+export const TRICK_NAUGHTY_CAP = 200;
+
+// Secret Grinch: a ballot option for Family Effort with 3 or more players,
+// on unless more than half the ballots untick it. One player, picked at
+// random by the Room, is told privately that they are the Grinch and starts
+// with GRINCH_CHARGES. After everyone finishes, the table has ACCUSE_MS to
+// name the Grinch. Caught (the Grinch alone has the most votes): the team
+// pot gets GRINCH_CATCH_BONUS ★ per other player and the Grinch gets
+// GRINCH_CAUGHT ◆. Escaped: the Grinch gets GRINCH_ESCAPE ◆.
+export const GRINCH_MIN_PLAYERS = 3;
+export const GRINCH_CHARGES = 2;
+export const ACCUSE_MS = 30_000;
+export const GRINCH_CATCH_BONUS = 100;
+export const GRINCH_CAUGHT = 150;
+export const GRINCH_ESCAPE = 250;
+
+// Can this seat hold and send tricks in this round?
+export function canTrick(mode, seat, grinchSeat) {
+  return mode === 'sabotage' || (mode === 'effort' && grinchSeat != null && seat === grinchSeat);
+}
+
+// Decide the accusation: { caught, top, counts }. Votes are { voterSeat: accusedSeat }.
+export function accuse(votes, grinchSeat) {
+  const counts = {};
+  for (const v of Object.values(votes || {})) if (Number.isInteger(v)) counts[v] = (counts[v] || 0) + 1;
+  const most = Math.max(0, ...Object.values(counts));
+  const top = Object.keys(counts).filter(k => counts[k] === most).map(Number);
+  return { caught: most > 0 && top.length === 1 && top[0] === grinchSeat, top: most > 0 ? top : [], counts };
+}
 
 // Family Effort team bonus, per player, by the team's average share of
 // its best possible score.
@@ -68,16 +114,24 @@ export function tally(ballots, players, random = Math.random) {
   const t = GAMES[game.value].table;
   const mode = tallyField(list.map(b => b.mode), t.modes, t.modes[0], random);
   const difficulty = tallyField(list.map(b => b.difficulty), t.difficulties.map(d => d.id), t.difficulty, random);
-  return { game: game.value, mode: mode.value, difficulty: difficulty.value, ties: { game: game.tie ? game.tied : null, mode: mode.tie ? mode.tied : null, difficulty: difficulty.tie ? difficulty.tied : null }, counts: game.counts };
+  // The Secret Grinch is on by default; it is off only when more than half
+  // the ballots for this game untick it.
+  const mine = list.filter(b => b.game === game.value);
+  const off = mine.filter(b => b.grinch === false).length;
+  const grinch = mode.value === 'effort' && players >= GRINCH_MIN_PLAYERS && !!t.grinch && off * 2 <= mine.length;
+  return { game: game.value, mode: mode.value, difficulty: difficulty.value, grinch, ties: { game: game.tie ? game.tied : null, mode: mode.tie ? mode.tied : null, difficulty: difficulty.tie ? difficulty.tied : null }, counts: game.counts };
 }
 
 // Split a finished round.
-//   rows: [{ seat, nice, naughty, bestPossible, walkout, failed }] for every
-//         player who is in the split (dropped and kicked players are left out
-//         before this is called). nice/naughty are the player's own run.
+//   rows: [{ seat, nice, naughty, bestPossible, walkout, failed, landed }]
+//         for every player who is in the split (dropped and kicked players
+//         are left out before this is called). nice/naughty are the
+//         player's own run; landed is how many of their tricks landed.
 //   hostSeat: who gets the leftover (if they are in the split).
-// Returns { pot, share, leftover, tier, bonus, rows: [{ ...row, place, share, lowest }] }.
-export function split(gameId, mode, rows, hostSeat, { santa = false } = {}) {
+//   grinch: { seat, caught } when the round had a Secret Grinch.
+// Returns { pot, share, leftover, tier, bonus, grinchBonus, rows: [{ ...row, place, share, lowest, trickNaughty, grinchNaughty }] }.
+// naughty in the returned rows includes trick and Grinch ◆, capped at the game's ◆ cap.
+export function split(gameId, mode, rows, hostSeat, { santa = false, grinch = null } = {}) {
   const game = GAMES[gameId];
   const maxNice = game?.maxNice ?? 1000, maxNaughty = game?.maxNaughty ?? 500;
   const clean = rows.map(r => ({
@@ -87,14 +141,26 @@ export function split(gameId, mode, rows, hostSeat, { santa = false } = {}) {
     bestPossible: clampInt(r.bestPossible, 0, maxNice) || maxNice
   }));
   const n = clean.length;
-  if (!n) return { pot: 0, share: 0, leftover: 0, tier: null, bonus: 0, rows: [] };
+  if (!n) return { pot: 0, share: 0, leftover: 0, tier: null, bonus: 0, grinchBonus: 0, rows: [] };
+  // Trick and Grinch ◆ go on the player's own naughty, inside the cap.
+  for (const r of clean) {
+    r.trickNaughty = Math.min(TRICK_NAUGHTY_CAP, clampInt(r.landed, 0, 100) * TRICK_NAUGHTY);
+    r.grinchNaughty = grinch && r.seat === grinch.seat ? (grinch.caught ? GRINCH_CAUGHT : GRINCH_ESCAPE) : 0;
+    const before = r.naughty;
+    r.naughty = Math.min(maxNaughty, before + r.trickNaughty + r.grinchNaughty);
+    // Report what was actually added after the cap, tricks first.
+    const room = r.naughty - before;
+    r.trickNaughty = Math.min(r.trickNaughty, room);
+    r.grinchNaughty = room - r.trickNaughty;
+  }
+  const grinchBonus = grinch && grinch.caught && clean.some(r => r.seat === grinch.seat) ? GRINCH_CATCH_BONUS * (n - 1) : 0;
   let tier = null, bonus = 0;
   if (mode === 'effort') {
     const average = clean.reduce((s, r) => s + r.nice / r.bestPossible, 0) / n;
     tier = TIERS.find(t => average >= t.min) || null;
     bonus = tier ? tier.bonus * n : 0;
   }
-  const pot = clean.reduce((s, r) => s + r.nice, 0) + bonus;
+  const pot = clean.reduce((s, r) => s + r.nice, 0) + bonus + grinchBonus;
   const share = Math.min(maxNice, Math.floor(pot / n));
   const leftover = pot - share * n > 0 && share < maxNice ? Math.min(pot % n, maxNice - share) : 0;
   const receiver = clean.some(r => r.seat === hostSeat) ? hostSeat : clean[0].seat;
@@ -102,7 +168,7 @@ export function split(gameId, mode, rows, hostSeat, { santa = false } = {}) {
   const sorted = clean.map(r => r.nice).sort((a, b) => b - a);
   const low = Math.min(...clean.map(r => r.nice));
   return {
-    pot, share, leftover, tier: tier && { id: tier.id, name: tier.name, bonus: tier.bonus }, bonus,
+    pot, share, leftover, tier: tier && { id: tier.id, name: tier.name, bonus: tier.bonus }, bonus, grinchBonus,
     rows: clean.map(r => ({
       ...r,
       place: sorted.indexOf(r.nice) + 1,

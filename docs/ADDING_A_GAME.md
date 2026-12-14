@@ -121,6 +121,14 @@ difficulty, seed, seat, host, santa, players: [{ seat, name }], cookies }`.
   ready* tap, the only moment a phone allows sound to start; unlock audio there.
 - `onStart({ difficulty, options, perks, table })` is called by the Room's
   clock, not by a tap. Difficulty comes from the vote; no options, no perks.
+- Tricks (White Elephant Rules and the Secret Grinch): list them in
+  `table.tricks` (`{ id, name, line }`) with an `earn` sentence and
+  `modes: [..., 'sabotage']`, `grinch: true`. Call `XG26.earn()` when the
+  player does the thing that earns one (the Room rate-limits it), and handle
+  `XG26.on('trick', ({ id, from, bounced }) => ...)`, which fires when the
+  trick lands (about 4 seconds of trouble, never a lost run). A trick with
+  id `fog` is done by the frame for any game. The frame draws the 🎁 button,
+  the send panel and the incoming warning.
 - Report the run with `end()` as usual. The bridge sends it to the table and
   shows the table results card (standings, the pot split, your share); the
   game shows nothing extra. The frame Menu doesn't pause a table game; only the

@@ -337,6 +337,7 @@
     var t = tableLaunch, ws = null, tries = 0, offset = 0, closed = false, started = false, startTimer = 0;
     var state = null, pending = null, applied = false, sendTimer = 0, queued = null, lastSent = 0, here = false;
     var standings = {};
+    var tricks = { can: false, charges: 0, grinch: false };
     var api = script && script.src ? new URL('../api/', script.src).href : null;
     function call(name) {
       var fn = frame && frame.table && frame.table[name];
@@ -366,6 +367,7 @@
         var r = state.round;
         if (m.type === 'welcome') {
           if (state.last && state.last.round === t.round) { results(state.last); return; }
+          if (state.phase === 'accuse' && r && r.id === t.round) { call('state', state); return; }
           if (state.phase !== 'playing' || !r || r.id !== t.round) { if (!pending) call('over'); return; }
           if (pending) sendResult(); else if (here) send({ type: 'loaded', round: t.round });
           if (r.startAt) scheduleStart(r.startAt);
@@ -381,10 +383,33 @@
       if (m.type === 'resume' && m.round === t.round) { call('resume'); return; }
       if (m.type === 'results' && m.last && m.last.round === t.round) { results(m.last); return; }
       if (m.type === 'kicked') { closed = true; call('kicked', m.reason); return; }
+      if (m.type === 'charges' && m.round === t.round) {
+        tricks = { can: !!m.can, charges: m.charges | 0, grinch: !!m.grinch };
+        call('charges', tricks, m);
+        return;
+      }
+      if (m.type === 'trick' && m.round === t.round) {
+        // Shown now, lands at landsAt on the Room's clock.
+        var lands = m.landsAt - offset;
+        call('incoming', m, lands);
+        setTimeout(function () { landTrick(m); }, Math.max(0, lands - Date.now()));
+        return;
+      }
       if (m.type === 'error') {
         if (m.fatal) { closed = true; call('gone', m.error); }
         else if (/limit/.test(m.error || '')) call('refused', m.error);
       }
+    }
+    function landTrick(m) {
+      if (pending) return;   // finished already
+      var info = { id: m.trick.id, name: m.trick.name, from: m.from, bounced: !!m.bounced };
+      // Fogged Glasses works on any game: everything but the frame blurs.
+      if (info.id === 'fog') {
+        var nodes = Array.prototype.filter.call(document.body.children, function (n) { return n.getAttribute('data-ui') !== 'frame'; });
+        nodes.forEach(function (n) { n.style.transition = 'filter .3s'; n.style.filter = 'blur(6px)'; });
+        setTimeout(function () { nodes.forEach(function (n) { n.style.filter = ''; }); }, 4000);
+      }
+      fire('trick', info);
     }
     function scheduleStart(at) {
       if (started) return;
@@ -410,6 +435,12 @@
       get standings() { return standings; },
       get started() { return started; },
       get here() { return here; },
+      get tricks() { return tricks; },
+      now: function () { return Date.now() + offset; },
+      // The game says the player did something that earns a trick.
+      earn: function () { if (started && tricks.can && !pending) send({ type: 'earn' }); },
+      trick: function (target, id) { send({ type: 'trick', target: target, trick: id }); },
+      accuse: function (seat) { send({ type: 'accuse', seat: seat }); },
       // The player tapped I'm ready on this page (which also unlocks sound).
       loaded: function () { here = true; send({ type: 'loaded', round: t.round }); },
       isHost: function () {
@@ -488,6 +519,9 @@
     },
     setMuted: function (muted) { saveSetting('muted', !!muted, 'mute'); },
     newRun: function () { ended = false; markStart(runDifficulty); },
+    // At a table with tricks on: the player did something that earns a
+    // trick (each game says what). Does nothing anywhere else.
+    earn: function () { if (tableLink) tableLink.earn(); },
     // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
     usage: function (kind, data) {
       if (kind !== 'ticket') return;
@@ -668,6 +702,18 @@
     '.standings { pointer-events: none; position: absolute; z-index: 2; left: 0; right: 0; top: calc(var(--bar) + env(safe-area-inset-top)); height: 26px; display: flex; gap: 10px;',
     '  align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; padding: 0 8px; background: #0b201aee; color: var(--cream); font: 700 11.5px/1 var(--mono) }',
     '.standings .me { text-decoration: underline; text-underline-offset: 3px }',
+    '.tricks { pointer-events: auto; position: absolute; z-index: 3; right: max(8px, env(safe-area-inset-right)); top: calc(var(--bar) + 30px + env(safe-area-inset-top));',
+    '  border: 2px solid var(--gold); border-radius: 999px; background: #0b201af2; color: var(--cream); font: 700 13px/1 var(--mono); padding: 8px 12px; min-height: 36px }',
+    '.tricks[disabled] { border-style: dashed; color: #d9ccb0 }',
+    '.trick-panel { pointer-events: auto; position: absolute; z-index: 3; right: 8px; top: calc(var(--bar) + 72px + env(safe-area-inset-top)); width: min(320px, calc(100% - 16px));',
+    '  background: var(--paper); color: var(--ink); border: 2px solid var(--edge); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px #0008; font-size: 14px }',
+    '.trick-panel h3 { margin: 2px 0 6px; font: 700 15px/1.2 var(--serif) } .trick-panel p { margin: 4px 0 }',
+    '.trick-panel .pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 }',
+    '.trick-panel .pick button { border: 2px solid var(--edge); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 10px; min-height: 40px; text-align: left }',
+    '.trick-panel .pick button[aria-pressed="true"] { border-color: var(--ink); background: var(--gold); outline: 2px dashed var(--ink); outline-offset: 1px }',
+    '.trick-panel .pick button small { display: block; font-size: 12px; color: #3d463e }',
+    '.trick-banner { pointer-events: none; position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(var(--bar) + 74px + env(safe-area-inset-top)); max-width: calc(100% - 24px);',
+    '  background: var(--paper); color: var(--ink); border: 3px double var(--ink); border-radius: 10px; padding: 8px 12px; font: 700 14px/1.3 var(--serif); text-align: center; box-shadow: 0 6px 18px #0009 }',
     'ul.seats { list-style: none; padding: 0; margin: 8px 0 } ul.seats li { padding: 4px 0; border-bottom: 1px dotted var(--edge) }',
     'tr.me td { font-weight: 700 }',
     '.bar .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font: 15px/1.2 var(--serif) }',
@@ -1210,8 +1256,75 @@
 
 
     // ---- table cards (plain and honest: no ragebait at the table) ----
-    var tableCard = null, pausedByHost = false, countdownAt = 0, countdownTimer = 0;
-    var MODE_NAMES = { rivalry: 'Sibling Rivalry', effort: 'Family Effort' };
+    var tableCard = null, pausedByHost = false, countdownAt = 0, countdownTimer = 0, accused = null;
+    var MODE_NAMES = { rivalry: 'Sibling Rivalry', effort: 'Family Effort', sabotage: 'White Elephant Rules' };
+
+    // ---- tricks: the 🎁 button, the send panel and the incoming warning ----
+    var trickBtn = null, trickPanel = null, trickBanner = null, bannerTimer = 0, trickTarget = null;
+    function renderTricks() {
+      if (!T || !T.tricks) return;
+      var k = tableLink.tricks;
+      if (!k.can || (phase !== 'playing' && phase !== 'paused')) { if (trickBtn) trickBtn.hidden = true; closeTrickPanel(); return; }
+      if (!trickBtn) {
+        trickBtn = el('button', { type: 'button', class: 'tricks', 'data-action': 'tricks', 'aria-haspopup': 'dialog',
+          on: { click: function () { trickPanel ? closeTrickPanel() : openTrickPanel(); } } });
+        shadow.append(trickBtn);
+      }
+      trickBtn.hidden = false;
+      var pips = '';
+      for (var i = 0; i < 2; i++) pips += i < k.charges ? '●' : '○';
+      trickBtn.textContent = '🎁 ' + pips + ' ' + k.charges + (k.charges === 1 ? ' trick' : ' tricks');
+      trickBtn.setAttribute('aria-label', (k.grinch ? 'Grinch tricks: ' : 'Tricks: ') + k.charges + '. Send a trick.');
+      trickBtn.disabled = k.charges < 1 || phase !== 'playing';
+      if (trickPanel) openTrickPanel();
+    }
+    function openTrickPanel() {
+      var k = tableLink.tricks, st = tableLink.standings;
+      var others = (T.players || []).filter(function (p) { return p.seat !== T.seat && !(st[p.seat] && st[p.seat].done); });
+      if (!others.length || k.charges < 1) { closeTrickPanel(); return; }
+      if (trickTarget == null || !others.some(function (p) { return p.seat === trickTarget; })) {
+        // Default to a random other player (never the host or the leader by default).
+        trickTarget = others[Math.floor(Math.random() * others.length)].seat;
+      }
+      var panel = el('section', { class: 'trick-panel', 'data-ui': 'trick-panel', role: 'dialog', 'aria-label': 'Send a trick' });
+      panel.append(el('h3', { text: k.grinch ? 'Send a Grinch trick (nobody sees it was you)' : 'Send a trick' }), el('p', { text: '1. Who gets it?' }));
+      panel.append(el('div', { class: 'pick', 'data-ui': 'trick-targets' }, others.map(function (p) {
+        var on = p.seat === trickTarget;
+        return el('button', { type: 'button', 'data-action': 'trick-target', 'data-seat': String(p.seat), 'aria-pressed': on ? 'true' : 'false',
+          text: (on ? '✓ ' : '') + SEAT_SYMBOLS[p.seat] + ' ' + p.name + ' ★' + ((st[p.seat] || {}).nice || 0),
+          on: { click: function () { trickTarget = p.seat; openTrickPanel(); } } });
+      })));
+      panel.append(el('p', { text: '2. Which trick? It sends right away.' }));
+      panel.append(el('div', { class: 'pick', 'data-ui': 'trick-list' }, T.tricks.map(function (x) {
+        return el('button', { type: 'button', 'data-action': 'send-trick', 'data-trick': x.id }, [el('b', { text: x.name }), el('small', { text: x.line })]);
+      })));
+      panel.querySelectorAll('[data-action="send-trick"]').forEach(function (b) {
+        b.addEventListener('click', function () { tableLink.trick(trickTarget, b.getAttribute('data-trick')); closeTrickPanel(); });
+      });
+      panel.append(el('p', { class: 'small', text: 'A player who was just tricked is guarded for a few seconds.' + (k.grinch ? ' A Grinch trick at a guarded player is refused, and you keep it.' : ' A trick sent at them bounces back on you.') }));
+      if (trickPanel) trickPanel.replaceWith(panel); else shadow.append(panel);
+      trickPanel = panel;
+    }
+    function closeTrickPanel() { if (trickPanel) { trickPanel.remove(); trickPanel = null; } trickTarget = null; }
+    function trickNote(text, ms) {
+      if (!T) return;
+      if (!trickBanner) { trickBanner = el('div', { class: 'trick-banner', 'data-ui': 'trick-banner', role: 'alert' }); shadow.append(trickBanner); }
+      trickBanner.hidden = false;
+      trickBanner.textContent = text;
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(function () { trickBanner.hidden = true; }, ms || 2600);
+    }
+    function incomingTrick(m, lands) {
+      var who = m.bounced ? 'Your trick bounced back:' : m.from == null ? 'Someone sent you' : SEAT_SYMBOLS[m.from] + ' ' + tableSeatName(m.from) + ' sent you';
+      trickNote('🎁 ' + who + ' ' + m.trick.name + '!', Math.max(2600, lands - Date.now() + 1800));
+      try { navigator.vibrate && navigator.vibrate([40, 30, 40]); } catch (_) {}
+    }
+    function chargesChanged(k, m) {
+      if (m && m.sent) trickNote(m.sent.bounced ? '↩ ' + tableSeatName(m.sent.target) + ' was guarded. ' + m.sent.trick.name + ' bounced back on you!' : '🎁 ' + m.sent.trick.name + ' sent to ' + SEAT_SYMBOLS[m.sent.target] + ' ' + tableSeatName(m.sent.target) + '.');
+      else if (m && m.earned) trickNote('🎁 Trick earned. You have ' + k.charges + '.', 1800);
+      if (tableCard === tableWait && !menuOpen) tableWait();
+      renderTricks();
+    }
     function seatLine(seat) { return SEAT_SYMBOLS[seat] + ' ' + tableSeatName(seat) + (seat === (T && T.seat) ? ' (you)' : ''); }
     function difficultyLabel() {
       var d = (opts.difficulties || []).filter(function (x) { return x.id === T.difficulty; })[0];
@@ -1233,6 +1346,9 @@
       card.append(el('p', { class: 'kicker', text: 'Table game · ' + T.code }), el('h2', { text: title }),
         el('p', { 'data-ui': 'table-mode', text: (MODE_NAMES[T.mode] || T.mode) + ' · ' + difficultyLabel() }));
       if (opts.tableNote) card.append(el('p', { class: 'small', text: typeof opts.tableNote === 'function' ? opts.tableNote(T) : opts.tableNote }));
+      if (T.mode === 'sabotage' && T.tricks) card.append(el('p', { class: 'small', 'data-ui': 'trick-rules', text: 'Earn a trick: ' + T.earn + ' Send it with the 🎁 button at the top right. Each one that lands adds 25 ◆ to your naughty.' }));
+      if (tableLink.tricks.grinch) card.append(el('p', { class: 'note', 'data-ui': 'grinch-role', text: 'Shh. You are the Secret Grinch. You start with ' + tableLink.tricks.charges + ' tricks to send at the team with the 🎁 button. Nobody sees who sent them. Afterwards the table guesses who it was: get away with it for 250 ◆, or 150 ◆ if they catch you.' }));
+      else if (T.grinchOn) card.append(el('p', { class: 'small', 'data-ui': 'grinch-line', text: 'Secret Grinch is on. Someone else at the table is the Grinch. Watch who gets tricked.' }));
       card.append(el('ul', { class: 'seats' }, (T.players || []).map(function (p) {
         var loaded = r && r.loaded && r.loaded.indexOf(p.seat) >= 0;
         return el('li', { text: seatLine(p.seat) + (loaded ? ' · ready' : ' · opening the game…') });
@@ -1269,6 +1385,7 @@
       pausedByHost = true;
       if (phase !== 'playing') { if (tableCard === tableWait && phase === 'intro') tableWait(); return; }
       phase = 'paused';
+      renderTricks();
       if (typeof opts.onPause === 'function') opts.onPause();
       fire('pause');
       tableCard = pausedCard;
@@ -1290,6 +1407,7 @@
       menuOpen = false;
       hide();
       phase = 'playing';
+      renderTricks();
       if (typeof opts.onResume === 'function') opts.onResume();
       fire('resume');
     }
@@ -1303,6 +1421,23 @@
         el('ul', { class: 'seats' }, (T.players || []).map(function (p) {
           return el('li', { text: seatLine(p.seat) + (done.indexOf(p.seat) >= 0 || p.seat === T.seat ? ' · finished ✓' : ' · still playing') });
         })));
+      var a = state && state.phase === 'accuse' && r && r.accuse;
+      if (a) {
+        card.querySelector('h2').textContent = 'Who was the Grinch?';
+        card.querySelector('p:not(.kicker)').textContent = 'Everyone is done. Name the player you think was the Grinch. Catch them and the pot gets 100 ★ for each other player. A tie lets the Grinch get away.';
+        var left = el('p', { 'data-ui': 'accuse-left', role: 'status' });
+        var pick = el('div', { class: 'actions', 'data-ui': 'accuse' });
+        a.seats.forEach(function (p) {
+          if (p === T.seat) return;
+          pick.append(el('button', { type: 'button', class: 'btn secondary', 'data-action': 'accuse', 'data-seat': String(p), 'aria-pressed': accused === p ? 'true' : 'false',
+            text: (accused === p ? '✓ ' : '') + seatLine(p), disabled: a.seats.indexOf(T.seat) < 0 ? true : null,
+            on: { click: function () { accused = p; tableLink.accuse(p); waitingCard(); } } }));
+        });
+        card.append(pick, left, el('p', { class: 'small', text: 'Voted: ' + (a.voted.map(function (x) { return SEAT_SYMBOLS[x]; }).join(' ') || 'nobody yet') + (accused != null ? '. You can change your vote until time is up.' : '.') }));
+        var tick = function () { left.textContent = Math.max(0, Math.ceil((a.deadline - tableLink.now()) / 1000)) + ' s left to vote.'; };
+        tick();
+        var timer = setInterval(function () { if (!left.isConnected) clearInterval(timer); else tick(); }, 500);
+      }
       show(card);
     }
     function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
@@ -1324,7 +1459,13 @@
             el('td', { text: String(x.nice) }), el('td', { text: String(x.naughty) })]);
         }))]));
       var n = last.rows.length;
-      card.append(el('p', { 'data-ui': 'table-pot', text: 'Table pot: ' + last.pot + ' ★' + (last.bonus ? ' (with the ' + last.tier.name + ' bonus of ' + last.bonus + ')' : '') +
+      if (last.grinch) card.append(el('p', { class: 'note', 'data-ui': 'grinch-reveal', text: (last.grinch.seat === T.seat ? 'You were the Grinch' : 'The Grinch was ' + SEAT_SYMBOLS[last.grinch.seat] + ' ' + last.grinch.name) + '. ' +
+        (last.grinch.caught ? 'Caught! The pot gets ' + last.grinchBonus + ' ★ and the Grinch gets 150 ◆.' : 'They got away with it and get 250 ◆.') }));
+      var tr = rows.filter(function (x) { return x.tricks && (x.tricks.sent || x.tricks.got); });
+      if (tr.length) card.append(el('p', { class: 'small', 'data-ui': 'trick-line', text: 'Tricks: ' + tr.map(function (x) {
+        return SEAT_SYMBOLS[x.seat] + ' ' + x.name + ' landed ' + x.tricks.landed + (x.tricks.bounced ? ', bounced ' + x.tricks.bounced : '') + ', got ' + x.tricks.got + (x.trickNaughty ? ' (+' + x.trickNaughty + ' ◆)' : '');
+      }).join('; ') + '.' }));
+      card.append(el('p', { 'data-ui': 'table-pot', text: 'Table pot: ' + last.pot + ' ★' + (last.bonus || last.grinchBonus ? ' (with ' + [last.bonus ? 'the ' + last.tier.name + ' bonus of ' + last.bonus : '', last.grinchBonus ? last.grinchBonus + ' ★ for catching the Grinch' : ''].filter(Boolean).join(' and ') + ')' : '') +
         ' ÷ ' + n + ' = ' + last.share + ' ★ each' + (last.leftover ? ', +' + last.leftover + ' ★ to the host' : '') + '.' }));
       if (mine) {
         card.append(el('div', { class: 'stats' }, [
@@ -1362,14 +1503,19 @@
       show(card);
     }
     var tableApi = {
-      state: function () { if (tableCard === tableWait && !menuOpen) tableWait(); else if (tableCard === waitingCard && !menuOpen) waitingCard(); },
+      state: function (st) {
+        if (st && st.phase === 'accuse' && tableCard !== waitingCard && phase !== 'playing') waitingCard();
+        else if (tableCard === tableWait && !menuOpen) tableWait(); else if (tableCard === waitingCard && !menuOpen) waitingCard();
+      },
       countdown: function (at) { countdownAt = at; },
-      begin: function () { if (phase === 'intro' || tableCard === tableWait) { tableCard = null; begin(); } },
+      begin: function () { if (phase === 'intro' || tableCard === tableWait) { tableCard = null; begin(); renderTricks(); } },
+      charges: chargesChanged,
+      incoming: incomingTrick,
       standings: renderStandings,
       pause: tablePause,
       resume: tableResume,
-      waiting: function () { if (phase === 'paused') { pausedByHost = false; } waitingCard(); },
-      results: function (last, mine, record, result) { renderStandings(); tableResults(last, mine, record, result); },
+      waiting: function () { if (phase === 'paused') { pausedByHost = false; } waitingCard(); renderTricks(); if (trickBanner) trickBanner.hidden = true; },
+      results: function (last, mine, record, result) { renderStandings(); tableResults(last, mine, record, result); renderTricks(); },
       kicked: function (reason) { noticeCard('kicked', 'Removed from the table', reason || 'The host removed you from this game.', false); },
       gone: function (reason) { if (phase === 'playing') return; noticeCard('gone', 'The table is unavailable', reason || 'The table closed.', false); },
       over: function () { noticeCard('over', 'This game has finished', 'The table has moved on without this round. Head back to see what is next.', true); },

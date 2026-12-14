@@ -62,8 +62,18 @@ function choose(i) {
   if (!game || pauseAt != null || board.children[i]?.getAttribute('aria-disabled') === 'true') return;
   xa.unlock();
   notice = '';
+  const before = game.streak;
   R.flip(game, i, Date.now());
+  // White Elephant Rules: every 3 matches in a row earns a trick.
+  if (table && game.streak > before && game.streak % 3 === 0) XG?.earn?.();
   paint(Date.now());
+}
+// Tricks sent at this phone (bridge.js). Fogged Glasses is done by the
+// frame for every game; Restock swaps two face-down cards at the next safe
+// moment, marked the same way as a Price Check.
+function onTrick({ id }) {
+  if (!game || game.end != null) return;
+  if (id === 'restock') { game.queued = true; notice = 'Restock! Two cards just swapped places. Follow the marked cards.'; }
 }
 function paint(now) {
   const g = R.view(game);
@@ -184,13 +194,15 @@ if (framed) {
     },
     tableNote: t => t.mode === 'effort'
       ? 'Returns Desk: everyone gets the same deal. A strong team average earns the team bonus, and the team shares the pot.'
-      : 'Straight Race: the same deal on every phone. Clear it first and best.',
+      : t.mode === 'sabotage' ? 'White Elephant Rules: the same deal on every phone. Every 3 matches in a row earns a trick to send.'
+    : 'Straight Race: the same deal on every phone. Clear it first and best.',
     onPrime: () => xa.unlock(),
     onStart: ({ difficulty }) => start(difficulty),
     onPause: pause,
     onResume: resume,
     onRestart: () => { game = null; board.replaceChildren(); }
   });
+  XG.on('trick', onTrick);
 } else {
   start('store-credit-only');
 }
