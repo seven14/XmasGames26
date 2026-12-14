@@ -27,7 +27,11 @@ function table(el, headers, rows, render) {
   const head = document.createElement('tr');
   for (const h of headers) { const th = document.createElement('th'); th.textContent = h; head.append(th); }
   el.append(head);
-  for (const row of rows) { const tr = document.createElement('tr'); render(tr, row); el.append(tr); }
+  for (const row of rows) {
+    const tr = document.createElement('tr'); render(tr, row);
+    [...tr.cells].forEach((td, i) => { if (headers[i]) td.dataset.label = headers[i]; }); // for the narrow card layout
+    el.append(tr);
+  }
   if (!rows.length) { const tr = document.createElement('tr'); cell(tr, 'Nothing here.').colSpan = headers.length; el.append(tr); }
 }
 function button(label, onClick, cls = 'secondary') {
@@ -42,6 +46,21 @@ function tag(text, good) {
   s.textContent = text;
   return s;
 }
+
+// One badge per player, icon + word, so the state never rests on colour alone.
+function stateBadge(p) {
+  const s = document.createElement('span');
+  const [kind, icon, text] = p.banned ? ['banned', '✕', p.hidden ? 'Banned, hidden' : 'Banned']
+    : p.hidden ? ['hidden', '◌', 'Hidden'] : ['ok', '✓', 'OK'];
+  s.className = 'state state-' + kind;
+  const i = document.createElement('span');
+  i.setAttribute('aria-hidden', 'true');
+  i.textContent = icon;
+  s.append(i, text);
+  return s;
+}
+// Short "Dec 14, 1:09 PM" for tight columns; the full time is in the tooltip.
+const short = t => t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
 async function refresh() {
   const data = await call('overview');
@@ -121,15 +140,10 @@ async function players() {
     cell(tr, box);
     cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs);
     cell(tr, devicesCell(p));
-    cell(tr, when(p.seen));
-    const state = document.createElement('span');
-    if (p.banned) state.append(tag('banned', false));
-    if (p.hidden) state.append(tag('hidden', false));
-    if (!p.banned && !p.hidden) state.append(tag('ok', true));
-    cell(tr, state);
+    cell(tr, short(p.seen)).title = when(p.seen);
+    cell(tr, stateBadge(p));
     const actions = document.createElement('div');
-    actions.className = 'actions';
-    actions.style.marginTop = 0;
+    actions.className = 'actions row-actions';
     actions.append(
       button(p.hidden ? 'Unhide' : 'Hide from lists', () => call(`players/${p.id}`, { hidden: !p.hidden })),
       button(p.banned ? 'Unban' : 'Ban', () => call(`players/${p.id}`, { banned: !p.banned }), p.banned ? 'secondary' : 'danger'),
