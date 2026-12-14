@@ -73,7 +73,7 @@ it starts 3 s after everyone taps *I'm ready* on the game page, or after 20 s)
 → `accuse` (Secret Grinch rounds only: 30 s to name a suspect) → `results`, or `santa` while the lowest scorer is in Santa After Hours
 (at most 150 s) → back to the vote.
 
-Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`,
+Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`, `ornament {design}` (the player's Orientation ornament, packed by `packOrnament`, for Lost in the Tinsel),
 `options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty, grinch}`,
 `ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
 second), `result {round, nice, naughty, failed, bestPossible, badge?}` (badge: a seat badge such as `pickle`, accepted only when it is the game's own `table.badge`, once per round; it shows on the seat and in the tally for the rest of the night),

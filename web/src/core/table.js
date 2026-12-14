@@ -9,9 +9,10 @@
 // Rules shared with the Worker: table-rules.js.
 
 import { GAMES } from './games.js';
-import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE, BADGES } from './table-rules.js';
+import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, packOrnament, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE, BADGES, isTeam } from './table-rules.js';
 import { KEYS, read, write, progress, saveProgress, displayName, deviceId } from './store.js';
 import { loadCookie } from '../art/cookie.js';
+import { loadOrnament } from '../art/ornament.js';
 
 const el = (tag, attrs = {}, kids = []) => {
   const node = document.createElement(tag);
@@ -51,6 +52,8 @@ export function mountTable(room, box, ui) {
   function sendCookie() {
     const points = packCookie(loadCookie());
     if (points) room.raw({ type: 'cookie', points });
+    const design = packOrnament(loadOrnament());
+    if (design) room.raw({ type: 'ornament', design });
   }
 
   function take(st) {
@@ -112,7 +115,7 @@ export function mountTable(room, box, ui) {
         code: room.code, round: r.id, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed,
         seat, host: isHost(), santa: !!st.options.santa,
         players: r.players.map(p => ({ seat: p, name: st.seats.find(s => s.seat === p)?.name || 'Someone' })),
-        cookies: r.cookies || null,
+        cookies: r.cookies || null, ornaments: r.ornaments || null,
         tricks: g.table.tricks || null, earn: g.table.earn || null, grinchOn: !!r.grinchOn
       },
       returnUrl: location.href.split('?')[0] + '?table=' + room.code,
@@ -238,7 +241,7 @@ export function mountTable(room, box, ui) {
         diff.addEventListener('change', () => { ballot.difficulty = diff.value; });
         card.append(modes, el('p', { class: 'small', text: t.twist[ballot.mode] }));
         if (ballot.mode === 'sabotage' && t.tricks) card.append(el('p', { class: 'small', text: 'Earn a trick: ' + t.earn + ' Tricks: ' + t.tricks.map(x => x.name).join(', ') + '.' }));
-        if (ballot.mode === 'effort' && t.grinch) {
+        if (isTeam(ballot.mode) && t.grinch) {
           const g2 = el('input', { type: 'checkbox', id: 'vg-grinch', 'data-action': 'vote-grinch', disabled: present < GRINCH_MIN_PLAYERS ? true : null });
           g2.checked = ballot.grinch !== false && present >= GRINCH_MIN_PLAYERS;
           g2.addEventListener('change', () => { ballot.grinch = g2.checked; });
@@ -253,7 +256,7 @@ export function mountTable(room, box, ui) {
     wrap.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'button xg-glow', 'data-glow': 'next', 'data-action': 'cast-vote',
       text: mine ? 'Change my vote' : 'Cast my vote', on: { click: () => room.raw({ type: 'vote', ...ballot }) } })]));
     if (mine) wrap.append(el('p', { class: 'small', text: 'Your vote: ' + GAMES[mine.game].title + ', ' + modeName(mine.mode) + ', ' + diffName(mine.game, mine.difficulty) +
-      (mine.mode === 'effort' && GAMES[mine.game].table.grinch && present >= GRINCH_MIN_PLAYERS ? ', Secret Grinch ' + (mine.grinch === false ? 'off' : 'on') : '') + '.' }));
+      (isTeam(mine.mode) && GAMES[mine.game].table.grinch && present >= GRINCH_MIN_PLAYERS ? ', Secret Grinch ' + (mine.grinch === false ? 'off' : 'on') : '') + '.' }));
     const waiting = state.seats.filter(s => s.connected && !state.vote.ballots[s.seat]).map(s => s.name);
     if (waiting.length) wrap.append(el('p', { class: 'small', text: 'Still voting: ' + waiting.join(', ') + '.' }));
     return wrap;
@@ -355,7 +358,7 @@ export function mountTable(room, box, ui) {
       wrap.append(el('p', { class: 'note', 'data-ui': 'badge-line', text: b.symbol + ' ' + b.name + ': ' + (x.seat === seat ? 'you' : seatSymbol(x.seat) + ' ' + x.name) + ' ' + b.line + '. It stays on the seat for the rest of the night.' }));
     }
     wrap.append(el('p', { 'data-ui': 'pot', text: 'Table pot: ' + L.pot + ' ★' + (L.bonus || L.grinchBonus ? ' (including ' + [L.bonus ? 'the ' + L.tier.name + ' bonus of ' + L.bonus : '', L.grinchBonus ? L.grinchBonus + ' ★ for catching the Grinch' : ''].filter(Boolean).join(' and ') + ')' : '') + ' ÷ ' + n + ' = ' + L.share + ' ★ each' + (L.leftover ? ', +' + L.leftover + ' ★ to the host' : '') + '. Naughty points are not split.' }));
-    if (L.mode === 'effort') wrap.append(el('p', { class: 'small', text: L.tier ? 'Team result: ' + L.tier.name + '.' : 'Team result: no tray this time (the team average was under 30% of the best possible).' }));
+    if (isTeam(L.mode)) wrap.append(el('p', { class: 'small', text: L.tier ? 'Team result: ' + L.tier.name + '.' : 'Team result: no tray this time (the team average was under 30% of the best possible).' }));
     if (L.mode === 'rivalry') {
       const winners = rows.filter(x => x.place === 1).map(x => x.name);
       wrap.append(el('p', { class: 'small', text: '👑 The crown goes to ' + winners.join(' and ') + '. Winning earns the crown, not extra points.' }));

@@ -227,7 +227,24 @@ export const GAMES = {
     maxNice: 1000,
     maxNaughty: 500,    // 40 per hint, 50 per missed item
     scale: 1,
-    multiplayer: 'none',   // single player for the beta
+    multiplayer: 'optional',
+    players: [2, 4],
+    table: {
+      players: [2, 4], modes: ['effort', 'sweep', 'rivalry', 'sabotage'], difficulty: 'cozy', grinch: true,
+      difficulties: [{ id: 'cozy', label: 'Cozy · 2 min' }, { id: 'festive', label: 'Festive · 3 min' }, { id: 'chaos', label: 'North Pole Chaos · 4 min' }],
+      twist: {
+        effort: 'Search Party: everyone’s own ornament is hidden in one shared table, plus a few bonus items. Any find ticks the list off for everyone. Press and hold to drop an “over here” ping.',
+        sweep: 'Clean Sweep: the whole table is sets of 3 matching pieces. Tap a piece into your 3-slot tray; three of a kind clears them. Clear the table together before the clock runs out.',
+        rivalry: 'Finders Keepers: the same table and list for everyone. The first tap claims each find, and you can’t claim your own ornament, so watch the others hunt for it.',
+        sabotage: 'Finders Keepers with tricks: every 2 finds earns a trick to send.'
+      },
+      earn: 'Find 2 items (Clean Sweep: clear 2 sets).',
+      tricks: [
+        { id: 'decoy', name: 'Decoy Ping', line: 'A fake “over here” ping lands on a lookalike on their screen.' },
+        { id: 'tinsel', name: 'Extra Tinsel', line: 'Strands of tinsel drift over their view for 5 seconds.' },
+        { id: 'rehide', name: 'Re-hide', line: 'Their camera zooms all the way out (Clean Sweep: their tray spills back onto the table).' }
+      ]
+    },
     sensors: [],
     nativePolish: 0.9
   },

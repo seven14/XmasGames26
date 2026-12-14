@@ -65,7 +65,7 @@ test('table rules: four seats, each with its own shape; every table game is regi
   assert.equal(MAX_SEATS, 4);
   assert.equal(new Set(SEATS.map(s => s.shape)).size, 4);
   const ids = tableGames(4).map(g => g.id).sort();
-  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments']);
+  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments', 'hidden-find']);
   for (const id of ids) {
     const t = GAMES[id].table;
     assert.deepEqual(t.players, [2, 4]);
@@ -430,5 +430,52 @@ test('room: a badge from another game is not counted', live, async () => {
   b.send({ type: 'result', round, nice: 400, naughty: 0, bestPossible: 1000 });
   const res = await a.next(m => m.type === 'results');
   assert.ok(res.last.rows.every(r => r.badge === null));
+  a.ws.close(); b.ws.close();
+});
+
+test('table rules: Clean Sweep is a team mode like Family Effort: team bonus and Secret Grinch', async () => {
+  const { isTeam, split, tally, canTrick } = await import('../web/src/core/table-rules.js');
+  assert.ok(isTeam('effort') && isTeam('sweep') && !isTeam('rivalry') && !isTeam('sabotage'));
+  const rows = [{ seat: 0, nice: 300, naughty: 0, bestPossible: 400 }, { seat: 1, nice: 300, naughty: 0, bestPossible: 400 }];
+  assert.ok(split('hidden-find', 'sweep', rows, 0).tier, 'a strong average earns a tray');
+  const ballots = { a: { game: 'hidden-find', mode: 'sweep', difficulty: 'cozy' }, b: { game: 'hidden-find', mode: 'sweep', difficulty: 'cozy' }, c: { game: 'hidden-find', mode: 'sweep', difficulty: 'cozy' } };
+  assert.equal(tally(ballots, 3).grinch, true);
+  assert.ok(canTrick('sweep', 2, 2) && !canTrick('sweep', 1, 2));
+});
+
+test('table rules: an ornament packs into one room message, free drawing included', async () => {
+  const { packOrnament } = await import('../web/src/core/table-rules.js');
+  assert.deepEqual(packOrnament({ shape: 'Bell', color: 'Blue', pattern: 'Solid', accent: 'Holly', at: 5 }), { shape: 'Bell', color: 'Blue', pattern: 'Solid', accent: 'Holly' });
+  assert.equal(packOrnament({ shape: 'Cube', color: 'Blue', pattern: 'Solid', accent: 'Holly' }), null);
+  const strokes = Array.from({ length: 40 }, (_, i) => Array.from({ length: 200 }, (_, j) => [-Math.abs(Math.sin(i + j)) - .1234, -Math.abs(Math.cos(i * j)) - .1234]));
+  const big = packOrnament({ shape: 'Star', color: 'Gold', pattern: 'Free Draw', accent: 'Bow', strokes });
+  assert.ok(JSON.stringify({ type: 'ornament', design: big }).length < 2048, 'fits the 2 KB message limit');
+  assert.ok(big.strokes.reduce((n, s) => n + s.length, 0) <= 100);
+});
+
+test('room: Lost in the Tinsel gets everyone\'s ornament at the table, and Clean Sweep plays as a team', live, async () => {
+  const devices = [dev(), dev()];
+  const { code } = await fetch(BASE + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: devices[0] }) }).then(r => r.json());
+  const a = seatAt(code, devices[0], 'Ornie'), b = seatAt(code, devices[1], 'Plain');
+  await a.state(s => s.seats.length === 2 && s.seats.every(x => x.connected));
+  await b.state(s => s.seats.length === 2);
+  a.send({ type: 'ornament', design: { shape: 'Star', color: 'Gold', pattern: 'Zig-Zag', accent: 'Bow' } });
+  b.send({ type: 'ornament', design: { shape: 'Nope' } });   // invalid: no ornament, a stand-in is drawn instead
+  await new Promise(r => setTimeout(r, 200));
+  a.send({ type: 'vote-open' });
+  await a.state(s => s.phase === 'voting');
+  for (const p of [a, b]) p.send({ type: 'vote', game: 'hidden-find', mode: 'sweep', difficulty: 'cozy' });
+  const ready = await a.state(s => s.phase === 'ready');
+  const seatOf = Object.fromEntries(ready.seats.map(x => [x.name, x.seat]));
+  assert.equal(ready.round.mode, 'sweep');
+  assert.deepEqual(ready.round.ornaments, { [seatOf.Ornie]: { shape: 'Star', color: 'Gold', pattern: 'Zig-Zag', accent: 'Bow' } });
+  for (const p of [a, b]) p.send({ type: 'ready' });
+  const playing = await a.state(s => s.phase === 'playing');
+  for (const p of [a, b]) p.send({ type: 'loaded', round: playing.round.id });
+  for (const p of [a, b]) await p.next(m => m.type === 'start');
+  a.send({ type: 'result', round: playing.round.id, nice: 380, naughty: 0, bestPossible: 380 });
+  b.send({ type: 'result', round: playing.round.id, nice: 370, naughty: 40, bestPossible: 380 });
+  const res = await a.next(m => m.type === 'results');
+  assert.ok(res.last.tier, 'the team gets a tray');
   a.ws.close(); b.ws.close();
 });

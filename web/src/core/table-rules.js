@@ -8,6 +8,8 @@
 // files) and the "Table play" section of notes/scoring-mechanics.md.
 
 import { GAMES } from './games.js';
+import { packOrnament } from '../art/ornament-traits.js';
+export { packOrnament };
 
 export const MAX_SEATS = 4;
 
@@ -23,7 +25,10 @@ export const seatLabel = i => ['Circle', 'Triangle', 'Square', 'Diamond'][i] + '
 
 export const MODES = {
   rivalry: { id: 'rivalry', name: 'Sibling Rivalry', line: 'Same round for everyone. Highest score wins the crown.' },
-  effort: { id: 'effort', name: 'Family Effort', line: 'One team. A team bonus for a strong average.' },
+  effort: { id: 'effort', name: 'Family Effort', team: true, line: 'One team. A team bonus for a strong average.' },
+  // A game's second team mode (Lost in the Tinsel's Clean Sweep). It plays
+  // and pays like Family Effort; the game says how it differs.
+  sweep: { id: 'sweep', name: 'Clean Sweep', team: true, line: 'A second team mode. One team, a team bonus for a strong average.' },
   sabotage: { id: 'sabotage', name: 'White Elephant Rules', line: 'Earn tricks by playing well, then send them at the other phones.' }
 };
 
@@ -64,9 +69,12 @@ export const GRINCH_CATCH_BONUS = 100;
 export const GRINCH_CAUGHT = 150;
 export const GRINCH_ESCAPE = 250;
 
+// Team modes (Family Effort and Clean Sweep) share the team bonus and the Secret Grinch.
+export const isTeam = mode => !!MODES[mode]?.team;
+
 // Can this seat hold and send tricks in this round?
 export function canTrick(mode, seat, grinchSeat) {
-  return mode === 'sabotage' || (mode === 'effort' && grinchSeat != null && seat === grinchSeat);
+  return mode === 'sabotage' || (isTeam(mode) && grinchSeat != null && seat === grinchSeat);
 }
 
 // Decide the accusation: { caught, top, counts }. Votes are { voterSeat: accusedSeat }.
@@ -124,7 +132,7 @@ export function tally(ballots, players, random = Math.random) {
   // the ballots for this game untick it.
   const mine = list.filter(b => b.game === game.value);
   const off = mine.filter(b => b.grinch === false).length;
-  const grinch = mode.value === 'effort' && players >= GRINCH_MIN_PLAYERS && !!t.grinch && off * 2 <= mine.length;
+  const grinch = isTeam(mode.value) && players >= GRINCH_MIN_PLAYERS && !!t.grinch && off * 2 <= mine.length;
   return { game: game.value, mode: mode.value, difficulty: difficulty.value, grinch, ties: { game: game.tie ? game.tied : null, mode: mode.tie ? mode.tied : null, difficulty: difficulty.tie ? difficulty.tied : null }, counts: game.counts };
 }
 
@@ -161,7 +169,7 @@ export function split(gameId, mode, rows, hostSeat, { santa = false, grinch = nu
   }
   const grinchBonus = grinch && grinch.caught && clean.some(r => r.seat === grinch.seat) ? GRINCH_CATCH_BONUS * (n - 1) : 0;
   let tier = null, bonus = 0;
-  if (mode === 'effort') {
+  if (isTeam(mode)) {
     const average = clean.reduce((s, r) => s + r.nice / r.bestPossible, 0) / n;
     tier = TIERS.find(t => average >= t.min) || null;
     bonus = tier ? tier.bonus * n : 0;
