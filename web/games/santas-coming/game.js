@@ -11,11 +11,26 @@ const ESCAPE_BONUS = 300;
 // Points are ★ list points: a bell is worth BELL × your danger multiplier (1× to 5×).
 // A calm three-bell escape is about 480; daring runs reach the 1000 cap.
 const BELL = 60;
+// Objectives: each run deals 3. The front door needs 3 bells and at least
+// one objective done. Each pays on its own; Edit the List also takes 50 ◆
+// off the run.
+const OBJECTIVES = [
+  { id: 'cookie', name: 'Cookie Thief', line: 'Take the cookie off Santa’s plate in the Kitchen.', pays: 120 },
+  { id: 'list', name: 'Edit the List', line: 'Stand at the Naughty List in the Study for 3 seconds.', pays: 150 },
+  { id: 'sack', name: 'Sack Raid', line: 'Take a present from Santa’s sack. He will hear it.', pays: 200 },
+  { id: 'light', name: 'Light Feet', line: 'Take a bell without sprinting in that room.', pays: 100 },
+  { id: 'run', name: 'Bell Run', line: 'Ring 5 bells in one run.', pays: 150 },
+  { id: 'shave', name: 'Close Shave', line: 'Get within 2 metres of Santa, then get away.', pays: 100 }
+];
+const LIST_EDIT = 50, LIST_SECONDS = 3;
+// Where the room objectives are: room, spot, how close counts.
+const SPOTS = { cookie: { room: 5, p: [.5, 0, 1], r: 1.75 }, list: { room: 3, p: [-3, 0, -4.4], r: 1.35 }, sack: { room: 4, p: [0, 0, 0], r: 2.45 } };
 let muted = !!XG?.context?.settings?.muted;
 XG?.on('mute', m => { muted = m; if (m) audio?.ctx?.suspend?.(); else audio?.ctx?.resume?.().catch(() => {}); });
 let reducedEffects = !!XG?.context?.settings?.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
 XG?.on('motion', r => { reducedEffects = r; });
-const naughty = () => Math.min(NAUGHTY.cap, (game.traps || 0) * NAUGHTY.perTrap + (game.caught ? NAUGHTY.caught : 0));
+const naughty = () => Math.max(0, Math.min(NAUGHTY.cap, (game.traps || 0) * NAUGHTY.perTrap + (game.caught ? NAUGHTY.caught : 0)) - (done('list') ? LIST_EDIT : 0));
+const done = id => !!game.objectives?.some(o => o.id === id && o.done);
 const emitScore = () => XG?.emit('score', { nice: game.score, naughty: naughty() });
 
 const $ = id => document.getElementById(id);
@@ -47,7 +62,10 @@ function projection(eye, dir, aspect, fov, near, far) {
 const rooms = [
   {name:'Grand Foyer', w:7, d:8, h:6, lights:[[0,3.3,-3.8,23],[-4.9,1.25,2.5,18]], bell:[4.9,1,-2.7], solid:[]},
   {name:'Endless Red Hallway', w:2.75, d:11, h:3.8, lights:[[0,2.8,-5.9,15],[0,2.8,7.8,18]], bell:[-1.4,1,3.4], solid:[]},
-  {name:'Towering Gift Room', w:7.4, d:8, h:10, lights:[[-3.3,2,2.3,24],[3.8,4.6,-4.8,35]], bell:[1.3,1,-3.5], solid:[]}
+  {name:'Towering Gift Room', w:7.4, d:8, h:10, lights:[[-3.3,2,2.3,24],[3.8,4.6,-4.8,35]], bell:[1.3,1,-3.5], solid:[]},
+  {name:'Santa’s Study', w:5, d:6, h:4.2, lights:[[-2.6,3.1,-3.6,18],[2.8,1.6,3.2,15]], bell:[3,1,4], solid:[]},
+  {name:'The Sack Room', w:6, d:6, h:5, lights:[[0,4.2,0,22],[-4,1.6,-4,14]], bell:[4,1,-4], solid:[]},
+  {name:'The Kitchen', w:6, d:5, h:3.6, lights:[[-.5,3,0,18],[4,1.5,-3,14]], bell:[-4.2,1,2.9], solid:[]}
 ];
 function door(room, x, z, nx, nz) {
   const n = [nx,0,nz];
@@ -56,16 +74,44 @@ function door(room, x, z, nx, nz) {
 const portals = [
   door(0,0,-8,0,1), door(0,7,-1,-1,0),
   door(1,0,-11,0,1), door(1,2.75,8.9,-1,0),
-  door(2,0,8,0,-1), door(2,-7.4,-1,1,0)
+  door(2,0,8,0,-1), door(2,-7.4,-1,1,0),
+  door(3,0,-6,0,1), door(3,5,1.5,-1,0),
+  door(4,-6,0,1,0), door(4,0,6,0,-1),
+  door(5,3.5,-5,0,1), door(5,-6,1,1,0),
+  // The two big rooms get a third doorway.
+  door(0,-7,-4.5,1,0), door(2,7.4,0,-1,0)
 ];
 const front = door(0,0,8,0,-1);
 const decoy = door(1,0,11,0,-1);
-const routes = [
-  [2,4,0,5,1,3],
-  [5,3,4,1,2,0],
-  [4,2,1,5,0,3],
-  [3,5,4,0,2,1]
-];
+// Where each doorway leads. A route pairs every doorway with one in another
+// room (walking back through takes you back), and every room stays
+// reachable. The manor moves to the next route after each bell. Built from
+// a fixed seed, so every phone at a table has the same manor.
+const routes = (() => {
+  let a = 0x5a17a;
+  const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const n = portals.length, out = [];
+  const connected = r => {
+    const seen = new Set([0]), todo = [0];
+    while (todo.length) { const room = todo.pop(); portals.forEach((p, i) => { if (p.room === room) { const to = portals[r[i]].room; if (!seen.has(to)) { seen.add(to); todo.push(to); } } }); }
+    return seen.size === rooms.length;
+  };
+  while (out.length < 6) {
+    const free = [...Array(n).keys()], r = Array(n).fill(-1);
+    let ok = true;
+    while (free.length && ok) {
+      const i = free.shift();
+      const options = free.filter(j => portals[j].room !== portals[i].room);
+      if (!options.length) { ok = false; break; }
+      const j = options[Math.floor(rand() * options.length)];
+      free.splice(free.indexOf(j), 1);
+      r[i] = j; r[j] = i;
+    }
+    // Every route must reach all six rooms, and no two in a row are the same.
+    if (ok && connected(r) && (!out.length || out.at(-1).some((v, i) => v !== r[i]))) out.push(r);
+  }
+  return out;
+})();
 function transformVector(v,a,b) {
   return add(add(scale(b.t,-dot(v,a.t)),scale(b.n,-dot(v,a.n))),[0,v[1],0]);
 }
@@ -268,6 +314,47 @@ function newRoom(r,idx){
     }
     drape(g,door(2,0,-8,0,1),0,5.4,6.3,3.35);
   }
+  if(idx===3){
+    // Santa's Study: desk, bookshelves, and the Naughty List on a lectern.
+    g.box(1.6,.4,-3.4,2.6,.8,1.2,M.oak);g.box(1.6,.82,-3.4,2.75,.06,1.32,M.trim);
+    g.box(1.6,.95,-3.6,.5,.2,.38,M.cream);g.orb(2.5,1.02,-3.2,.12,M.warm);
+    block(1.6,-3.4,2.9,1.5);
+    g.box(1.6,.5,-2.3,.7,1,.6,M.velvet);
+    g.box(-4.55,1.5,1.4,.8,3,5,M.oak);
+    for(let shelf=0;shelf<4;shelf++)for(let b=0;b<9;b++)
+      g.box(-4.3,.38+shelf*.74,-.7+b*.47,.32,.5+((b*7+shelf)%3)*.07,.34,[M.ruby,M.jade,M.blue,M.cream][(b+shelf)%4]);
+    block(-4.55,1.4,1.1,5.2);
+    const listWall=door(3,-3,-6,0,1);
+    g.box(-3,.55,-5.2,.8,1.1,.6,M.trim);g.box(-3,1.16,-5.12,.9,.08,.72,M.oak);
+    g.box(-3,1.24,-5.1,.66,.06,.48,M.snow);
+    block(-3,-5.2,1.1,.9);
+    wallBox(g,listWall,0,2.5,.105,2.1,.42,.06,M.coal);sign(g,listWall,'NAUGHTY LIST',2.5,1.95);
+  }
+  if(idx===4){
+    // The Sack Room: Santa's sack in the middle, presents piled round the walls.
+    g.lathe(0,0,0,[[0,0],[1.35,0],[1.55,.45],[1.5,1.2],[1.15,1.8],[.55,2.15],[.38,2.35],[.5,2.55],[0,2.6]],M.wine,20);
+    g.lathe(0,2.2,0,[[.42,0],[.46,.06],[.42,.14]],M.brass,14);
+    gift(g,-.5,1.9,.35,.6,.5,.6,M.jade,M.gold,.4);gift(g,.45,2.0,-.2,.5,.55,.5,M.blue,M.snow,-.3);
+    block(0,0,3.3,3.3);
+    [[-4.6,-4.6,1.4,3],[4.5,4.4,1.5,3],[-4.6,4.3,1.2,2]].forEach(([x,z,w,n],i)=>{
+      block(x,z,w+.2,w+.2);
+      let y=0;
+      for(let j=0;j<n;j++){const h=.55+(i+j)%2*.25;gift(g,x,y,z,w*(1-.12*j),h,w*(1-.12*j),[M.ruby,M.jade,M.blue][(i+j)%3],M.brass,j*.3);y+=h;}
+    });
+    const sackWall=door(4,0,-6,0,1);
+    wallBox(g,sackWall,0,3,.105,2.6,.42,.06,M.coal);sign(g,sackWall,'DO NOT TOUCH',3,2.4);
+  }
+  if(idx===5){
+    // The Kitchen: counter, stove, and the cookie plate on the table.
+    g.box(-1.9,.47,-4.4,7,.94,1.1,M.cream);g.box(-1.9,.97,-4.4,7.1,.07,1.2,M.oak);
+    block(-1.9,-4.4,7.2,1.4);
+    g.box(5.3,.47,2.6,1.2,.94,1.8,M.coal);for(const z of [2.2,3])g.lathe(5.3,.95,z,[[0,0],[.22,0],[.22,.03],[0,.03]],M.red,10);
+    block(5.3,2.6,1.4,2);
+    g.box(.5,.72,1,2.4,.08,1.5,M.oak);for(const [x,z] of [[-.55,.35],[1.55,.35],[-.55,1.65],[1.55,1.65]])g.box(x,.35,z,.1,.7,.1,M.trim);
+    g.lathe(.5,.76,1,[[0,0],[.3,0],[.33,.03],[0,.03]],M.snow,16);
+    g.lathe(1.1,.76,1.2,[[0,0],[.09,0],[.1,.3],[0,.3]],M.snow,10);
+    block(.5,1,2.6,1.7);
+  }
   g.lathe(r.bell[0],0,r.bell[2],[[0,0],[.49,0],[.49,.10],[.32,.18],[.29,.6],[.42,.69],[.43,.77],[0,.77]],M.trim);
   return new Float32Array(g.data);
 }
@@ -427,9 +514,10 @@ struct ScreenVertex { @builtin(position) p:vec4f, @location(0) uv:vec2f }
 `;
 
 let gpu;
-async function initGPU(){
+async function initGPU(probed){
   if(!navigator.gpu) throw new Error('WebGPU is unavailable. Open this file in a WebGPU-enabled browser, or serve it from HTTPS or localhost.');
-  const adapter=await navigator.gpu.requestAdapter();
+  // Reuse the adapter from the support check: requesting a second one can leave the first device lost on some browsers.
+  const adapter=probed||await navigator.gpu.requestAdapter();
   if(!adapter)throw new Error('This browser could not access a WebGPU adapter. Check hardware acceleration or try another WebGPU-capable device.');
   const device=await adapter.requestDevice();
   const context=canvas.getContext('webgpu'),format=navigator.gpu.getPreferredCanvasFormat();
@@ -449,7 +537,7 @@ async function initGPU(){
   ]});
   const litLayout=device.createPipelineLayout({bindGroupLayouts:[frameLayout,shadowLayout]});
   const singleLayout=device.createPipelineLayout({bindGroupLayouts:[frameLayout]});
-  const frames=device.createBuffer({size:256*3,usage:B.UNIFORM|B.COPY_DST});
+  const frames=device.createBuffer({size:256*4,usage:B.UNIFORM|B.COPY_DST});
   const frameGroup=device.createBindGroup({layout:frameLayout,entries:[{binding:0,resource:{buffer:frames,size:224}}]});
   const shadowTexture=device.createTexture({size:[1024,1024],format:'depth32float',usage:T.RENDER_ATTACHMENT|T.TEXTURE_BINDING});
   const shadowView=shadowTexture.createView();
@@ -504,16 +592,19 @@ function resize(){
     {binding:0,resource:gpu.colorView},{binding:1,resource:{buffer:gpu.fx}}
   ]});
 }
-const game={mode:'loading',time:0,route:0,traps:0,regen:[0,0,0]};
+const game={mode:'loading',time:0,route:0,traps:0,regen:rooms.map(()=>0)};
 const player={room:0,p:[0,0,5.6],v:[0,0,0],yaw:0,pitch:0};
 const santa={room:1,p:[.6,0,-5.4],yaw:Math.PI,v:[0,0,0],alert:0,route:0,last:null};
 const controls={keys:new Set(),move:null,look:null,x:0,y:0,mouseDrag:false};
 const portrait=matchMedia('(orientation:portrait) and (pointer:coarse)');
-const found=[false,false,false];
+const found=rooms.map(()=>false);
 const patrol=[
   [[-4.8,0,-5],[4.7,0,1],[-4.8,0,5.5]],
   [[0,0,5.8],[1.35,0,-8.7],[-1.1,0,8.5]],
-  [[.2,0,-5.8],[5.8,0,.4],[.7,0,5.8],[-5.8,0,-.5]]
+  [[.2,0,-5.8],[5.8,0,.4],[.7,0,5.8],[-5.8,0,-.5]],
+  [[-1.5,0,-3.6],[2.8,0,2.6],[-2.6,0,4.2]],
+  [[-3.6,0,-3.6],[3.6,0,3.4],[-3.8,0,3.6],[3.4,0,-3.4]],
+  [[-3.4,0,-2.6],[3.6,0,2.8],[-3.2,0,3.2]]
 ];
 let best=0;
 try{best=Number(localStorage.getItem('silent-night-best'))||0;}catch{}
@@ -525,14 +616,64 @@ function say(message,seconds=2.9){
 function reset(){
   Object.assign(player,{room:0,p:[0,0,5.6],v:[0,0,0],yaw:0,pitch:0});
   Object.assign(santa,{room:1,p:[.6,0,-5.4],v:[0,0,0],yaw:Math.PI,alert:0,route:0,last:null,wait:0});
-  Object.assign(game,{mode:'playing',time:0,score:0,bells:0,mult:1,composure:1,tension:0,nearby:0,
+  Object.assign(game,{mode:'playing',time:0,objCompact:false,score:0,bells:0,mult:1,composure:1,tension:0,nearby:0,
     notice:0,step:0,jingle:1.5,fakeAt:null,exitAt:null,doorHint:-10,loopHint:-10,
-    sprint:false,bob:0,stride:0,route:0,pendingRoute:null,traps:0,caught:false,regen:[0,0,0],unlocked:false,ended:false});
+    sprint:false,bob:0,stride:0,route:0,pendingRoute:null,traps:0,caught:false,regen:rooms.map(()=>0),unlocked:false,ended:false});
+  // Deal 3 objectives.
+  const pool=OBJECTIVES.slice();
+  game.objectives=Array.from({length:3},()=>({...pool.splice(Math.floor(Math.random()*pool.length),1)[0],done:false}));
+  Object.assign(game,{listTimer:0,lastRoom:0,sprintedHere:false,shaveArmed:false});
   emitScore();
   found.fill(false);
   clearControls();
+  paintObjectives();
   $('panel').hidden=true;$('screen').hidden=false;
-  say('Find the three Golden Bells.',2.2);
+  say('Three Golden Bells and one objective open the front door.',3);
+}
+function paintObjectives(){
+  const list=$('objectives');
+  list.replaceChildren(...game.objectives.map(o=>{
+    const li=document.createElement('li');
+    li.dataset.state=o.done?'done':'open';
+    // Full lines for the first seconds of a run, then just the names so the list stops covering the view.
+    li.textContent=(o.done?'✓ ':'○ ')+o.name+(o.done||game.objCompact?'':' · '+o.line)+' (+'+o.pays+')';
+    li.title=o.line;
+    return li;
+  }));
+}
+function complete(id){
+  const o=game.objectives.find(x=>x.id===id&&!x.done);
+  if(!o)return;
+  o.done=true;game.score+=o.pays;audio?.pickup();emitScore();paintObjectives();
+  const opening=!game.unlocked&&game.bells>=3;
+  if(opening)game.unlocked=true;
+  say(`${o.name} · +${o.pays}`+(id==='list'?` · ${LIST_EDIT} naughty off`:'')+(opening?' · The front door is unlocked.':''),3.2);
+}
+const near=(spot)=>player.room===spot.room&&Math.hypot(...flat(sub(spot.p,player.p)))<spot.r;
+// Objective checks, once a frame. distance/clear: Santa, as the player sees him.
+function objectives(dt,distance,clear,running){
+  if(player.room!==game.lastRoom){game.lastRoom=player.room;game.sprintedHere=false;}
+  if(running)game.sprintedHere=true;
+  if(!game.objCompact&&game.time>10){game.objCompact=true;paintObjectives();}
+  const open=id=>game.objectives.some(o=>o.id===id&&!o.done);
+  if(open('cookie')&&near(SPOTS.cookie))complete('cookie');
+  if(open('sack')&&near(SPOTS.sack)){
+    complete('sack');
+    // He hears it from anywhere in the manor.
+    santa.alert=4.6;santa.last={room:4,p:player.p.slice()};audio?.stinger();
+  }
+  if(open('list')){
+    if(near(SPOTS.list)){
+      if(game.listTimer===0)say('Editing the Naughty List… hold still.',1.6);
+      game.listTimer+=dt;
+      if(game.listTimer>=LIST_SECONDS)complete('list');
+    }else game.listTimer=0;
+  }
+  if(open('run')&&game.bells>=5)complete('run');
+  if(open('shave')){
+    if(distance<2&&clear)game.shaveArmed=true;
+    else if(game.shaveArmed&&(distance>8||player.room!==santa.room))complete('shave');
+  }
 }
 function finish(win,reason){
   if(game.ended)return;
@@ -554,21 +695,23 @@ function finish(win,reason){
   $('guides').textContent=win?'The front door stayed put. This time.':'Santa: “I expected a little more dash.”';
   $('start').textContent='Play again';
   $('panel').hidden=true;
+  const doneCount=game.objectives.filter(o=>o.done).length;
   XG?.end({
-    nice:game.score,
+    nice:Math.min(1000,game.score),
     naughty:naughty(),
     title:win?'You escaped.':'Ho, ho, no.',
     summary:win?'The front door stayed put. This time.':reason+'. Santa: “I expected a little more dash.”',
     lines:[
       ['Outcome',win?'Escaped':reason],
       ['Golden Bells',String(game.bells)],
+      ['Objectives',doneCount+' of 3'+(doneCount?' ('+game.objectives.filter(o=>o.done).map(o=>o.name).join(', ')+')':'')],
       ...(win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
       ['★ Nice points',game.score.toLocaleString()],
       ['Traps sprung',String(game.traps)],
       ['Time in the manor',Math.round(game.time)+' s']
     ],
     details:{gameId:'santas-coming',difficulty:'manor',outcome:win?'escaped':(game.composure<=0?'composure':'caught'),reason:win?'escaped':reason,failed:!win,
-      bells:game.bells,traps:game.traps,elapsedMs:Math.round(game.time*1000),bestPossible:1000}
+      bells:game.bells,traps:game.traps,objectives:game.objectives.filter(o=>o.done).map(o=>o.id),elapsedMs:Math.round(game.time*1000),bestPossible:1000}
   });
 }
 function targetDoor(source,sprinting=false){
@@ -724,9 +867,21 @@ function waypoint(room,start,goal){
   // in the way. Standing still is the one thing Santa should never do.
   return goal;
 }
+// The doorway that starts the shortest walk to the target room, on the
+// manor's current route.
 function portalInPath(room,target){
   const doors=roomDoors[room];
-  return doors.find(p=>targetDoor(p).room===target)||doors.find(p=>roomDoors[targetDoor(p).room].some(q=>targetDoor(q).room===target))||doors[0];
+  const first=new Map(),todo=[];
+  for(const p of doors){const to=targetDoor(p).room;if(to===target)return p;if(!first.has(to)){first.set(to,p);todo.push(to);}}
+  while(todo.length){
+    const r=todo.shift();
+    for(const q of roomDoors[r]){
+      const to=targetDoor(q).room;
+      if(to===target)return first.get(r);
+      if(to!==room&&!first.has(to)){first.set(to,first.get(r));todo.push(to);}
+    }
+  }
+  return doors[0];
 }
 function moveActor(actor,dt,sprinting){
   const old=actor.p;
@@ -879,12 +1034,16 @@ function simulation(dt){
     found[player.room]=true;game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
     const earned=Math.round(BELL*game.mult);
     game.score+=earned;audio?.pickup();emitScore();
-    const unlocking=!game.unlocked&&game.bells>=3;
+    const objective=game.objectives.some(o=>o.done);
+    const unlocking=!game.unlocked&&game.bells>=3&&objective;
     if(unlocking)game.unlocked=true;
     game.pendingRoute=game.route+1;
     say(unlocking?`+${earned.toLocaleString()} · The foyer’s front door is unlocked.`:
+      game.bells===3&&!objective?`+${earned.toLocaleString()} · Three bells. Now finish one objective to open the door.`:
       `+${earned.toLocaleString()} · Something in the manor shifts.`);
+    if(!game.sprintedHere)complete('light');
   }
+  objectives(dt,distance,!!rel?.clear,running);
   // Cleaner room changes: rearrange only when the player is clear of every
   // doorway, behind a short fade, so no portal changes under your feet.
   if(game.pendingRoute!==null&&!roomDoors[player.room].some(p=>nearDoor(p,3))){
@@ -903,13 +1062,14 @@ function simulation(dt){
       if(game.exitAt===null){game.exitAt=game.time;audio?.pickup();}
       if(game.time-game.exitAt>.44&&nearDoor(front,.66))finish(true);
     }else if(game.time-game.doorHint>3.5){
-      game.doorHint=game.time;say('The front door needs three Golden Bells.');
+      game.doorHint=game.time;
+      say(game.bells>=3?'The front door needs one objective done too.':'The front door needs three Golden Bells and one objective.');
     }
   }
   if(game.time>game.notice)$('notice').style.opacity='0';
   $('score').textContent=game.score.toLocaleString();
   $('mult').textContent=game.mult.toFixed(1)+'×';
-  $('bells').textContent=game.unlocked?game.bells+' · door open':game.bells+'/3';
+  $('bells').textContent=game.unlocked?game.bells+' · open':Math.min(game.bells,3)+'/3';
   $('fill').style.transform='scaleX('+game.composure+')';
   $('track').setAttribute('aria-valuenow',Math.round(game.composure*100));
 }
@@ -1086,6 +1246,9 @@ function animationMesh(idx,time){
     const open=game.exitAt==null?0:clamp((time-game.exitAt)*2.75,0,1)*1.42;
     doorPanel(g,front,open);
   }
+  if(idx===5&&!done('cookie')){
+    for(const [x,z] of [[.42,.95],[.6,1.05],[.5,.88]])g.lathe(x,.79,z,[[0,0],[.1,0],[.1,.035],[0,.035]],M.oak,10);
+  }
   if(idx===1){
     const open=game.fakeAt==null?0:clamp((time-game.fakeAt)*3,0,1)*1.46;
     doorPanel(g,decoy,open);
@@ -1191,20 +1354,21 @@ function enter(){
 if(framed){
   frameApi=XG.frame({
     title:'Santa’s Coming',
-    pitch:'Collect three Golden Bells in a manor that rearranges itself, then find the real front door. Santa is home.',
+    pitch:'Collect Golden Bells and finish an objective in a six-room manor that rearranges itself, then find the real front door. Santa is home.',
     difficulties:[{id:'manor',label:'The Manor · one run'}],
     difficulty:'manor',
     offset:false,
     howTo:{
       steps:[
-        `Find the Golden Bell in each room. Each one is worth ${BELL} points times your multiplier.`,
-        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure.',
-        'Walking is silent. Sprinting is fast, and Santa hears it.',
-        `After three bells the real front door in the foyer opens. Escaping through it adds ${ESCAPE_BONUS} points. Bells ring back after 25 seconds if you are feeling greedy.`,
+        `Six rooms, one Golden Bell in each. A bell is worth ${BELL} points times your multiplier, and rings back 25 seconds after you take it.`,
+        'Each run deals you 3 objectives, listed at the top: steal the cookie in the Kitchen, edit the Naughty List in the Study, raid Santa’s sack, and so on. Each pays on its own.',
+        `The real front door in the foyer opens after three bells and one objective. Escaping through it adds ${ESCAPE_BONUS} points.`,
+        'Doorways lead somewhere different after each bell. The manor rearranges once you step away from the doors.',
+        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it.',
         'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
       ],
-      phone:'Play in landscape. Left thumb moves (push past halfway to sprint); drag on the right to look; flick sideways to turn around.',
-      desktop:'WASD to move, mouse to look, Shift to sprint, Q to turn around. Esc opens the Menu.',
+      phone:'Play in landscape. Left thumb: move, and push past halfway to sprint. Right side: drag to look, flick sideways to turn around.',
+      desktop:'W A S D to move, mouse to look, Shift to sprint, Q to turn around. Esc opens the Menu.',
       example(c,w,h){
         const s=Math.min(w/220,h/120);
         c.save();c.translate((w-220*s)/2,(h-120*s)/2);c.scale(s,s);
@@ -1235,7 +1399,7 @@ try{
     if(frameApi?.unsupported)frameApi.unsupported({need:'WebGPU',reason:navigator.gpu?'no WebGPU adapter':'no WebGPU',text:SKIP_TEXT});
     else fail(new Error('WebGPU is unavailable on this browser.'));
   }else{
-    gpu=await initGPU();
+    gpu=await initGPU(adapter);
     gpu.device.lost.then(info=>fail(new Error(info.message||'The WebGPU device was disconnected. Reload to try again.')));
     gpu.device.addEventListener('uncapturederror',e=>fail(e.error));
     Object.assign(game,{mode:'title',bells:0,composure:1,sprint:false});
