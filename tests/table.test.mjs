@@ -71,8 +71,7 @@ test('table rules: four seats, each with its own shape; every table game is regi
     assert.deepEqual(t.players, [2, 4]);
     assert.ok(t.difficulties.some(d => d.id === t.difficulty), id + ' default difficulty exists');
     assert.ok(t.modes.every(m => t.twist[m]), id + ' describes each mode');
-    // Santa's Coming gets White Elephant Rules with The Heist (arena PR 3).
-    if (id !== 'santas-coming') assert.ok(t.modes.includes('sabotage') && t.tricks.length >= 2 && t.earn, id + ' has White Elephant Rules tricks');
+    assert.ok(t.modes.includes('sabotage') && t.tricks.length >= 2 && t.earn, id + ' has White Elephant Rules tricks');
   }
 });
 

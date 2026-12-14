@@ -163,12 +163,22 @@ export const GAMES = {
     maxNaughty: 500,    // 100 per trap, 250 if caught
     scale: 1,
     multiplayer: 'none',   // single player for the beta
-    // Table play: one shared manor, live positions (XG26.pos). The Heist and
-    // White Elephant Rules come next; Santa After Hours' Santa Cam after that.
+    // Table play: one shared manor, live positions (XG26.pos). Santa After
+    // Hours' Santa Cam comes next.
     table: {
-      players: [2, 4], modes: ['rivalry'], difficulty: 'manor', grinch: false, needs: 'webgpu',
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'manor', grinch: true, needs: 'webgpu',
       difficulties: [{ id: 'manor', label: 'The Manor · 4 min' }],
-      twist: { rivalry: 'Last Elf Standing: one manor, one Santa, everyone at once. Ring the most bells and get out; caught elves come back as Snitches.' }
+      twist: {
+        rivalry: 'Last Elf Standing: one manor, one Santa, everyone at once. Ring the most bells and get out; caught elves come back as Snitches.',
+        effort: 'The Heist: ring 3 bells per player as a team, then everyone gets out. A caught elf waits in Santa’s sack until a teammate frees them. The escape bonus pays only if the whole team gets out.',
+        sabotage: 'Last Elf Standing with tricks: every 2 bells you ring earns a trick to throw at another elf.'
+      },
+      earn: 'Ring 2 Golden Bells.',
+      tricks: [
+        { id: 'snitchbell', name: 'Snitch Bell', line: 'A bell rings in their room, and Santa heads straight for it.' },
+        { id: 'creaky', name: 'Creaky Board', line: 'Their next 3 steps creak as loudly as a sprint.' },
+        { id: 'bump', name: 'Bell Bump', line: 'Their next bell pickup slips back onto its stand.' }
+      ]
     },
     sensors: [],
     nativePolish: 0.85
