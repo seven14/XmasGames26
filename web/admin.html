@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="css/theme.css">
 <style>
   body.xg26 { font-size: 15px }
-  .wrap { max-width: 1100px; margin: 0 auto }
+  .wrap { max-width: 1240px; margin: 0 auto }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 }
   .stat { background: var(--paper); color: var(--ink); padding: 10px; border: 1px solid var(--edge) }
   .stat b { display: block; font: 700 1.6rem/1.1 var(--mono) }
@@ -21,8 +21,31 @@
   .tag { font: 700 .7rem var(--mono); padding: 2px 5px; border: 1px solid currentColor }
   .tag.bad::before { content: "⚠ " }
   .tag.good::before { content: "✓ " }
-  .toggles { display: flex; gap: 14px; flex-wrap: wrap }
-  .toggles label { display: flex; gap: 6px; align-items: center; min-height: 44px }
+  .state { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font: 700 .72rem/1 var(--mono); padding: 4px 7px; border: 1px solid; border-radius: 3px }
+  .state-ok { color: var(--nice); background: #fff; border-color: currentColor }
+  .state-hidden { color: var(--ink); background: transparent; border: 1px dashed var(--ink) }
+  .state-banned { color: #ffe9c4; background: var(--naughty); border-color: var(--naughty) }
+  #players td { white-space: nowrap }
+  #players td:nth-child(2) { white-space: normal; min-width: 7em; overflow-wrap: break-word }
+  #players td, #players th { vertical-align: middle }
+  .row-actions { flex-wrap: nowrap; gap: 6px; margin: 0 }
+  /* Mid widths: actions sit in a tidy three-across grid instead of a ragged wrap. */
+  @media (max-width: 1240px) {
+    .row-actions { display: grid; grid-template-columns: repeat(3, max-content); justify-items: start }
+  }
+  /* Phones: each player becomes a small card so State and Actions stay on screen. */
+  @media (max-width: 760px) {
+    #players, #players tbody { display: block }
+    #players tr:first-child { display: none }
+    #players tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 8px; border-bottom: 1px solid var(--edge) }
+    #players td { display: block; padding: 0; border: 0 }
+    #players td:nth-child(2) { flex: 1; font-weight: 700; font-size: 1rem }
+    #players td:nth-child(n+3)::before { content: attr(data-label) " "; font-weight: 700 }
+    #players td:nth-child(7), #players td:last-child { flex-basis: 100% }
+    #players td:nth-child(7)::before, #players td:last-child::before { content: none }
+    #players td:nth-child(8) { white-space: normal }
+    .row-actions { display: flex; flex-wrap: wrap }
+  }
   #games td small { display: block; font-family: var(--mono); white-space: nowrap }
   #games details summary { cursor: pointer; min-height: 32px }
   .recovery .code { font: 700 2rem/1.1 var(--mono); letter-spacing: .15em; margin: 4px 0 }
