@@ -65,14 +65,22 @@ test('table rules: four seats, each with its own shape; every table game is regi
   assert.equal(MAX_SEATS, 4);
   assert.equal(new Set(SEATS.map(s => s.shape)).size, 4);
   const ids = tableGames(4).map(g => g.id).sort();
-  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments', 'hidden-find']);
+  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments', 'hidden-find', 'santas-coming']);
   for (const id of ids) {
     const t = GAMES[id].table;
     assert.deepEqual(t.players, [2, 4]);
     assert.ok(t.difficulties.some(d => d.id === t.difficulty), id + ' default difficulty exists');
     assert.ok(t.modes.every(m => t.twist[m]), id + ' describes each mode');
-    assert.ok(t.modes.includes('sabotage') && t.tricks.length >= 2 && t.earn, id + ' has White Elephant Rules tricks');
+    // Santa's Coming gets White Elephant Rules with The Heist (arena PR 3).
+    if (id !== 'santas-coming') assert.ok(t.modes.includes('sabotage') && t.tricks.length >= 2 && t.earn, id + ' has White Elephant Rules tricks');
   }
+});
+
+test('table rules: a WebGPU game is on the menu only when every seat can run it', () => {
+  assert.ok(tableGames(2).some(g => g.id === 'santas-coming'), 'listed when nothing is known (the guide)');
+  assert.ok(tableGames(2, { webgpu: true }).some(g => g.id === 'santas-coming'));
+  assert.ok(!tableGames(2, { webgpu: false }).some(g => g.id === 'santas-coming'));
+  assert.ok(tableGames(2, { webgpu: false }).some(g => g.id === 'hidden-find'), 'other games stay');
 });
 
 test('table rules: a cookie packs small enough for one room message', () => {
@@ -261,6 +269,7 @@ async function tableOf(names, game, mode, ballot = {}) {
     await phones[0].state(s => s.seats.length === i + 1 && s.seats.every(x => x.connected));
   }
   const [host] = phones;
+  for (const p of phones) { await p.opened; p.send({ type: 'caps', webgpu: true }); }
   host.send({ type: 'vote-open' });
   await host.state(s => s.phase === 'voting');
   for (const p of phones) p.send({ type: 'vote', game, mode, difficulty: GAMES[game].table.difficulty, ...ballot });
@@ -477,5 +486,39 @@ test('room: Lost in the Tinsel gets everyone\'s ornament at the table, and Clean
   b.send({ type: 'result', round: playing.round.id, nice: 370, naughty: 40, bestPossible: 380 });
   const res = await a.next(m => m.type === 'results');
   assert.ok(res.last.tier, 'the team gets a tray');
+  a.ws.close(); b.ws.close();
+});
+
+test('room: Santa\'s Coming needs WebGPU on every seat, and positions are relayed but never stored', live, async () => {
+  // One phone without WebGPU: the game is left off the menu.
+  const devices = [dev(), dev()];
+  const { code } = await fetch(BASE + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: devices[0] }) }).then(r => r.json());
+  const x = seatAt(code, devices[0], 'Gpu A'); await x.state(s => s.seats.length === 1);
+  const y = seatAt(code, devices[1], 'Gpu B'); await x.state(s => s.seats.length === 2 && s.seats.every(q => q.connected)); await x.opened; await y.opened;
+  x.send({ type: 'caps', webgpu: true }); y.send({ type: 'caps', webgpu: false });
+  await x.state(s => s.seats.some(q => q.webgpu === false));
+  x.send({ type: 'vote-open' });
+  const vote = await x.state(s => s.phase === 'voting');
+  assert.ok(!vote.vote.games.includes('santas-coming'));
+  x.ws.close(); y.ws.close();
+
+  const { phones: [a, b], round, seatOf } = await tableOf(['Elf A', 'Elf B'], 'santas-coming', 'rivalry');
+  await new Promise(r => setTimeout(r, 3100));
+  a.send({ type: 'pos', d: { r: 0, x: 1.5, z: -2, y: 0.4, sp: 1 } });
+  const got = await b.next(m => m.type === 'pos');
+  assert.equal(got.from, seatOf['Elf A']);
+  assert.equal(got.round, round);
+  assert.deepEqual(got.d, { r: 0, x: 1.5, z: -2, y: 0.4, sp: 1 });
+  await new Promise(r => setTimeout(r, 300));
+  assert.ok(!a.inbox.some(m => m.type === 'pos'), 'not echoed to the sender');
+  // A burst of positions doesn't use up the move bucket.
+  for (let i = 0; i < 12; i++) a.send({ type: 'pos', d: { r: 0, x: i, z: 0, y: 0 } });
+  a.send({ type: 'act', data: { k: 'bell', room: 2, c: 0, m: 10 } });
+  const act = await a.next(m => m.type === 'act');
+  assert.equal(act.data.k, 'bell');
+  // Positions are not kept: a phone that reopens gets only the moves.
+  b.send({ type: 'loaded', round });
+  const replay = await b.next(m => m.type === 'acts');
+  assert.deepEqual(replay.list.map(m => m.data.k), ['bell']);
   a.ws.close(); b.ws.close();
 });

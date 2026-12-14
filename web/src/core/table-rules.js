@@ -103,8 +103,11 @@ export const DROP_MS = 60_000;       // a seat is kept this long after a dropped
 export const SANTA_MS = 150_000;     // longest wait for the table's Santa After Hours trip
 
 // Games the table can play right now: those with a `table` entry in games.js.
-export function tableGames(players = 2) {
-  return Object.values(GAMES).filter(g => g.table && players >= g.table.players[0] && players <= g.table.players[1]);
+// caps.webgpu: false leaves out games that need WebGPU (table.needs), so
+// Santa's Coming is on the menu only when every seated phone can run it.
+export function tableGames(players = 2, caps = {}) {
+  return Object.values(GAMES).filter(g => g.table && players >= g.table.players[0] && players <= g.table.players[1]
+    && (g.table.needs !== 'webgpu' || caps.webgpu !== false));
 }
 
 // Tally one field of the ballots. Returns { value, tie, counts }.

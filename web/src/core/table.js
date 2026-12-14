@@ -33,6 +33,13 @@ const diffName = (gameId, id) => GAMES[gameId]?.table?.difficulties.find(d => d.
 
 // Mount the table in `box`, driven by an open net.Room.
 //   ui: { toast(text), audio, onLeave() }
+// Whether this phone can run WebGPU games (asked once).
+let gpuCheck = null;
+function hasWebGPU() {
+  gpuCheck ??= (async () => { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (_) { return false; } })();
+  return gpuCheck;
+}
+
 export function mountTable(room, box, ui) {
   let state = null, seat = null, offset = 0, ballot = null, ticking = 0;
 
@@ -54,6 +61,8 @@ export function mountTable(room, box, ui) {
     if (points) room.raw({ type: 'cookie', points });
     const design = packOrnament(loadOrnament());
     if (design) room.raw({ type: 'ornament', design });
+    // Santa's Coming needs WebGPU; the vote leaves it out unless every seat has it.
+    hasWebGPU().then(webgpu => room.raw({ type: 'caps', webgpu }));
   }
 
   function take(st) {
@@ -114,7 +123,7 @@ export function mountTable(room, box, ui) {
       table: {
         code: room.code, round: r.id, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed,
         seat, host: isHost(), santa: !!st.options.santa,
-        players: r.players.map(p => ({ seat: p, name: st.seats.find(s => s.seat === p)?.name || 'Someone' })),
+        players: r.players.map(p => ({ seat: p, name: st.seats.find(s => s.seat === p)?.name || 'Someone', host: !!st.seats.find(s => s.seat === p)?.host })),
         cookies: r.cookies || null, ornaments: r.ornaments || null,
         tricks: g.table.tricks || null, earn: g.table.earn || null, grinchOn: !!r.grinchOn
       },
@@ -216,6 +225,10 @@ export function mountTable(room, box, ui) {
     const mine = state.vote.ballots[seat];
     if (!ballot) ballot = mine ? { ...mine } : { game: v.games[0], mode: GAMES[v.games[0]].table.modes[0], difficulty: GAMES[v.games[0]].table.difficulty, grinch: true };
     const present = state.seats.filter(s => s.connected).length;
+    const noGpu = state.seats.filter(s => s.connected && s.webgpu === false);
+    if (noGpu.length && !v.games.includes('santas-coming')) {
+      wrap.append(el('p', { class: 'small', text: 'Santa’s Coming is not on the menu. It needs WebGPU, and ' + (noGpu.length > 1 ? 'these phones can’t' : 'this phone can’t') + ' run it: ' + noGpu.map(s => seatSymbol(s.seat) + ' ' + s.name).join(', ') + '.' }));
+    }
     for (const id of v.games) {
       const g = GAMES[id], t = g.table;
       const voters = Object.entries(state.vote.ballots).filter(([, b]) => b.game === id).map(([s]) => seatSymbol(Number(s)));

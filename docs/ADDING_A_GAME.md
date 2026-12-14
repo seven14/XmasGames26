@@ -137,6 +137,13 @@ Modes are `rivalry`, `effort`, `sabotage`, and `sweep` (a second team mode that 
   receives them in one order on every phone. Apply moves only when they come
   back, never locally first, and every phone stays in step.
   `context.table.startAt` is the shared start on this phone's clock.
+- Live positions (Santa's Coming): `XG26.pos(data)` sends a small object to
+  the other phones about 8 times a second, and `XG26.on('pos', ({ from, data }) => ...)`
+  receives them. They are not stored or numbered; only the latest counts, so
+  smooth them on arrival. Anything that must be agreed (a bell, a catch) is
+  still an `act`.
+- A game that needs WebGPU sets `table.needs: 'webgpu'` in games.js; the vote
+  offers it only when every seated phone can run it.
 - Report the run with `end()` as usual. The bridge sends it to the table and
   shows the table results card (standings, the pot split, your share); the
   game shows nothing extra. The frame Menu doesn't pause a table game; only the

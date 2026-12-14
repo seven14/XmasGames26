@@ -73,13 +73,16 @@ it starts 3 s after everyone taps *I'm ready* on the game page, or after 20 s)
 → `accuse` (Secret Grinch rounds only: 30 s to name a suspect) → `results`, or `santa` while the lowest scorer is in Santa After Hours
 (at most 150 s) → back to the vote.
 
-Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`, `ornament {design}` (the player's Orientation ornament, packed by `packOrnament`, for Lost in the Tinsel),
+Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`, `ornament {design}` (the player's Orientation ornament, packed by `packOrnament`, for Lost in the Tinsel), `caps {webgpu}` (whether this phone can run WebGPU; a game with `table.needs: 'webgpu'` is on the vote only when every seat says yes),
 `options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty, grinch}`,
 `ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
 second), `result {round, nice, naughty, failed, bestPossible, badge?}` (badge: a seat badge such as `pickle`, accepted only when it is the game's own `table.badge`, once per round; it shows on the seat and in the tally for the rest of the night),
 `walkout {round}`, `act {data}` (a move in a shared round, numbered and sent
 to every phone including the sender; a phone reopening the game gets
-`acts {list}`), `pause` / `resume` (host), `kick {seat}` (host, once per
+`acts {list}`), `pos {d}` (a live position for Santa's Coming: passed to the
+other phones in the round as `pos {round, from, d}`, never stored or
+numbered, with its own bucket of 12 a second and 512 characters, so it
+never uses up the moves'), `pause` / `resume` (host), `kick {seat}` (host, once per
 game), `earn` and `trick {target, trick}` (tricks), `accuse {seat}` (Secret
 Grinch), `santa-done`, and `message {data}` (the bell, passed on as is).
 

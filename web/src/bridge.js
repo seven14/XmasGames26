@@ -397,6 +397,7 @@
         });
         return;
       }
+      if (m.type === 'pos' && m.round === t.round) { if (started) fire('pos', { from: m.from, data: m.d }); return; }
       if (m.type === 'trick' && m.round === t.round) {
         // Shown now, lands at landsAt on the Room's clock.
         var lands = m.landsAt - offset;
@@ -456,6 +457,7 @@
       trick: function (target, id) { send({ type: 'trick', target: target, trick: id }); },
       accuse: function (seat) { send({ type: 'accuse', seat: seat }); },
       act: function (data) { send({ type: 'act', data: data }); },
+      pos: function (data) { if (started && !pending) send({ type: 'pos', d: data }); },
       // The player tapped I'm ready on this page (which also unlocks sound).
       loaded: function () { here = true; send({ type: 'loaded', round: t.round }); },
       isHost: function () {
@@ -540,6 +542,10 @@
     // At a table: send a move to every phone in the round (yours too), in
     // the order the Room received it. Listen with on('act', { from, data, seq }).
     act: function (data) { if (tableLink) tableLink.act(data); },
+    // At a table: a live position for the other phones (Santa's Coming).
+    // Not stored or numbered; only the latest matters. Listen with
+    // on('pos', { from, data }). Sent at most about 12 times a second.
+    pos: function (data) { if (tableLink) tableLink.pos(data); },
     // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
     usage: function (kind, data) {
       if (kind !== 'ticket') return;

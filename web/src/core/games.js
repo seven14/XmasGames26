@@ -163,6 +163,13 @@ export const GAMES = {
     maxNaughty: 500,    // 100 per trap, 250 if caught
     scale: 1,
     multiplayer: 'none',   // single player for the beta
+    // Table play: one shared manor, live positions (XG26.pos). The Heist and
+    // White Elephant Rules come next; Santa After Hours' Santa Cam after that.
+    table: {
+      players: [2, 4], modes: ['rivalry'], difficulty: 'manor', grinch: false, needs: 'webgpu',
+      difficulties: [{ id: 'manor', label: 'The Manor · 4 min' }],
+      twist: { rivalry: 'Last Elf Standing: one manor, one Santa, everyone at once. Ring the most bells and get out; caught elves come back as Snitches.' }
+    },
     sensors: [],
     nativePolish: 0.85
   },
