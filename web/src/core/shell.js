@@ -206,6 +206,8 @@ function renderStory() {
   const play = $('#play');
   const nm = nightmareOffer ? game(pending.game) : null;
   play.hidden = !(unlocked && onLast && (g || nm));
+  // Play / Play again always sits on its own centered row below Back and Next.
+  $('#play-row').hidden = play.hidden;
   play.textContent = nm ? `Dream: ${nm.title}` : g ? (p.completed[chapter.id] ? `Play again: ${g.title}` : `Play: ${g.title}`) : '';
   play.dataset.game = nm ? nm.id : g ? g.id : '';
   $('#prev').disabled = (state.chapter === 0 || extra) && state.page === 0;
