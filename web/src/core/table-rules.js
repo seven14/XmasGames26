@@ -37,6 +37,12 @@ export const MODES = {
 // guarded seat bounces back onto the sender; a Grinch trick is refused and
 // the charge kept. Each landed trick adds TRICK_NAUGHTY ◆ to the sender's own
 // run, up to TRICK_NAUGHTY_CAP a round, inside the game's ◆ cap.
+// Seat badges a game can award, at most one per round: the game's result
+// sends details.badge, the Room checks it against games.js table.badge.
+export const BADGES = {
+  pickle: { symbol: '🥒', name: 'Pickle Rights', line: 'found the good pickle' }
+};
+
 export const MAX_CHARGES = 2;
 export const EARN_GAP_MS = 8_000;
 export const TRICK_LEAD_MS = 1_000;

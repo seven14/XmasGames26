@@ -9,7 +9,7 @@
 // Rules shared with the Worker: table-rules.js.
 
 import { GAMES } from './games.js';
-import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE } from './table-rules.js';
+import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE, BADGES } from './table-rules.js';
 import { KEYS, read, write, progress, saveProgress, displayName, deviceId } from './store.js';
 import { loadCookie } from '../art/cookie.js';
 
@@ -152,7 +152,7 @@ export function mountTable(room, box, ui) {
       li.append(el('span', { class: 'seat-shape', 'aria-hidden': 'true', text: look.symbol }));
       const who = el('span', { class: 'seat-name' });
       if (s) {
-        who.append(el('b', { text: s.name }), el('small', { text: seatLabel(i) + (s.seat === seat ? ' · you' : '') + (s.host ? ' · host' : '') + (s.connected ? '' : ' · away') }));
+        who.append(el('b', { text: s.name + badgeText(s.badges) }), el('small', { text: seatLabel(i) + (s.seat === seat ? ' · you' : '') + (s.host ? ' · host' : '') + (s.connected ? '' : ' · away') }));
       } else who.append(el('small', { text: seatLabel(i) + ' · empty' }));
       li.append(who);
       if (s && isHost() && s.seat !== seat && ['lobby', 'results', 'voting', 'ready', 'playing', 'accuse', 'santa'].includes(state.phase)) {
@@ -165,6 +165,11 @@ export function mountTable(room, box, ui) {
     const wrap = el('div', {}, [el('h3', { text: 'At the table' }), list]);
     if (isHost()) wrap.append(el('p', { class: 'small', text: state.kicksLeft ? 'You can remove one player per game.' : 'You have used this game’s removal. It comes back at the next vote.' }));
     return wrap;
+  }
+
+  // Seat badges for the rest of the night, e.g. ' 🥒' or ' 🥒×2'.
+  function badgeText(b) {
+    return b ? Object.entries(b).filter(([k, n]) => BADGES[k] && n).map(([k, n]) => ' ' + BADGES[k].symbol + (n > 1 ? '×' + n : '')).join('') : '';
   }
 
   function kick(s) {
@@ -345,6 +350,10 @@ export function mountTable(room, box, ui) {
     const trickRows = rows.filter(x => x.tricks && (x.tricks.sent || x.tricks.got));
     if (trickRows.length) wrap.append(el('p', { class: 'small', 'data-ui': 'trick-line', text: 'Tricks: ' + trickRows.map(x => seatSymbol(x.seat) + ' ' + x.name + ' landed ' + x.tricks.landed +
       (x.tricks.bounced ? ', bounced ' + x.tricks.bounced : '') + ', got ' + x.tricks.got + (x.trickNaughty ? ' (+' + x.trickNaughty + ' ◆)' : '')).join('; ') + '.' }));
+    for (const x of rows.filter(x => x.badge && BADGES[x.badge])) {
+      const b = BADGES[x.badge];
+      wrap.append(el('p', { class: 'note', 'data-ui': 'badge-line', text: b.symbol + ' ' + b.name + ': ' + (x.seat === seat ? 'you' : seatSymbol(x.seat) + ' ' + x.name) + ' ' + b.line + '. It stays on the seat for the rest of the night.' }));
+    }
     wrap.append(el('p', { 'data-ui': 'pot', text: 'Table pot: ' + L.pot + ' ★' + (L.bonus || L.grinchBonus ? ' (including ' + [L.bonus ? 'the ' + L.tier.name + ' bonus of ' + L.bonus : '', L.grinchBonus ? L.grinchBonus + ' ★ for catching the Grinch' : ''].filter(Boolean).join(' and ') + ')' : '') + ' ÷ ' + n + ' = ' + L.share + ' ★ each' + (L.leftover ? ', +' + L.leftover + ' ★ to the host' : '') + '. Naughty points are not split.' }));
     if (L.mode === 'effort') wrap.append(el('p', { class: 'small', text: L.tier ? 'Team result: ' + L.tier.name + '.' : 'Team result: no tray this time (the team average was under 30% of the best possible).' }));
     if (L.mode === 'rivalry') {
@@ -374,7 +383,7 @@ export function mountTable(room, box, ui) {
       el('summary', { text: 'Tonight’s tally · ' + t.rounds + (t.rounds === 1 ? ' game' : ' games') }),
       el('table', { class: 'bests' }, [
         el('thead', {}, el('tr', {}, ['Player', 'Games', 'Crowns', 'Best ★', 'Tricks', 'Santa trips'].map(h => el('th', { text: h })))),
-        el('tbody', {}, rows.map(([, e]) => el('tr', {}, [e.name, e.games, e.wins, e.best, e.tricks || 0, e.santa].map(v => el('td', { text: String(v) })))))
+        el('tbody', {}, rows.map(([, e]) => el('tr', {}, [e.name + badgeText(e.badges), e.games, e.wins, e.best, e.tricks || 0, e.santa].map(v => el('td', { text: String(v) })))))
       ]),
       t.grinchCaught || t.grinchEscaped ? el('p', { class: 'small', text: 'Grinches caught: ' + (t.grinchCaught || 0) + '. Got away: ' + (t.grinchEscaped || 0) + '.' }) : null,
       t.gold || t.silver || t.bronze ? el('p', { class: 'small', text: 'Family Effort trays: ' + [['gold', 'Gold'], ['silver', 'Silver'], ['bronze', 'Bronze']].filter(([k]) => t[k]).map(([k, n]) => n + ' ×' + t[k]).join(', ') + '.' }) : null
@@ -468,7 +477,8 @@ export function renderTableGuide(box) {
       h('h4', g.title),
       list(g.table.modes.map(m => MODES[m].name + ': ' + g.table.twist[m])
         .concat(g.table.earn ? ['Earn a trick: ' + g.table.earn] : [])
-        .concat((g.table.tricks || []).map(t => 'Trick: ' + t.name + '. ' + t.line)))
+        .concat((g.table.tricks || []).map(t => 'Trick: ' + t.name + '. ' + t.line))
+        .concat(g.table.badge && BADGES[g.table.badge] ? ['Seat badge: ' + BADGES[g.table.badge].symbol + ' ' + BADGES[g.table.badge].name + ' for whoever ' + BADGES[g.table.badge].line + ', shown on their seat for the rest of the night. No points; tradition says it’s worth an extra gift.'] : []))
     ])
   );
 }

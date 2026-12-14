@@ -65,7 +65,7 @@ test('table rules: four seats, each with its own shape; every table game is regi
   assert.equal(MAX_SEATS, 4);
   assert.equal(new Set(SEATS.map(s => s.shape)).size, 4);
   const ids = tableGames(4).map(g => g.id).sort();
-  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required']);
+  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments']);
   for (const id of ids) {
     const t = GAMES[id].table;
     assert.deepEqual(t.players, [2, 4]);
@@ -402,5 +402,33 @@ test('room: shared moves are numbered and reach every phone, the sender too', li
   a.send({ type: 'loaded', round });
   const replay = await a.next(m => m.type === 'acts');
   assert.equal(replay.list.length, 2);
+  a.ws.close(); b.ws.close();
+});
+
+test('room: Pickle Rights: the 🥒 badge goes on the finder\'s seat, once per round, only for its own game', live, async () => {
+  const { phones: [a, b], round, seatOf } = await tableOf(['Finder', 'Slow'], 'grandmas-good-ornaments', 'rivalry');
+  await new Promise(r => setTimeout(r, 3100));
+  a.send({ type: 'act', data: { k: 'claim' } });
+  b.send({ type: 'act', data: { k: 'claim' } });
+  const first = await b.next(m => m.type === 'act');
+  assert.equal(first.from, seatOf.Finder, 'the Room\'s order decides who claimed first');
+  a.send({ type: 'result', round, nice: 520, naughty: 0, bestPossible: 700, badge: 'pickle' });
+  b.send({ type: 'result', round, nice: 300, naughty: 0, bestPossible: 700, badge: 'pickle' });   // a second badge is ignored
+  const res = await a.next(m => m.type === 'results');
+  assert.equal(res.last.rows.find(r => r.name === 'Finder').badge, 'pickle');
+  assert.equal(res.last.rows.find(r => r.name === 'Slow').badge, null);
+  const after = await a.state(s => s.phase === 'results' || s.phase === 'santa');
+  assert.deepEqual(after.seats.find(x => x.name === 'Finder').badges, { pickle: 1 });
+  assert.equal(after.seats.find(x => x.name === 'Slow').badges, null);
+  assert.deepEqual(Object.values(after.tally.players).find(e => e.name === 'Finder').badges, { pickle: 1 });
+  a.ws.close(); b.ws.close();
+});
+
+test('room: a badge from another game is not counted', live, async () => {
+  const { phones: [a, b], round } = await tableOf(['Cook', 'Baker'], 'cookie-cutter', 'rivalry');
+  a.send({ type: 'result', round, nice: 500, naughty: 0, bestPossible: 1000, badge: 'pickle' });
+  b.send({ type: 'result', round, nice: 400, naughty: 0, bestPossible: 1000 });
+  const res = await a.next(m => m.type === 'results');
+  assert.ok(res.last.rows.every(r => r.badge === null));
   a.ws.close(); b.ws.close();
 });

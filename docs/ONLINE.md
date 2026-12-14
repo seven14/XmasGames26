@@ -76,7 +76,7 @@ it starts 3 s after everyone taps *I'm ready* on the game page, or after 20 s)
 Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`,
 `options {santa}` (host), `vote-open` (host), `vote {game, mode, difficulty, grinch}`,
 `ready`, `loaded {round}`, `score {nice, naughty}` (live, about once a
-second), `result {round, nice, naughty, failed, bestPossible}`,
+second), `result {round, nice, naughty, failed, bestPossible, badge?}` (badge: a seat badge such as `pickle`, accepted only when it is the game's own `table.badge`, once per round; it shows on the seat and in the tally for the rest of the night),
 `walkout {round}`, `act {data}` (a move in a shared round, numbered and sent
 to every phone including the sender; a phone reopening the game gets
 `acts {list}`), `pause` / `resume` (host), `kick {seat}` (host, once per
