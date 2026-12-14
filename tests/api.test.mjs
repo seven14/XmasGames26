@@ -231,6 +231,28 @@ test('admin reset: the book is told, old queued runs are dropped, new ones count
   assert.equal((await get()).place.nice, 300);
 });
 
+test('totals: every reply the book reads carries the server\'s count for this player', opts, async () => {
+  const device = dev(), name = 'Totals ' + device.slice(0, 4);
+  const get = () => fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.equal((await get()).totals, null, 'a player the server has never seen keeps its own numbers');
+  let r = await post('scores', { device, name, results: [
+    { runId: run(), gameId: 'eula', nice: 600, naughty: 100 },
+    { runId: run(), gameId: 'santa-after-hours', nice: 900, naughty: 50, toll: 200 }
+  ] });
+  assert.deepEqual(r.body.totals, { nice: 400, naughty: 150 }, 'a nightmare only takes its toll off');
+  assert.deepEqual((await get()).totals, { nice: 400, naughty: 150 });
+  const full = await fetch(BASE + '/api/lists?list=nice&device=' + device).then(r => r.json());
+  assert.deepEqual(full.totals, { nice: 400, naughty: 150 });
+  // Hidden players are off the lists but their book still gets the truth.
+  await admin('players/' + device, { hidden: true });
+  assert.deepEqual((await get()).totals, { nice: 400, naughty: 150 });
+  await admin('players/' + device, { resetScores: true });
+  const lb = await get();
+  assert.deepEqual(lb.totals, { nice: 0, naughty: 0 }, 'a reset shows as zero');
+  r = await post('scores', { device, name, seen: 0, results: [{ runId: run(), gameId: 'eula', nice: 999, naughty: 0 }] });
+  assert.deepEqual(r.body.totals, { nice: 0, naughty: 0 }, 'a stale book cannot push old points back');
+});
+
 test('admin delete: players vanish from lists and stats, their book is told to start over', opts, async () => {
   const a = dev(), b = dev(), keep = dev();
   for (const [device, nice] of [[a, 410], [b, 420], [keep, 430]]) {

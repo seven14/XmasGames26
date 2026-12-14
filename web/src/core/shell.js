@@ -1327,7 +1327,25 @@ function init() {
     renderHeader();
     if (state.view && state.view !== 'settings' && state.view !== 'room') show(state.view);
   });
+  // The lists' totals came back different from the book's (net.adoptServerTotals):
+  // redraw the header. When points went away, say so plainly, once, unless the
+  // reset note above already explains it.
+  let resetNoteAt = 0;
+  window.addEventListener('xg26:totals', e => {
+    renderHeader();
+    const { before, after } = e.detail || {};
+    if (!before || !after || Date.now() - resetNoteAt < 5000) return;
+    if (after.nice >= before.nice && after.naughty >= before.naughty) return;
+    const note = `Your totals now match the North Pole's lists: ★ ${after.nice} nice · ◆ ${after.naughty} naughty. Points the lists never counted were taken off this device.`;
+    // After any rank news from the same reply, so both stay readable.
+    setTimeout(() => {
+      const box = $('#rank-news'), span = box.querySelector('span');
+      span.textContent = box.hidden || span.textContent.includes('match the North Pole') ? note : span.textContent + ' ' + note;
+      box.hidden = false;
+    }, 0);
+  });
   window.addEventListener('xg26:reset', () => {
+    resetNoteAt = Date.now();
     const box = $('#rank-news');
     box.querySelector('span').textContent = 'Your scores were reset by the North Pole admin. Points, bests and achievements start again from zero. Your chapters stay open.';
     box.hidden = false;

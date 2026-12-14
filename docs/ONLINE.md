@@ -44,9 +44,9 @@ Best-per-game (not sum of all runs) means grinding one game does not win.
 
 | Method | Path | |
 | --- | --- | --- |
-| POST | `/api/scores` | `{ device, name, results: [{ runId, gameId, nice, naughty, at }] }` |
-| GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me, place }`: the top 5 on each list |
-| GET | `/api/lists?list=nice\|naughty&page=&device=` | `{ list, page, pages, per, total, rows: [{ rank, ... }], me, mine }`: the complete list, 50 per page; `mine` is your position and page |
+| POST | `/api/scores` | `{ device, name, seen, results: [{ runId, gameId, nice, naughty, at }] }` → `{ accepted, rejected, reset, totals }` |
+| GET | `/api/leaderboard?device=` | `{ nice: [...], naughty: [...], me, place, reset, totals }`: the top 5 on each list |
+| GET | `/api/lists?list=nice\|naughty&page=&device=` | `{ list, page, pages, per, total, rows: [{ rank, ... }], me, mine, reset, totals }`: the complete list, 50 per page; `mine` is your position and page |
 | GET | `/api/stats` | `{ games: [{ id, title, runs, players }], kiosk: { tickets, players }, nightmare: { runs, players, survived } }`: anonymous popularity for the Games tab, most played first |
 | POST | `/api/book` | `{ device, seen, book: { keys, stamps, own } }` → `{ book: { keys, stamps }, others, reset }`: send this device's copy of the book, get the merged one |
 | POST | `/api/link/new` | `{ device }` → `{ code, expires }`: a 6-character link code, 10 minutes, once |
@@ -117,6 +117,19 @@ remembered rank, once per reset. Opened chapters, the certificate name,
 settings, and scratch tickets and perks are kept. Until the book reports the
 reset as `seen`, `POST /api/scores` drops everything it sends, so runs queued
 before the reset cannot come back.
+
+**The server's totals are the truth.** The scores, leaderboard and lists
+replies carry `totals: { nice, naughty }`: every accepted run for this player,
+on every device, after the newest reset, counted exactly as the lists count
+them (`null` for a player the server has never seen). The book
+(`net.adoptServerTotals`) sets its header totals to that plus the results
+still queued on the device (`net.pendingTotals`), and says so plainly when
+points went away. So a reset (including one made before resets reached the
+book), a voided run, a run the server turned down or lost uploads all show
+up on the device by themselves: when the book opens, every two minutes while
+it is open, when it comes back into view or online, and on the Lists page.
+A device can never show more than the lists plus its own queue. Save codes
+carry the online id too, so a restored backup is the same player.
 
 Delete (tick players, then Delete selected, then type DELETE) removes players
 for good: their row, runs, bests and usage rows, so they leave the lists,
