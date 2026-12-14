@@ -1283,8 +1283,8 @@
       var others = (T.players || []).filter(function (p) { return p.seat !== T.seat && !(st[p.seat] && st[p.seat].done); });
       if (!others.length || k.charges < 1) { closeTrickPanel(); return; }
       if (trickTarget == null || !others.some(function (p) { return p.seat === trickTarget; })) {
-        // Default to whoever is ahead.
-        trickTarget = others.slice().sort(function (a, b) { return ((st[b.seat] || {}).nice || 0) - ((st[a.seat] || {}).nice || 0); })[0].seat;
+        // Default to a random other player (never the host or the leader by default).
+        trickTarget = others[Math.floor(Math.random() * others.length)].seat;
       }
       var panel = el('section', { class: 'trick-panel', 'data-ui': 'trick-panel', role: 'dialog', 'aria-label': 'Send a trick' });
       panel.append(el('h3', { text: k.grinch ? 'Send a Grinch trick (nobody sees it was you)' : 'Send a trick' }), el('p', { text: '1. Who gets it?' }));
@@ -1305,7 +1305,7 @@
       if (trickPanel) trickPanel.replaceWith(panel); else shadow.append(panel);
       trickPanel = panel;
     }
-    function closeTrickPanel() { if (trickPanel) { trickPanel.remove(); trickPanel = null; } }
+    function closeTrickPanel() { if (trickPanel) { trickPanel.remove(); trickPanel = null; } trickTarget = null; }
     function trickNote(text, ms) {
       if (!T) return;
       if (!trickBanner) { trickBanner = el('div', { class: 'trick-banner', 'data-ui': 'trick-banner', role: 'alert' }); shadow.append(trickBanner); }
