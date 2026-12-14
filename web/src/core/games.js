@@ -155,8 +155,8 @@ export const GAMES = {
   },
   'santas-coming': {
     id: 'santas-coming',
-    pointsNice: '60 × your danger multiplier (1× to 5×) per Golden Bell, plus 300 for escaping. Up to 1000',
-    pointsNaughty: '100 per trap, 250 if caught',
+    pointsNice: '60 × your danger multiplier (1× to 5×) per Golden Bell, plus 300 for escaping, plus 100 to 200 for each of the three objectives you complete. Up to 1000',
+    pointsNaughty: '100 per trap, 250 if caught. Edit the List takes 50 off',
     title: "Santa's Coming",
     path: 'games/santas-coming/',
     maxNice: 1000,

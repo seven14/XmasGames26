@@ -27,7 +27,7 @@ canvas,#screen{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hud{position:absolute;top:max(18px,env(safe-area-inset-top));left:max(22px,env(safe-area-inset-left));right:max(22px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:start;gap:24px;text-shadow:0 2px 8px #000}
 .stats{display:flex;gap:clamp(18px,5vw,54px)}
 .stat small,.meter span{display:block;font:700 10px/1.3 system-ui;letter-spacing:.19em;text-transform:uppercase;color:#eccbab;margin-bottom:4px}
-.stat b{font-size:26px;font-variant-numeric:tabular-nums;color:var(--cream)}
+.stat b{font-size:26px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--cream)}
 #mult{color:var(--gold)}
 .meter{width:clamp(90px,19vw,185px);text-align:right}
 #track{height:4px;background:#fff3;border-radius:6px;overflow:hidden}
@@ -58,6 +58,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
 #fade{position:absolute;inset:0;background:#0b060a;opacity:0;pointer-events:none;transition:opacity .28s}
 #fade.on{opacity:.82}
 .stat b small{font-size:12px;letter-spacing:0}
+/* Objectives: ○ open, ✓ done (shape, not colour), on a dark tag. */
+#objectives{list-style:none;margin:0;padding:6px 9px;font:600 11.5px/1.35 system-ui;background:#0b060acc;border:1px solid #bd925b77;border-radius:6px;max-width:min(42vw,360px);flex:0 1 auto}
+#objectives li[data-state="done"]{color:#ffe2a8}
+#objectives li[data-state="open"]{color:#f8e8cd}
 </style>
 </head>
 <body class="xg26-game" data-xg26-game="silent-halls">
@@ -71,6 +75,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
       <div class="stat"><small>Multiplier</small><b id="mult" data-ui="multiplier-value">1.0×</b></div>
       <div class="stat"><small>Bells</small><b id="bells" data-ui="bell-count">0/3</b></div>
     </div>
+    <ul id="objectives" data-ui="objectives" aria-label="Objectives"></ul>
     <div class="meter"><span>Composure</span><div id="track" role="meter" aria-label="Composure" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="fill"></div></div></div>
   </div>
   <div id="notice" role="status" aria-live="polite" data-ui="notice"></div>
@@ -80,7 +85,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:4px}
   <div class="card">
     <p class="kicker">Christmas Eve at the manor</p>
     <h1 id="title">Silent Night,<br>Endless Hall</h1>
-    <p id="copy">Collect three Golden Bells. Then find the front door.</p>
+    <p id="copy">Collect three Golden Bells and finish one objective. Then find the front door.</p>
     <p id="guides">Touch · Left thumb to move, push past halfway to sprint. Drag right to look, flick to turn around.<br>Desktop · WASD, mouse, Shift to sprint, Q to turn around.</p>
     <button id="start" disabled>Preparing the manor…</button>
   </div>
