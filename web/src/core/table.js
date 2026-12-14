@@ -9,7 +9,7 @@
 // Rules shared with the Worker: table-rules.js.
 
 import { GAMES } from './games.js';
-import { MODES, SEATS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE } from './table-rules.js';
+import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE } from './table-rules.js';
 import { KEYS, read, write, progress, saveProgress, displayName, deviceId } from './store.js';
 import { loadCookie } from '../art/cookie.js';
 
@@ -404,4 +404,71 @@ export function goToSanta(st) {
   write('xg26.launchHandled', id);
   write('xg26.tableSanta', { code, launchId: id, round: L.round, counted: false });
   location.href = new URL(GAMES['santa-after-hours'].path, location.href).href;
+}
+
+// "How table play works": the plain reference players can open on the Play
+// together screen. Built from games.js and table-rules.js so the numbers
+// always match the rules. No ragebait here.
+export function renderTableGuide(box) {
+  const h = (tag, text) => el(tag, { text });
+  const games = Object.values(GAMES).filter(g => g.table);
+  const list = items => el('ul', {}, items.map(t => h('li', t)));
+  box.replaceChildren(
+    h('h3', 'The table'),
+    list([
+      'A table seats ' + MAX_SEATS + ' players, each on their own phone. One phone sets the table and is the host; everyone else scans the QR or types the code.',
+      'Seats: ' + SEATS.map((s, i) => s.symbol + ' ' + seatLabel(i)).join(', ') + '. Each seat has its own shape and pattern too.',
+      'The table can play any table game, even ones you haven’t reached in the story. Table games use no perks.',
+      'The host starts each vote, can pause the game for everyone, can remove one player per game, and turns Santa After Hours on or off.'
+    ]),
+    h('h3', 'A round'),
+    el('ol', {}, [
+      'Everyone votes on the game, the mode and the difficulty (20 seconds). Most votes wins; a tie is a coin toss, and you’ll see that it was.',
+      'Everyone taps I’m ready, the game opens on every phone, and it starts for everyone at the same moment.',
+      'Everyone plays the same round on their own phone. Scores show live at the top.',
+      'When everyone has finished (or 2 minutes after the first finish), the results show the split.'
+    ].map(t => h('li', t))),
+    h('h3', 'Modes'),
+    list(Object.values(MODES).map(m => m.name + ': ' + m.line)),
+    h('h3', 'Points'),
+    list([
+      'Everyone’s own ★ go into one pot, split evenly. The host also gets whatever can’t be split evenly.',
+      '◆ naughty points are never split: you keep your own.',
+      'Sibling Rivalry: the winner gets the crown 👑, not extra points.',
+      'Family Effort: a team bonus per player by the team’s average, as a share of the best possible: ' + TIERS.map(t => t.name + ' ' + t.bonus + ' ★ (' + Math.round(t.min * 100) + '% or more)').join(', ') + '.',
+      'Your share counts on the Nice and Naughty lists like any run. Personal bests and scratch tickets go by your own score.'
+    ]),
+    h('h3', 'Tricks (White Elephant Rules)'),
+    list([
+      'Playing well earns a trick. Hold up to ' + MAX_CHARGES + '. Send one with the 🎁 button: a random player is picked for you, or tap someone else.',
+      'The target sees who sent it a second before it lands.',
+      'A player who was just tricked is protected for ' + TRICK_GUARD_MS / 1000 + ' seconds. A trick sent at them then bounces back on you.',
+      'Each trick that lands adds ' + TRICK_NAUGHTY + ' ◆ to your naughty, up to ' + TRICK_NAUGHTY_CAP + ' a game.'
+    ]),
+    h('h3', 'Secret Grinch (Family Effort, ' + GRINCH_MIN_PLAYERS + ' or more players)'),
+    list([
+      'On unless more than half the votes untick it. One player is secretly the Grinch; only their phone tells them.',
+      'The Grinch starts with ' + GRINCH_CHARGES + ' tricks to send at the team, and nobody sees who sent them.',
+      'Afterwards everyone has ' + ACCUSE_MS / 1000 + ' seconds to name a suspect.',
+      'Caught (the Grinch alone has the most votes): the pot gets ' + GRINCH_CATCH_BONUS + ' ★ for each other player, and the Grinch gets ' + GRINCH_CAUGHT + ' ◆. Got away (ties included): the Grinch gets ' + GRINCH_ESCAPE + ' ◆.'
+    ]),
+    h('h3', 'Santa After Hours'),
+    list([
+      'If the host leaves it on, the lowest score after each game goes to Santa After Hours. A tie sends everyone tied.',
+      'Survive 45 seconds to keep your points. Nothing else at the table sends anyone there.'
+    ]),
+    h('h3', 'Leaving and lost connections'),
+    list([
+      'Leaving mid-game puts 0 ★ in the pot, and you still count in the split, so everyone’s share goes down. 0 ★ may also make you the lowest score.',
+      'A lost connection keeps your seat for a minute. If you’re still gone at the end, you’re left out of the split.',
+      'If you join after the vote, you play the next game.'
+    ]),
+    h('h3', 'The games'),
+    ...games.flatMap(g => [
+      h('h4', g.title),
+      list(g.table.modes.map(m => MODES[m].name + ': ' + g.table.twist[m])
+        .concat(g.table.earn ? ['Earn a trick: ' + g.table.earn] : [])
+        .concat((g.table.tricks || []).map(t => 'Trick: ' + t.name + '. ' + t.line)))
+    ])
+  );
 }
