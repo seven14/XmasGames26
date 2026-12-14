@@ -49,9 +49,11 @@ export function storageWorks() {
 
 // Save codes carry one player's book between browsers, devices, the live
 // site and the preview: certificate (name), chapters and points, settings.
+// The code also carries the player's online id, so the lists (which hold the
+// real totals, see net.adoptServerTotals) know it is the same player.
 const SAVED = ['profile', 'progress', 'settings'];
 export function exportSave() {
-  const data = { v: 1 };
+  const data = { v: 1, device: deviceId() };
   for (const k of SAVED) { const v = read(KEYS[k]); if (v != null) data[k] = v; }
   const bytes = new TextEncoder().encode(JSON.stringify(data));
   let bin = '';
@@ -67,6 +69,11 @@ export function importSave(code) {
     const ok = k => data[k] && typeof data[k] === 'object' && !Array.isArray(data[k]);
     if (!SAVED.some(ok)) return false;
     for (const k of SAVED) if (ok(k)) write(KEYS[k], data[k]);
+    if (typeof data.device === 'string' && /^[a-f0-9]{32}$/.test(data.device) && data.device !== read(KEYS.device)) {
+      write(KEYS.device, data.device);
+      remove(KEYS.sync);          // the server's book bookkeeping belonged to the old id
+      remove('xg26.place');
+    }
     return true;
   } catch (_) { return false; }
 }

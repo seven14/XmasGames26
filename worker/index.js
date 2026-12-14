@@ -288,7 +288,7 @@ export class Registry {
     // tells the book to clear its totals.
     if (reset && !(Number(seen) >= reset)) {
       const ids = (Array.isArray(results) ? results.slice(0, 20) : []).map(r => String(r?.runId || '').slice(0, 32));
-      return json({ accepted: [], rejected: ids, reset });
+      return json({ accepted: [], rejected: ids, reset, totals: this.totalsOf(device) });
     }
     const accepted = [], rejected = [];
     for (const r of Array.isArray(results) ? results.slice(0, 20) : []) {
@@ -339,7 +339,7 @@ export class Registry {
       this.play(id, device, r.gameId, game.maxConfession ? 'award' : 'run', r);
       accepted.push(id);
     }
-    return json({ accepted, rejected, reset });
+    return json({ accepted, rejected, reset, totals: this.totalsOf(device) });
   }
 
   // Running totals: every good run adds up (replays included); a nightmare
@@ -393,7 +393,7 @@ export class Registry {
       const row = this.sql.exec(`SELECT pos FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}, first ASC) AS pos ${Registry.listQuery(column)}) WHERE id = ?`, me).toArray()[0];
       if (row) mine = { position: row.pos, page: Math.ceil(row.pos / Registry.PAGE) };
     }
-    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me), deleted: this.deletedAt(raw) });
+    return json({ list: column, page: n, pages, per: Registry.PAGE, total, rows: this.board(column, me, Registry.PAGE, (n - 1) * Registry.PAGE), me, mine, reset: this.resetAt(me), totals: this.totalsOf(me), deleted: this.deletedAt(raw) });
   }
 
   // This player's list and rank among everyone (not just the top 5), so
@@ -472,7 +472,7 @@ export class Registry {
   leaderboard({ device }) {
     const raw = /^[a-f0-9]{32}$/.test(device || '') ? device : null;
     const me = this.playerOf(raw);
-    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me), deleted: this.deletedAt(raw) });
+    return json({ nice: this.board('nice', me), naughty: this.board('naughty', me), me, place: this.place(me), reset: this.resetAt(me), totals: this.totalsOf(me), deleted: this.deletedAt(raw) });
   }
 
   // ---------- devices: one player, many devices ----------
@@ -656,6 +656,18 @@ export class Registry {
       for (const d of devices) this.sql.exec('INSERT INTO deleted (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', d, now);
     }
     return removed;
+  }
+
+  // This player's running totals as the lists count them: every accepted run,
+  // from every device, after the newest admin reset. The book takes these as
+  // the truth (net.adoptServerTotals) and adds only the runs still queued on
+  // the device, so a reset, a voided run or a dropped upload always shows up
+  // in the header. Hidden players get theirs too. null for a player the
+  // server has never seen: that book keeps its own numbers until it reports.
+  totalsOf(player) {
+    if (!player || !this.sql.exec('SELECT 1 FROM players WHERE id = ?', player).toArray().length) return null;
+    const row = this.sql.exec(`SELECT ${Registry.NICE} AS nice, ${Registry.NAUGHTY} AS naughty FROM runs r WHERE r.player = ? AND r.status = 'ok'`, player).toArray()[0];
+    return { nice: Math.max(0, Number(row?.nice) || 0), naughty: Math.max(0, Number(row?.naughty) || 0) };
   }
 
   // When an admin last reset this player's scores (0 = never).

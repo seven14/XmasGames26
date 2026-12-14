@@ -2,6 +2,7 @@
 // worker/). Every call fails soft: offline single player never depends on it.
 
 import { KEYS, read, write, remove, deviceId, displayName, settings, applyReset, resetSeen, startOver } from './store.js';
+import { GAMES } from './games.js';
 import { BOOK_KEYS, NEWEST_KEYS, DEVICE_SETTINGS, fingerprint, countersOf, addCounters, withCounters, mergeBook, travelling, hasBook } from './sync.js';
 
 const API = new URL('api/', new URL('../../', import.meta.url)).href;
@@ -51,7 +52,43 @@ export async function flushOutbox() {
   for (const id of data.rejected || []) done.add(id); // rejected for good: drop it
   // Re-read: a reset in the reply has already emptied the queue.
   write(KEYS.outbox, read(KEYS.outbox, []).filter(r => !done.has(r.runId)));
+  adoptServerTotals(data.totals);
   return (data.accepted || []).length;
+}
+
+// ---------- the server's totals are the truth ----------
+// The lists count every accepted run for this player, on every device, after
+// the newest admin reset. The header shows the same numbers: the server's
+// totals plus whatever is still queued on this device (offline play, or a
+// send that failed). So an admin reset, a voided run, a run the server turned
+// down or points from another device all show up here by themselves, and
+// old totals on a device can never outweigh the lists.
+// What the queued results will add once they are sent (as the server counts them).
+export function pendingTotals(outbox = read(KEYS.outbox, [])) {
+  let nice = 0, naughty = 0;
+  for (const r of Array.isArray(outbox) ? outbox : []) {
+    const g = GAMES[r?.gameId];
+    if (!g || r.kind || r.skip) continue;            // usage rows and free skips carry no points
+    const n = Math.max(0, Math.round(Number(r.nice)) || 0), b = Math.max(0, Math.round(Number(r.naughty)) || 0);
+    const toll = Math.max(0, Math.round(Number(r.toll)) || 0);
+    nice += g.nightmare ? -toll : n;                 // a nightmare run only takes its toll off
+    naughty += g.maxConfession ? b - toll : b;       // naughty spent in the Confession Booth
+  }
+  return { nice, naughty };
+}
+// Take the server's totals. Returns true when the book's numbers changed.
+export function adoptServerTotals(totals) {
+  if (!totals || typeof totals !== 'object') return false;
+  const sn = Number(totals.nice), sb = Number(totals.naughty);
+  if (!Number.isFinite(sn) || !Number.isFinite(sb)) return false;
+  const pend = pendingTotals();
+  const next = { nice: Math.max(0, Math.round(sn + pend.nice)), naughty: Math.max(0, Math.round(sb + pend.naughty)) };
+  const p = read(KEYS.progress, {}) || {};
+  const before = { nice: Math.max(0, Number(p.total?.nice) || 0), naughty: Math.max(0, Number(p.total?.naughty) || 0) };
+  if (before.nice === next.nice && before.naughty === next.naughty) return false;
+  write(KEYS.progress, { ...p, total: next });
+  window.dispatchEvent(new CustomEvent('xg26:totals', { detail: { before, after: next } }));
+  return true;
 }
 
 // ---------- the book on the server (carry your profile between devices) ----------
@@ -183,8 +220,10 @@ export function fetchCast() {
   return call('cast');
 }
 
-export function leaderboard() {
-  return call('leaderboard?device=' + deviceId());
+export async function leaderboard() {
+  const data = await call('leaderboard?device=' + deviceId());
+  adoptServerTotals(data.totals);
+  return data;
 }
 
 // Anonymous game popularity: { games: [{ id, title, runs, players }], kiosk, nightmare }.
@@ -193,8 +232,10 @@ export function stats() {
 }
 
 // One page of the complete Nice or Naughty List: { list, page, pages, per, total, rows, me, mine }.
-export function fullList(list, page = 1) {
-  return call(`lists?list=${list === 'naughty' ? 'naughty' : 'nice'}&page=${Math.max(1, Math.floor(page) || 1)}&device=${deviceId()}`);
+export async function fullList(list, page = 1) {
+  const data = await call(`lists?list=${list === 'naughty' ? 'naughty' : 'nice'}&page=${Math.max(1, Math.floor(page) || 1)}&device=${deviceId()}`);
+  adoptServerTotals(data.totals);
+  return data;
 }
 
 export function createRoom() {

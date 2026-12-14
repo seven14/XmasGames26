@@ -174,14 +174,17 @@ test('a save code carries the name, chapters and points to another browser', asy
   const { exportSave, importSave, read, KEYS, write } = await import('../web/src/core/store.js');
   write(KEYS.profile, { username: 'Steven', initials: 'SO', futureDisplayName: 'Steevn' });
   write(KEYS.progress, { completed: { terms: true, 'stave-1': true }, total: { nice: 1200, naughty: 50 } });
+  write(KEYS.device, 'ab'.repeat(16));
   const code = exportSave();
   assert.match(code, /^XG26-/);
   store.clear();
   for (const k of [KEYS.profile, KEYS.progress]) write(k, null);
+  write(KEYS.device, 'cd'.repeat(16));
   assert.equal(importSave('not a code'), false);
   assert.equal(importSave(code), true);
   assert.equal(read(KEYS.profile).futureDisplayName, 'Steevn');
   assert.equal(read(KEYS.progress).total.nice, 1200);
+  assert.equal(read(KEYS.device), 'ab'.repeat(16), 'the same player on the lists');
   delete globalThis.localStorage;
 });
 
