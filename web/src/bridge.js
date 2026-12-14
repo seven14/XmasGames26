@@ -1275,7 +1275,7 @@
 
     // ---- table cards (plain and honest: no ragebait at the table) ----
     var tableCard = null, pausedByHost = false, countdownAt = 0, countdownTimer = 0, accused = null;
-    var MODE_NAMES = { rivalry: 'Sibling Rivalry', effort: 'Family Effort', sabotage: 'White Elephant Rules' };
+    var MODE_NAMES = { rivalry: 'Sibling Rivalry', effort: 'Family Effort', sweep: 'Clean Sweep', sabotage: 'White Elephant Rules' };
 
     // ---- tricks: the 🎁 button, the send panel and the incoming warning ----
     var trickBtn = null, trickPanel = null, trickBanner = null, bannerTimer = 0, trickTarget = null;
@@ -1494,7 +1494,7 @@
         ]));
         card.append(el('p', { class: 'small', text: 'You scored ' + mine.nice + ' ★ yourself. Naughty points are never split.' }));
       } else card.append(el('p', { class: 'note', text: 'You were left out of this game’s split.' }));
-      if (last.mode === 'effort') card.append(el('p', { class: 'small', text: last.tier ? 'Team result: ' + last.tier.name + '.' : 'Team result: no tray this time.' }));
+      if (last.mode === 'effort' || last.mode === 'sweep') card.append(el('p', { class: 'small', text: last.tier ? 'Team result: ' + last.tier.name + '.' : 'Team result: no tray this time.' }));
       if (last.mode === 'rivalry') card.append(el('p', { class: 'small', text: '👑 The crown goes to ' + rows.filter(function (x) { return x.place === 1; }).map(function (x) { return x.name; }).join(' and ') + '. Winning earns the crown, not extra points.' }));
       if (record && record.personalBest) card.append(el('p', {}, [el('span', { class: 'pb', 'data-ui': 'personal-best', text: 'New personal best' })]));
       if (record && record.ticket) card.append(el('p', { class: 'ticket', 'data-ui': 'ticket-earned' }, [el('b', { text: '🎟 Scratch ticket earned: ' }), document.createTextNode(BRACKET_WORDS[record.ticket.bracket] + ', judged on your own score. It is waiting in the Scratch-Off Kiosk.')]));

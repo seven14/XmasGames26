@@ -114,7 +114,9 @@ summary to `xg26.ticketFile` for it.
 A game joins the table vote with a `table` entry in `games.js` (players,
 modes, difficulties, a one-line `twist` per mode). The table screen then
 launches it with `XG26.context.table` = `{ code, round, game, mode,
-difficulty, seed, seat, host, santa, players: [{ seat, name }], cookies }`.
+difficulty, seed, seat, host, santa, players: [{ seat, name }], cookies, ornaments }`.
+Modes are `rivalry`, `effort`, `sabotage`, and `sweep` (a second team mode that pays like
+`effort`; check `isTeam(mode)` from `table-rules.js` rather than `mode === 'effort'`).
 
 - Use `table.seed` for anything random, so every phone gets the same round.
 - `frame({ tableNote(table) {...} })`: one line on the waiting card about

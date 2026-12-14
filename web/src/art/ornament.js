@@ -13,26 +13,15 @@
 //   loadOrnament() / saveOrnament(design)   localStorage 'xg26.ornament'
 
 const TAU = Math.PI * 2;
-export const FREE_DRAW = 'Free Draw';
+import { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, validOrnament } from './ornament-traits.js';
+export { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, validOrnament };
 
-export const traits = {
-  shape:['Sphere','Star','Snowflake','Bell'],
-  color:['Red','Gold','Blue','Emerald','Purple'],
-  pattern:['Stripes','Polka Dots','Zig-Zag','Solid'],
-  accent:['None','Bow','Glitter','Holly']
-};
-export const colorMarks = {
-  Red:{name:'Circle',glyph:'●'}, Gold:{name:'Diamond',glyph:'◆'},
-  Blue:{name:'Square',glyph:'■'}, Emerald:{name:'Triangle',glyph:'▲'},
-  Purple:{name:'Cross',glyph:'✚'}
-};
 export const colors = {
   Red:['#ffaca1','#dd4149','#741b35'], Gold:['#fff2a7','#e9ac47','#8a5123'],
   Blue:['#adf3ff','#478bd1','#222e79'], Emerald:['#b3f9c6','#35a881','#11513d'],
   Purple:['#e9c7fe','#a370c1','#492764']
 };
 
-export const DEFAULT_ORNAMENT = { shape: 'Sphere', color: 'Red', pattern: 'Stripes', accent: 'Bow' };
 
 function polygon(points) {
   const p = new Path2D();
@@ -146,16 +135,6 @@ export function drawOrnament(g,{shape:form,color,pattern,accent,strokes:ink}){
 
 
 const KEY = 'xg26.ornament';
-
-export function validOrnament(d) {
-  if (!d || typeof d !== 'object') return false;
-  for (const key of Object.keys(traits)) {
-    const allowed = key === 'pattern' ? [...traits.pattern, FREE_DRAW] : traits[key];
-    if (!allowed.includes(d[key])) return false;
-  }
-  if (d.pattern === FREE_DRAW && !(Array.isArray(d.strokes) && d.strokes.every(s => Array.isArray(s) && s.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))))) return false;
-  return true;
-}
 
 export function loadOrnament() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (validOrnament(d)) return d; } catch (_) {}

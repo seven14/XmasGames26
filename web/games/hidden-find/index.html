@@ -90,6 +90,12 @@ form{overflow:auto;padding-top:10px;padding-bottom:0}
 #targets li.done span:last-child{color:#2c3d1c}
 #targets li.missed span:last-child{color:#7a3b0e}
 .checklist :focus-visible{outline-color:#1d4f8c}
+/* Clean Sweep: your 3-slot tray sits at the bottom, a cream tag like the drawer. */
+#tray{position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:6px 8px;background:#fff3dc;color:#2a1f18;border:3px solid #2a1f18;border-radius:14px;box-shadow:0 6px 22px #000a;pointer-events:none}
+#tray span{font:800 .7rem/1 var(--xg-font-mono,monospace);letter-spacing:.12em;writing-mode:vertical-rl;transform:rotate(180deg)}
+#tray canvas{width:58px;height:58px;background:#f2ddb6;border:2px dashed #5a4232;border-radius:9px}
+body:not(.sweep) #tray{display:none}
+body.sweep #toast{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 86px)}
 </style>
 </head>
 <body class="xg26-game">

@@ -901,7 +901,7 @@ export class Room {
         id: r.id, no: r.no, game: r.game, mode: r.mode, difficulty: r.difficulty, seed: r.seed, ties: r.ties,
         players: r.players, ready: r.ready, loaded: r.loaded, startAt: r.startAt, readyDeadline: r.readyDeadline,
         paused: !!r.paused, done: Object.keys(r.results).map(Number),
-        cookies: r.cookies,
+        cookies: r.cookies, ornaments: r.ornaments || null,
         // Never who the Grinch is, or anyone's charges: those go privately.
         grinchOn: !!r.grinchOn, feed: r.feed || [],
         accuse: r.accuse ? { deadline: r.accuse.deadline, seats: (r.rows || []).map(x => x.seat), voted: Object.keys(r.accuse.votes).map(Number) } : null
@@ -1057,6 +1057,10 @@ export class Room {
         seat.cookie = points;
         break;
       }
+      case 'ornament': {   // the player's Orientation ornament, for Lost in the Tinsel
+        seat.ornament = TR.packOrnament(msg.design);
+        break;
+      }
       case 'options': {
         if (!isHost) return err('Only the host can change the table options.');
         if (!['lobby', 'results'].includes(t.phase)) return err('Table options can change between games.');
@@ -1198,7 +1202,7 @@ export class Room {
         if (!(r.charges[seat.seat] > 0)) return err('No tricks left. Play well to earn another.');
         const target = Number(msg.target);
         if (target === seat.seat || !r.players.includes(target) || r.results[target] || !this.connectedSeat(target)) return err('That player can’t be tricked right now.');
-        const secret = r.grinch === seat.seat && r.mode === 'effort';
+        const secret = r.grinch === seat.seat && TR.isTeam(r.mode);
         let victim = target, bounced = false;
         if ((r.guard[target] || 0) > now) {
           // A seat that was just tricked is guarded. The Grinch keeps the
@@ -1275,7 +1279,8 @@ export class Room {
     t.round = {
       id: t.code + '-' + t.roundNo + '-' + seed.toString(36), no: t.roundNo, game: pick.game, mode: pick.mode, difficulty: pick.difficulty, seed,
       ties: pick.ties, players, ready: [], loaded: [], results: {}, startAt: null, readyDeadline: Date.now() + TR.READY_MS, grinchOn: !!pick.grinch,
-      cookies: pick.game === 'cookie-cutter' ? Object.fromEntries(present.filter(s => s.cookie).map(s => [s.seat, s.cookie])) : null
+      cookies: pick.game === 'cookie-cutter' ? Object.fromEntries(present.filter(s => s.cookie).map(s => [s.seat, s.cookie])) : null,
+      ornaments: pick.game === 'hidden-find' ? Object.fromEntries(present.filter(s => s.ornament).map(s => [s.seat, s.ornament])) : null
     };
     t.vote.closed = true;
     t.phase = 'ready';
@@ -1291,7 +1296,7 @@ export class Room {
     // picked now, from the players who actually made it to the game.
     r.charges = {}; r.lastEarn = {}; r.guard = {}; r.log = {}; r.feed = [];
     r.grinch = null;
-    if (r.grinchOn && r.mode === 'effort' && r.players.length >= TR.GRINCH_MIN_PLAYERS) {
+    if (r.grinchOn && TR.isTeam(r.mode) && r.players.length >= TR.GRINCH_MIN_PLAYERS) {
       r.grinch = r.players[crypto.getRandomValues(new Uint32Array(1))[0] % r.players.length];
       r.charges[r.grinch] = TR.GRINCH_CHARGES;
     } else r.grinchOn = false;
@@ -1380,7 +1385,7 @@ export class Room {
         if (s) s.badges = { ...(s.badges || {}), [x.badge]: ((s.badges || {})[x.badge] || 0) + 1 };
       }
     }
-    if (r.mode === 'effort' && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
+    if (TR.isTeam(r.mode) && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
     if (grinch) { const k = grinch.caught ? 'grinchCaught' : 'grinchEscaped'; t.tally[k] = (t.tally[k] || 0) + 1; }
     const lowest = t.last.rows.filter(x => x.lowest).map(x => x.seat);
     t.santa = lowest.length ? { seats: lowest, done: [], deadline: Date.now() + TR.SANTA_MS } : null;
