@@ -435,7 +435,7 @@
     function sendResult() {
       var d = pending.record.details || {};
       send({ type: 'result', round: t.round, nice: pending.record.nice, naughty: pending.record.naughty, failed: d.failed === true,
-        bestPossible: Number(d.bestPossible) > 0 ? Math.round(d.bestPossible) : 0 });
+        bestPossible: Number(d.bestPossible) > 0 ? Math.round(d.bestPossible) : 0, badge: typeof d.badge === 'string' ? d.badge : undefined });
     }
     function results(last) {
       if (applied) return;
@@ -1483,6 +1483,8 @@
       if (tr.length) card.append(el('p', { class: 'small', 'data-ui': 'trick-line', text: 'Tricks: ' + tr.map(function (x) {
         return SEAT_SYMBOLS[x.seat] + ' ' + x.name + ' landed ' + x.tricks.landed + (x.tricks.bounced ? ', bounced ' + x.tricks.bounced : '') + ', got ' + x.tricks.got + (x.trickNaughty ? ' (+' + x.trickNaughty + ' ◆)' : '');
       }).join('; ') + '.' }));
+      var badged = rows.filter(function (x) { return x.badge === 'pickle'; });
+      if (badged.length) card.append(el('p', { class: 'note', 'data-ui': 'badge-line', text: '🥒 Pickle Rights: ' + badged.map(function (x) { return x.seat === T.seat ? 'you' : SEAT_SYMBOLS[x.seat] + ' ' + x.name; }).join(' and ') + ' found the good pickle. Tradition says that’s an extra gift.' }));
       card.append(el('p', { 'data-ui': 'table-pot', text: 'Table pot: ' + last.pot + ' ★' + (last.bonus || last.grinchBonus ? ' (with ' + [last.bonus ? 'the ' + last.tier.name + ' bonus of ' + last.bonus : '', last.grinchBonus ? last.grinchBonus + ' ★ for catching the Grinch' : ''].filter(Boolean).join(' and ') + ')' : '') +
         ' ÷ ' + n + ' = ' + last.share + ' ★ each' + (last.leftover ? ', +' + last.leftover + ' ★ to the host' : '') + '.' }));
       if (mine) {

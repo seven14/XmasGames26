@@ -119,7 +119,24 @@ export const GAMES = {
     maxNice: 1000,
     maxNaughty: 500,    // 10 per missed toss, 150 at timeout
     scale: 1,
-    multiplayer: 'none',   // single player for the beta
+    multiplayer: 'optional',
+    players: [2, 4],
+    table: {
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'helper', grinch: true,
+      difficulties: [{ id: 'helper', label: 'Grandma’s Little Helper' }, { id: 'tinsel', label: 'Quit Rattling the Tinsel' }, { id: 'laundry', label: 'That’s the Good Laundry Basket' }, { id: 'woke-grandma', label: 'You Woke Grandma' }],
+      twist: {
+        rivalry: 'Pickle Rights: the same pit on every phone. The first to tap the real pickle takes the bonus, and the round ends for everyone.',
+        effort: 'Attic Clean-out: everyone digs their own pit, and the one real pickle is in just one of them. Jiggling rattles it on whichever phone has it. Find it and bin every fake.',
+        sabotage: 'Pickle Rights with tricks: bin 2 fake pickles to earn a trick, then make a mess of someone else’s pit.'
+      },
+      earn: 'Bin 2 fake pickles.',
+      badge: 'pickle',   // the pickle finder gets 🥒 on their seat (BADGES in table-rules.js)
+      tricks: [
+        { id: 'junk', name: 'Toss Junk', line: '3 extra baubles land on top of their pit.' },
+        { id: 'plant', name: 'Plant a Pickle', line: '2 extra fake pickles appear in their pit.' },
+        { id: 'watching', name: 'Grandma’s Watching', line: 'Their drags move in slow motion for 3 seconds.' }
+      ]
+    },
     sensors: [],
     nativePolish: 0.8
   },

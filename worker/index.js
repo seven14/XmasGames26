@@ -894,7 +894,7 @@ export class Room {
     const t = this.table, r = t.round;
     return {
       code: t.code, phase: t.phase, options: t.options, voteNo: t.voteNo, now: Date.now(),
-      seats: t.seats.map(s => ({ seat: s.seat, name: s.name, host: s.device === t.hostDevice, connected: this.connected(s), cookie: !!s.cookie }))
+      seats: t.seats.map(s => ({ seat: s.seat, name: s.name, host: s.device === t.hostDevice, connected: this.connected(s), cookie: !!s.cookie, badges: s.badges || null }))
         .sort((a, b) => a.seat - b.seat),
       vote: t.vote && { deadline: t.vote.deadline, games: t.vote.games, ballots: t.vote.ballots },
       round: r && {
@@ -1123,6 +1123,9 @@ export class Room {
         }
         r.results[seat.seat] = msg.type === 'walkout' ? { walkout: true, nice: 0, naughty: clampInt(msg.naughty, 0, g.maxNaughty) }
           : { nice, naughty, failed: !!msg.failed, bestPossible: clampInt(msg.bestPossible, 0, g.maxNice) };
+        // A seat badge (Grandma's 🥒): only the game's own, and one per round.
+        if (msg.type === 'result' && msg.badge && msg.badge === g.table?.badge && TR.BADGES[msg.badge]
+          && !Object.values(r.results).some(x => x.badge)) r.results[seat.seat].badge = msg.badge;
         if (!r.finishDeadline) r.finishDeadline = now + TR.FINISH_MS;
         if (this.roundSettled()) await this.finishRound();
         break;
@@ -1356,7 +1359,7 @@ export class Room {
       // tell its own row from a later player in the same seat.
       rows: out.rows.map(x => ({ seat: x.seat, who: (t.seats.find(y => y.seat === x.seat)?.device || '').slice(0, 8), name: nameOf(x.seat), nice: x.nice, naughty: x.naughty, share: x.share, place: x.place,
         host: x.host, lowest: x.lowest, walkout: !!x.walkout, failed: !!x.failed, bestPossible: x.bestPossible,
-        tricks: r.log?.[x.seat] || null, trickNaughty: x.trickNaughty, grinchNaughty: x.grinchNaughty })),
+        tricks: r.log?.[x.seat] || null, trickNaughty: x.trickNaughty, grinchNaughty: x.grinchNaughty, badge: x.badge || null })),
       dropped: r.players.filter(p => !rows.some(x => x.seat === p)).map(p => ({ seat: p, name: nameOf(p) })),
       kicked: (r.kicked || []).map(p => ({ seat: p }))
     };
@@ -1371,6 +1374,11 @@ export class Room {
       if (r.mode === 'rivalry' && x.place === 1) e.wins += 1;
       e.best = Math.max(e.best, x.nice);
       if (x.lowest) e.santa += 1;
+      if (x.badge) {
+        e.badges = { ...(e.badges || {}), [x.badge]: ((e.badges || {})[x.badge] || 0) + 1 };
+        const s = t.seats.find(y => y.seat === x.seat);
+        if (s) s.badges = { ...(s.badges || {}), [x.badge]: ((s.badges || {})[x.badge] || 0) + 1 };
+      }
     }
     if (r.mode === 'effort' && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
     if (grinch) { const k = grinch.caught ? 'grinchCaught' : 'grinchEscaped'; t.tally[k] = (t.tally[k] || 0) + 1; }
