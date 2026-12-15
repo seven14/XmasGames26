@@ -71,9 +71,11 @@
   var gameId = (script && script.dataset.game) || 'unknown';
   // Shared with the storybook: full screen and Add to Home Screen help
   // (src/fullscreen.js), and wear and tear on cards (src/wear.js).
-  ['fullscreen.js', 'wear.js'].forEach(function (file) {
+  var orientTag = null;
+  ['fullscreen.js', 'wear.js', 'orient.js'].forEach(function (file) {
     if (!script || !script.src) return;
     var tag = document.createElement('script');
+    if (file === 'orient.js') orientTag = tag;
     tag.src = new URL(file, script.src).href;
     (document.head || document.documentElement).appendChild(tag);
   });
@@ -934,6 +936,15 @@
       var kicker = context.nightmare ? (context.reason === 'practice' ? 'Practice nightmare' : 'That night…') : context.standalone ? 'XG26 · Practice' : 'XG26 · Storybook';
       card.append(el('p', { class: 'kicker', text: kicker }), el('h2', { text: title }));
       if (opts.pitch) card.append(el('p', { 'data-ui': 'pitch', text: opts.pitch }));
+      // Which way up this game plays best (src/orient.js): glitters while the phone is the wrong way round.
+      var orientRow = el('div', { class: 'xg-orient-row', 'data-ui': 'orient-row' });
+      var addOrient = function () {
+        var O = window.XG26Orient, b = O && O.badge(O.best(gameId));
+        if (b && !orientRow.firstChild) orientRow.append(b);
+      };
+      addOrient();
+      if (!orientRow.firstChild && orientTag && !window.XG26Orient) orientTag.addEventListener('load', addOrient);
+      card.append(orientRow);
       (opts.notes || []).forEach(function (n) { card.append(el('p', { class: 'small', text: n })); });
       if (opts.difficulties && opts.difficulties.length) {
         card.append(el('h3', { text: 'Difficulty' }));

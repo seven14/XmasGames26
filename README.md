@@ -80,6 +80,15 @@ bars (`web/manifest.webmanifest` and `web/src/fullscreen.js`). The icon is
 drawn in code (`web/src/core/icon.js`) by `npm run icons`, which `serve`,
 `dev` and the deploy run first; the PNGs in `web/icons/` are not committed.
 
+**Orientation:** touch devices see a one-time "Pre-Orientation Orientation"
+page before the book (Add to Home Screen for full screen, and turning on
+auto-rotate). It is plain on purpose; only the title is the pun. Settings
+reopens it. A small badge on the story pages and on each game's start card
+says which way up that part plays best: it glitters (✦ marks, dashed edge,
+words "Turn sideways") while the phone is the wrong way round and sits still
+with a tick once it is right. Which games want landscape is the `BEST` table
+in `web/src/orient.js`.
+
 **Desktop controls:** WASD or the arrow keys to move, mouse to aim, drag or
 click; Esc opens each game's Menu, which pauses. Each game's How to play card
 lists its own keys.
