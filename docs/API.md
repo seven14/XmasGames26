@@ -10,7 +10,7 @@ It covers the HTTP API, the table WebSocket, and the admin routes.
 > replaced it and when it can go. Add a line to the [Changelog](#changelog).
 
 Build described: `main` at commit `73c21e6` (December 2026). Version of this
-spec: 1.
+spec: 2.
 
 Related docs: [ONLINE.md](ONLINE.md) (how the online side works and is
 deployed), [ADDING_A_GAME.md](ADDING_A_GAME.md), and `notes/scoring-mechanics.md`
@@ -305,7 +305,7 @@ server.
 | hidden-find | 1000 | 500 | table (modes effort, sweep, rivalry, sabotage) |
 | ornament-pool | 1000 | 500 | table, needs WebGPU, pit relay |
 | gift-receipt-required | 1000 | 500 | table |
-| santa-after-hours | 1500 | 500 | nightmare: `toll` comes off nice |
+| santa-after-hours | 1500 | 100 | nightmare: `toll` comes off nice |
 | scratch-off | 40 | 40 | kiosk: `toll` is Confession Booth spend (max 50) off naughty |
 
 Rate limits, in one place:
@@ -327,6 +327,7 @@ older docs or older clients may still assume.
 
 | Item | Status | Replaced by | Notes |
 | --- | --- | --- | --- |
+| Santa After Hours naughty cap of 500 per run | Removed (v2) | Cap of 100 per run | Server `maxNaughty` now 100 for `santa-after-hours`; a run above it is `over cap`. |
 | Lists ranked by **best score per game, summed** (the original leaderboard rule, described in older `ONLINE.md`) | Superseded | Running totals: every accepted run adds up, ranked by `nice − naughty` | The `bests` table is still written and rebuilt on void, but no list, rank or `totals` reads it. The admin Players view still shows its sums. Safe to drop once the admin view moves to running totals. |
 | Top-5-by-column lists with a combined "badge" (Nice while nice ≥ naughty) | Superseded | One list per player, set by the sign of `nice − naughty` | Same running-totals change. |
 | Clients that ignore `totals` and keep their own header numbers | Not supported | `net.adoptServerTotals` | Server totals are the truth; local numbers drift after resets, voids or lost uploads. |
@@ -337,4 +338,5 @@ replaces it and when it can be removed.
 
 ## Changelog
 
+- **v2 (December 2026):** Santa After Hours naughty cap per run lowered from 500 to 100 (25 per catch in the game).
 - **v1 (December 2026):** first spec, written against `main` at `73c21e6`.
