@@ -598,6 +598,7 @@ function finish(won,remaining=0){
     naughty,
     title:won?'Table cleared!':'Time’s up!',
     summary:won?'Every target found. The table remains a disaster, but a solved one.':'Missed items are ringed twice on the table. They were right there.',
+    review:won||!missed?undefined:'See the board',
     lines:[
       ['Base points',String(base)],
       ['Time adjustment',timing],
@@ -613,7 +614,7 @@ function finish(won,remaining=0){
   else saveOrnament(run.design);
   xa.cue(won?'success':'buzzer');
   // Give the player a moment to see the reveal rings before the results card.
-  setTimeout(()=>XG?.end(result),won?200:1600);
+  setTimeout(()=>XG?.end(result),won?200:table?1600:900);
 }
 function start(){
   if(table){startTable();return;}
