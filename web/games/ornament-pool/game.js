@@ -364,37 +364,96 @@ function grabOrnament() {
       carried = b;
     }
   }
+  if (carried) carriedYaw = player.yaw;
 }
 function throwOrnament() {
   if (!carried) return;
+  const b = carried;
   const dir = aimDirection();
-  carried.vx = dir.x * THROW_SPEED + player.vx * .35;
-  carried.vy = dir.y * THROW_SPEED + .8;
-  carried.vz = dir.z * THROW_SPEED + player.vz * .35;
-  // Help close shots aimed over an opening. Lucky Shot gives the matching pipe a wider catch cone.
-  let target = null;
-  let best = 0;
-  for (const pipe of pipes) {
-    const dx = pipe.x - player.x, dz = pipe.z - player.z;
-    const distance = Math.hypot(dx, dz);
-    const lucky = power === 2 && pipe.index === carried.colorIndex;
-    const alignment = (dx * dir.x + dz * dir.z) / Math.max(.01, distance * Math.hypot(dir.x, dir.z));
-    if (distance < (lucky ? 8 : 3.5) && distance > .5 && dir.y > -.96 &&
-        alignment > (lucky ? .66 : .94) && alignment > best) {
-      target = pipe;
-      best = alignment;
-    }
-  }
+  b.vx = dir.x * THROW_SPEED + player.vx * .35;
+  b.vy = dir.y * THROW_SPEED + .8;
+  b.vz = dir.z * THROW_SPEED + player.vz * .35;
+  const target = throwTarget(b, dir);
   if (target) {
-    const dx = target.x - carried.x, dz = target.z - carried.z;
-    const flight = clamp(Math.hypot(dx, dz) / 6.7, .65, 1.25);
-    carried.vx = dx / flight;
-    carried.vz = dz / flight;
-    carried.vy = (PIPE_HEIGHT + carried.r - carried.y + 4.905 * flight * flight) / flight;
+    const shot = arcTo(b, target);
+    b.vx = shot.vx;
+    b.vy = shot.vy;
+    b.vz = shot.vz;
+  } else {
+    // A free throw still lifts over a pipe rim right in front of it.
+    const lift = rimLift(b, b.vx, b.vy, b.vz);
+    if (lift > 0) b.vy += lift;
   }
-  carried.twist += 6;
+  b.twist += 6;
   carried = null;
 }
+// Which pipe a throw is helped into, if any. The matching pipe wins whenever
+// it is roughly in line, even behind another pipe; otherwise a close pipe in
+// line is helped as before. Lucky Shot widens the help for the matching pipe.
+const HELP_RANGE = 7.5;
+const NEAR_HELP_RANGE = 3.5;
+function throwTarget(b, dir) {
+  const flat = Math.hypot(dir.x, dir.z);
+  if (flat < .05 || dir.y < -.85) return null;
+  const fx = dir.x / flat, fz = dir.z / flat;
+  let best = null, bestScore = Infinity;
+  for (const pipe of pipes) {
+    const dx = pipe.x - player.x, dz = pipe.z - player.z;
+    const along = dx * fx + dz * fz;
+    const lateral = Math.abs(dx * fz - dz * fx);
+    const matching = pipe.index === b.colorIndex;
+    const lucky = matching && power === 2;
+    const range = matching ? (lucky ? 9 : HELP_RANGE) : NEAR_HELP_RANGE;
+    const width = lucky ? 2.6 : matching ? .95 + along * .04 : .34 * along;
+    if (along < .5 || along > range || lateral > width) continue;
+    // Matching pipes always beat other pipes; then the best lined up.
+    const score = (matching ? 0 : 100) + lateral;
+    if (score < bestScore) { best = pipe; bestScore = score; }
+  }
+  return best;
+}
+// Velocity that drops the ornament into the middle of the pipe, with an arc
+// high enough to clear every pipe rim on the way.
+function arcTo(b, target) {
+  const dx = target.x - b.x, dz = target.z - b.z;
+  const distance = Math.hypot(dx, dz);
+  const entry = PIPE_HEIGHT + b.r;
+  let flight = clamp(distance / 6.7, .65, 1.25);
+  for (let tries = 0; tries < 30; tries++, flight += .05) {
+    const vx = dx / flight, vz = dz / flight;
+    const vy = (entry - b.y + 4.905 * flight * flight) / flight;
+    if (clearsPipes(b, vx, vy, vz, flight, target)) return {vx, vy, vz};
+  }
+  return {vx: dx / flight, vz: dz / flight, vy: (entry - b.y + 4.905 * flight * flight) / flight};
+}
+// Does a flight of `time` seconds pass over every pipe but the target?
+function clearsPipes(b, vx, vy, vz, time, target) {
+  const steps = 40;
+  for (let i = 1; i <= steps; i++) {
+    const t = time * i / steps;
+    const x = b.x + vx * t, z = b.z + vz * t;
+    const y = b.y + vy * t - 4.905 * t * t;
+    for (const pipe of pipes) {
+      if (pipe === target) continue;
+      if (Math.hypot(x - pipe.x, z - pipe.z) < PIPE_RADIUS + b.r && y - b.r < PIPE_HEIGHT + .06) return false;
+    }
+  }
+  return true;
+}
+// Extra upward speed a free throw needs to clear a pipe rim it would clip.
+function rimLift(b, vx, vy, vz) {
+  for (let lift = 0; lift <= 3; lift += .25) {
+    const flat = Math.hypot(vx, vz);
+    if (flat < .1) return 0;
+    // Only look at the first metre and a half of flight: far misses stay misses.
+    if (clearsPipes(b, vx, vy + lift, vz, Math.min(.6, 1.5 / flat), null)) return lift;
+  }
+  return 0;
+}
+// A held ornament is locked in your hands: it does not spin or get pushed
+// around, and only turns as your view turns.
+let carriedYaw = 0;
+const HOLD_EASE = 1 - Math.exp(-40 * FIXED_STEP);
 function guideCarriedOrnament(snap = false) {
   if (!carried) return;
   const dir = aimDirection();
@@ -404,13 +463,16 @@ function guideCarriedOrnament(snap = false) {
   const x = clamp(player.x + carryDistance * dir.x, -edge, edge);
   const y = Math.max(b.r + .025, cameraEyeHeight() + carryDistance * dir.y);
   const z = clamp(player.z + carryDistance * dir.z, -edge, edge);
-  if (snap) {
-    Object.assign(b, {x, y, z, vx: 0, vy: 0, vz: 0});
-    return;
-  }
-  b.vx += ((x - b.x) * 200 - b.vx * 27) * FIXED_STEP;
-  b.vy += ((y - b.y) * 200 - b.vy * 27) * FIXED_STEP;
-  b.vz += ((z - b.z) * 200 - b.vz * 27) * FIXED_STEP;
+  // Glide into the hands over a few frames instead of popping there.
+  const ease = snap ? 1 : HOLD_EASE;
+  b.x += (x - b.x) * ease;
+  b.y += (y - b.y) * ease;
+  b.z += (z - b.z) * ease;
+  b.vx = b.vy = b.vz = 0;
+  b.twist = 0;
+  const turn = player.yaw - carriedYaw;
+  carriedYaw = player.yaw;
+  if (Math.abs(turn) > 1e-6) spinBall(b, 0, -turn, 0, 1);
 }
 
 function randomSource(seed) {
@@ -525,24 +587,27 @@ function collide(a, b) {
   const nx = distance > 1e-6 ? dx / distance : 1;
   const ny = distance > 1e-6 ? dy / distance : 0;
   const nz = distance > 1e-6 ? dz / distance : 0;
-  const invMass = a.inv + b.inv;
+  // A held ornament is immovable: it pushes others and is never pushed.
+  const ai = a === carried ? 0 : a.inv, bi = b === carried ? 0 : b.inv;
+  const invMass = ai + bi;
+  if (!invMass) return;
   const correction = .83 * Math.max(0, limit - distance - .001) / invMass;
-  a.x -= nx * correction * a.inv;
-  a.y -= ny * correction * a.inv;
-  a.z -= nz * correction * a.inv;
-  b.x += nx * correction * b.inv;
-  b.y += ny * correction * b.inv;
-  b.z += nz * correction * b.inv;
+  a.x -= nx * correction * ai;
+  a.y -= ny * correction * ai;
+  a.z -= nz * correction * ai;
+  b.x += nx * correction * bi;
+  b.y += ny * correction * bi;
+  b.z += nz * correction * bi;
   const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
   if (relative >= 0) return;
   const bounce = relative < -.65 ? .48 : 0;
   const impulse = -(1 + bounce) * relative / invMass;
-  a.vx -= nx * impulse * a.inv;
-  a.vy -= ny * impulse * a.inv;
-  a.vz -= nz * impulse * a.inv;
-  b.vx += nx * impulse * b.inv;
-  b.vy += ny * impulse * b.inv;
-  b.vz += nz * impulse * b.inv;
+  a.vx -= nx * impulse * ai;
+  a.vy -= ny * impulse * ai;
+  a.vz -= nz * impulse * ai;
+  b.vx += nx * impulse * bi;
+  b.vy += ny * impulse * bi;
+  b.vz += nz * impulse * bi;
 }
 
 const CELL = MAX_RADIUS * 2 + .02;
@@ -581,7 +646,10 @@ function checkPipe(b, previousY) {
     const dx = b.x - pipe.x, dz = b.z - pipe.z;
     const d = Math.hypot(dx, dz);
     const entry = PIPE_HEIGHT + b.r;
-    if (d < PIPE_RADIUS - b.r * .6 && previousY >= entry && b.y <= entry && b.vy < 0) {
+    // The right pipe is forgiving; a wrong pipe only counts when the ornament
+    // drops clearly inside it, so grazing a rim on the way past is just a bounce.
+    const inside = b.colorIndex === pipe.index ? PIPE_RADIUS - b.r * .6 : PIPE_RADIUS - .085 - b.r * .85;
+    if (d < inside && previousY >= entry && b.y <= entry && b.vy < 0) {
       if (b.colorIndex === pipe.index) {
         b.sorted = true;
         sorted++;
@@ -691,7 +759,7 @@ function simulationStep() {
     for (const b of balls) { if (!b.sorted) boundaries(b); }
   }
   for (const b of balls) {
-    if (b.sorted) continue;
+    if (b.sorted || b === carried) continue;
     const drag = floor === 1 ? .998 : floor === 2 ? .965 : FRICTION;
     const grounded = b.y < b.r + .035;
     if (grounded) {
@@ -1294,3 +1362,7 @@ if (framed) {
   });
 }
 boot().catch(showRenderFailure);
+// QA hooks for the browser tests.
+window.__osa = { player, balls, pipes, get carried() { return carried; }, set carried(b) { carried = b; carriedYaw = player.yaw; },
+  grab: grabOrnament, throw: throwOrnament, step: simulationStep, get sorted() { return sorted; }, get wrong() { return wrongPipes; },
+  setFloor: f => { floor = f; }, setPower: p => { power = p; } };
