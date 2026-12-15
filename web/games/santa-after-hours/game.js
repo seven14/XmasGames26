@@ -27,8 +27,9 @@ const look = profileFor(ctxInfo.decay);
 const GOAL = {
   dawn: 45,             // seconds to survive
   cut: 0.25,            // share of the stake Santa takes per catch
-  naughtyPerCatch: 150,
+  naughtyPerCatch: 25,  // four catches reach the 100 cap
   defaultStake: 1000,   // stake when played on its own
+  maxNaughty: 100,      // naughty cap per visit (games.js, bridge.js, worker)
   maxStake: 1500,       // this game's nice cap (games.js)
   suspicious: 6         // seconds hidden in one spot before Santa checks
 };
@@ -501,7 +502,7 @@ function kept() {
 function score(survived) {
   return {
     nice: kept(),
-    naughty: Math.min(500, S.catches * GOAL.naughtyPerCatch),
+    naughty: Math.min(GOAL.maxNaughty, S.catches * GOAL.naughtyPerCatch),
     details: { goal: 'nightmare-toll', survived, stake, stakeFrom, level, reason: ctxInfo.reason || null, catches: S.catches, forgiven: S.forgiven, seconds: Math.round(runTime),
       cut: stake - kept(), ending: !S.catches ? 'clean' : level >= 3 ? 'rent' : 'caught' }
   };

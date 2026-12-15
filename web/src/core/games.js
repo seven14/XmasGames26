@@ -326,11 +326,11 @@ export const GAMES = {
   'santa-after-hours': {
     id: 'santa-after-hours',
     pointsNice: 'None of its own: it decides how much of the stake you keep',
-    pointsNaughty: '150 per catch',
+    pointsNaughty: '25 per catch, 100 at most per visit',
     title: 'Santa After Hours',
     path: 'games/santa-after-hours/',
     maxNice: 1500,
-    maxNaughty: 500,
+    maxNaughty: 100,
     scale: 1,
     multiplayer: 'none',
     sensors: ['orientation'],

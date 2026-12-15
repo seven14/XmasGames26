@@ -93,7 +93,7 @@
     'hidden-find': [1000, 500],
     'ornament-pool': [1000, 500],
     'gift-receipt-required': [1000, 500],
-    'santa-after-hours': [1500, 500],
+    'santa-after-hours': [1500, 100],
     'scratch-off': [40, 40],
     'carol-skill-issues': [1000, 500],
     'festively-unstable': [1000, 500]
