@@ -15,10 +15,10 @@ XG?.on('motion', r => { reduced = r; });
 
 const byId = id => document.getElementById(id);
 const LEVELS = {
-  'candy-cane-permit': { name: 'Candy Cane Permit', width: 161, height: 52, time: 100, limit: 7, grip: 1, park: 250, perSecond: 1.5, bonus: 0 },
-  'tinsel-traffic-school': { name: 'Tinsel Traffic School', width: 148, height: 44, time: 85, limit: 6, grip: .92, park: 330, perSecond: 2, bonus: 100 },
-  'black-ice-christmas': { name: 'Black Ice Christmas', width: 137, height: 38, time: 75, limit: 5, grip: .69, park: 400, perSecond: 2.5, bonus: 200 },
-  'santas-watching': { name: 'Santa’s Watching', width: 126, height: 33, time: 65, limit: 4, grip: .76, park: 450, perSecond: 3, bonus: 350, extraCrates: true }
+  'candy-cane-permit': { name: 'Candy Cane Permit', width: 175, height: 58, time: 130, limit: 10, grip: 1, park: 250, perSecond: 1.15, bonus: 0 },
+  'tinsel-traffic-school': { name: 'Tinsel Traffic School', width: 165, height: 52, time: 110, limit: 9, grip: .95, park: 330, perSecond: 1.55, bonus: 100 },
+  'black-ice-christmas': { name: 'Black Ice Christmas', width: 155, height: 48, time: 100, limit: 8, grip: .82, park: 400, perSecond: 1.9, bonus: 200 },
+  'santas-watching': { name: 'Santa’s Watching', width: 150, height: 44, time: 85, limit: 6, grip: .88, park: 450, perSecond: 2.35, bonus: 350, extraCrates: true }
 };
 const IDS = Object.keys(LEVELS);
 // Naughty: 60 per bump, capped by the bridge at 500.
@@ -101,11 +101,11 @@ function step(dt) {
     state.steer = next.steer;
     state.v = 0;
   } else state = next;
-  const aligned = Math.abs(state.a) < .23 && Math.abs(state.b) < .23;
+  const aligned = Math.abs(state.a) < .35 && Math.abs(state.b) < .35;
   const parked = aligned && bodies(state).every(poly => poly.every(p => inside(p, bay)));
   state.parked = parked;
   state.hold = parked && !drive && Math.abs(state.v) < 2 ? state.hold + dt : 0;
-  if (state.hold >= .65) finish('parked');
+  if (state.hold >= .45) finish('parked');
   else if (state.bumps >= level.limit) finish('bump-limit');
   else if (state.time >= level.time) finish('timeout');
   showStats();
