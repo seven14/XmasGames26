@@ -77,7 +77,9 @@ async function refresh() {
   $('#scoresOpen').checked = data.settings.scoresOpen;
   $('#roomsOpen').checked = data.settings.roomsOpen;
   const w = data.wipe || {};
-  $('#wipe-info').textContent = (w.scheduledFor ? `Scheduled wipe: ${when(Date.parse(w.scheduledFor))} (your clock). ` : 'No wipe scheduled. ')
+  $('#wipeEnabled').checked = w.enabled !== false;
+  $('#wipe-info').textContent = (w.scheduledFor ? `Scheduled: ${w.scheduledFor.split(',').map(t => when(Date.parse(t.trim()))).join(' and ')} (your clock). ` : 'No wipe scheduled. ')
+    + (w.enabled === false ? 'CANCELLED: scheduled wipes will not run. ' : '')
     + (w.doneAt ? `Last wipe: ${when(w.doneAt)}.` : 'Nothing has been wiped yet.')
     + ' A wipe removes every player, score, ticket, perk, room and usage row, and every device starts over as new.';
   table($('#rooms'), ['Code', 'Players', 'Created', 'Last activity', ''], data.rooms, (tr, r) => {
@@ -234,6 +236,14 @@ $('#delete-selected').onclick = async () => {
   } finally { await refresh(); }
 };
 
+$('#wipeEnabled').onchange = e => call('wipe/enabled', { enabled: e.target.checked }).then(refresh);
+$('#wipe-backups').onclick = async () => {
+  const r = await call('wipe/backups');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: 'application/json' }));
+  a.download = 'xg26-wipe-backups.json';
+  a.click();
+};
 $('#wipe-now').onclick = async () => {
   const typed = prompt('Wipe EVERYTHING now?\n\nEvery player, score, list place, ticket, perk, room and usage row is removed and every device starts over as new. This cannot be undone.\n\nType WIPE to confirm.');
   if (typed?.trim() !== 'WIPE') { $('#wipe-status').textContent = 'Not wiped.'; return; }

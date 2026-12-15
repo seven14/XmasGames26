@@ -291,3 +291,11 @@ test('admin wipe: needs the typed confirmation, removes players, devices start o
   const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
   assert.ok(lb.deleted > 0, 'the old device is told to start over');
 });
+
+test('admin wipe: scheduled wipes can be switched off, a backup is kept', opts, async () => {
+  assert.equal((await admin('wipe/enabled', { enabled: false })).body.enabled, false);
+  assert.equal((await admin('overview')).wipe.enabled, false);
+  assert.equal((await admin('wipe/enabled', { enabled: true })).body.enabled, true);
+  const b = await admin('wipe/backups');
+  assert.ok(b.backups.length >= 1 && Array.isArray(b.backups[0].data.players));
+});

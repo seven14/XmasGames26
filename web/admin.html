@@ -77,7 +77,9 @@
     <section class="panel">
       <h2>Beta wipe</h2>
       <p class="small" id="wipe-info">Loading…</p>
+      <div class="toggles"><label><input type="checkbox" id="wipeEnabled"> Scheduled wipes are on (untick to cancel them all)</label></div>
       <div class="actions" style="margin:0 0 6px">
+        <button type="button" class="button secondary" id="wipe-backups">Download last backups</button>
         <button type="button" class="button danger" id="wipe-now">✕ Wipe everything now</button>
         <span class="small" id="wipe-status" role="status"></span>
       </div>

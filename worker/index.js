@@ -690,18 +690,37 @@ export class Registry {
   // Devices are marked deleted, so each starts over on its next sync (local
   // profile, points, tickets, perks and certificate all go). Returns the
   // room codes that were open so the Worker can close their sockets.
+  // A snapshot taken just before each wipe, kept after it (last 3). It is for
+  // looking at the numbers again, not a restore: devices have already started over.
+  backup(now, reason) {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS wipe_backups (at INTEGER PRIMARY KEY, reason TEXT, data TEXT)');
+    const all = t => this.sql.exec(`SELECT * FROM ${t}`).toArray();
+    const data = JSON.stringify({ players: all('players'), runs: all('runs'), bests: all('bests'), devices: all('devices'), books: all('books') });
+    this.sql.exec('INSERT INTO wipe_backups (at, reason, data) VALUES (?, ?, ?)', now, reason, data);
+    this.sql.exec('DELETE FROM wipe_backups WHERE at NOT IN (SELECT at FROM wipe_backups ORDER BY at DESC LIMIT 3)');
+  }
+
   wipe({ reason, at }) {
     const now = Date.now();
+    const put = (k, v) => this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', k, JSON.stringify(v));
+    let dueAt = null;
     if (reason === 'schedule') {
-      const due = Date.parse(at);
-      if (!(due > 0) || now < due) return json({ ran: false, why: 'not due' });
-      if (this.setting('wipedFor', '') === String(at)) return json({ ran: false, why: 'already done' });
-      if (now > due + 24 * 3600_000) {
-        this.log('wipe', { skipped: 'WIPE_AT is more than 24 hours old', at });
-        this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedFor', JSON.stringify(String(at)));
-        return json({ ran: false, why: 'stale' });
+      // `at` is WIPE_AT: one or more ISO times, comma separated. Each runs once.
+      if (!this.setting('wipeEnabled', true)) return json({ ran: false, why: 'cancelled' });
+      const done = this.setting('wipedFor', []);
+      const doneList = Array.isArray(done) ? done : [String(done)];
+      for (const t of String(at).split(',').map(x => x.trim()).filter(Boolean)) {
+        const due = Date.parse(t);
+        if (!(due > 0) || now < due || doneList.includes(t)) continue;
+        doneList.push(t);
+        put('wipedFor', doneList);
+        if (now > due + 24 * 3600_000) { this.log('wipe', { skipped: 'WIPE_AT entry is more than 24 hours old', at: t }); continue; }
+        dueAt = t;
+        break;
       }
+      if (!dueAt) return json({ ran: false, why: 'not due' });
     } else if (reason !== 'admin') return json({ error: 'bad reason' }, 400);
+    this.backup(now, reason);
     const rooms = this.sql.exec('SELECT code FROM rooms WHERE closed = 0').toArray().map(r => r.code);
     const ids = new Set();
     for (const t of ['players', 'books']) for (const r of this.sql.exec(`SELECT ${t === 'players' ? 'id' : 'player AS id'} FROM ${t}`).toArray()) ids.add(r.id);
@@ -709,8 +728,7 @@ export class Registry {
     const known = this.sql.exec('SELECT COUNT(*) AS n FROM players').one().n;
     this.deletePlayers([...ids].filter(Boolean));
     for (const t of ['runs', 'bests', 'plays', 'rooms', 'hits', 'link_codes', 'events']) this.sql.exec(`DELETE FROM ${t}`);
-    this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedAt', JSON.stringify(now));
-    if (reason === 'schedule') this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedFor', JSON.stringify(String(at)));
+    put('wipedAt', now);
     this.log('wipe', { reason, players: known, devices: ids.size });
     return json({ ran: true, players: known, devices: ids.size, rooms });
   }
@@ -810,7 +828,7 @@ export class Registry {
       const one = (q, ...a) => this.sql.exec(q, ...a).one().n;
       return json({
         settings: { scoresOpen: this.setting('scoresOpen', true), roomsOpen: this.setting('roomsOpen', true) },
-        wipe: { scheduledFor: body.wipeAt || null, doneAt: this.setting('wipedAt', 0), doneFor: this.setting('wipedFor', '') },
+        wipe: { scheduledFor: body.wipeAt || null, enabled: this.setting('wipeEnabled', true), doneAt: this.setting('wipedAt', 0), doneFor: this.setting('wipedFor', []) },
         counts: {
           players: one('SELECT COUNT(*) AS n FROM players'),
           activePlayers24h: one('SELECT COUNT(*) AS n FROM players WHERE seen > ?', now - 86400_000),
@@ -827,6 +845,16 @@ export class Registry {
       });
     }
     if (route === 'games') return json({ games: this.gameReport() });
+    if (route === 'wipe/enabled') {
+      this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipeEnabled', JSON.stringify(!!body.enabled));
+      this.log('admin', { wipeEnabled: !!body.enabled });
+      return json({ ok: true, enabled: !!body.enabled });
+    }
+    if (route === 'wipe/backups') {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS wipe_backups (at INTEGER PRIMARY KEY, reason TEXT, data TEXT)');
+      const rows = this.sql.exec('SELECT at, reason, data FROM wipe_backups ORDER BY at DESC').toArray();
+      return json({ backups: rows.map(r => ({ at: r.at, reason: r.reason, data: JSON.parse(r.data) })) });
+    }
     if (route === 'players') {
       const q = '%' + String(body.query?.q || '') + '%';
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
