@@ -82,7 +82,12 @@ to every phone including the sender; a phone reopening the game gets
 `acts {list}`), `pos {d}` (a live position for Santa's Coming: passed to the
 other phones in the round as `pos {round, from, d}`, never stored or
 numbered, with its own bucket of 12 a second and 512 characters, so it
-never uses up the moves'), `pause` / `resume` (host), `kick {seat}` (host, once per
+never uses up the moves'), `cam {d}` (Santa Cam: the player in
+Santa After Hours sends their spot and Santa's; passed on to the others,
+same bucket, never stored), `cam-act {kind, target, x, z}` (a watcher's
+Ring a Bell or Distract Santa: 25 ◆, one per 10 s, at most 200 ◆ a trip;
+the player gets `cam-act {kind, from, name, x, z}` and everyone gets
+`cam-note`; the spend is filed as naughty when the trip ends), `pause` / `resume` (host), `kick {seat}` (host, once per
 game), `earn` and `trick {target, trick}` (tricks), `accuse {seat}` (Secret
 Grinch), `santa-done`, and `message {data}` (the bell, passed on as is).
 

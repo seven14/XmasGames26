@@ -957,7 +957,7 @@ export class Room {
       else if (this.roundSettled()) await this.finishRound();
     }
     if (t.phase === 'accuse' && r?.accuse && (now >= r.accuse.deadline || this.accuseSettled())) await this.settleRound();
-    if (t.phase === 'santa' && t.santa && now >= t.santa.deadline) { t.phase = 'results'; t.santa.timedOut = true; }
+    if (t.phase === 'santa' && t.santa && now >= t.santa.deadline) await this.endSanta(true);
   }
 
   // The host role moves to the longest-seated connected player when the
@@ -1035,6 +1035,23 @@ export class Room {
     // Live positions (Santa's Coming): relayed to the other phones in the
     // round and never stored, with their own bucket (12 a second) so they
     // don't eat into the moves'.
+    // Santa Cam: the player in Santa After Hours sends their spot and Santa's
+    // to the watching phones, through the same bucket, never stored.
+    if (typeof raw === 'string' && raw.startsWith('{"type":"cam",')) {
+      me.ptokens = Math.min(12, (me.ptokens ?? 12) + (now - (me.pat || now)) / 80);
+      me.pat = now;
+      if (me.ptokens < 1 || raw.length > 512) { ws.serializeAttachment(me); return; }
+      me.ptokens -= 1;
+      ws.serializeAttachment(me);
+      const t = this.table, seat = this.seatOf(me.device);
+      if (!seat || t.phase !== 'santa' || !t.santa?.seats.includes(seat.seat) || t.santa.done.includes(seat.seat)) return;
+      let msg;
+      try { msg = JSON.parse(raw); } catch (_) { return; }
+      if (!msg.d || typeof msg.d !== 'object' || Array.isArray(msg.d)) return;
+      seat.lastSeen = now;
+      this.broadcast({ type: 'cam', from: seat.seat, d: msg.d }, ws);
+      return;
+    }
     if (typeof raw === 'string' && raw.startsWith('{"type":"pos"')) {
       me.ptokens = Math.min(12, (me.ptokens ?? 12) + (now - (me.pat || now)) / 80);
       me.pat = now;
@@ -1262,7 +1279,26 @@ export class Room {
       case 'santa-done': {
         if (t.phase !== 'santa' || !t.santa || !t.santa.seats.includes(seat.seat)) return;
         if (!t.santa.done.includes(seat.seat)) t.santa.done.push(seat.seat);
-        if (t.santa.seats.every(p => t.santa.done.includes(p) || !this.connectedSeat(p))) t.phase = 'results';
+        if (t.santa.seats.every(p => t.santa.done.includes(p) || !this.connectedSeat(p))) await this.endSanta(false);
+        break;
+      }
+      case 'cam-act': {
+        // A watcher rings a bell in the player's hallway or distracts Santa.
+        if (t.phase !== 'santa' || !t.santa) return err('Santa Cam is only on while someone is in Santa After Hours.');
+        const target = Number(msg.target);
+        if (!t.santa.seats.includes(target) || t.santa.done.includes(target)) return err('That trip is over.');
+        if (t.santa.seats.includes(seat.seat) && !t.santa.done.includes(seat.seat)) return;
+        if (!['bell', 'distract'].includes(msg.kind)) return;
+        t.santa.fees = t.santa.fees || {};
+        t.santa.lastCam = t.santa.lastCam || {};
+        if (now - (t.santa.lastCam[seat.seat] || 0) < TR.CAM_GAP_MS) return err('One Santa Cam action every 10 seconds.');
+        if ((t.santa.fees[seat.seat] || 0) + TR.CAM_FEE > TR.CAM_FEE_CAP) return err('That’s enough meddling for one trip.');
+        t.santa.lastCam[seat.seat] = now;
+        t.santa.fees[seat.seat] = (t.santa.fees[seat.seat] || 0) + TR.CAM_FEE;
+        const act = { type: 'cam-act', kind: msg.kind, from: seat.seat, name: seat.name,
+          x: clampNum(msg.x, -2.3, 2.3), z: clampNum(msg.z, -1000, 1000) };
+        for (const s of t.seats.filter(x => x.seat === target)) for (const sock of this.sockets(s.device)) this.send(sock, act);
+        this.broadcast({ type: 'cam-note', kind: msg.kind, from: seat.seat, target });
         break;
       }
       default: return;
@@ -1410,7 +1446,7 @@ export class Room {
     if (TR.isTeam(r.mode) && out.tier) t.tally[out.tier.id] = (t.tally[out.tier.id] || 0) + 1;
     if (grinch) { const k = grinch.caught ? 'grinchCaught' : 'grinchEscaped'; t.tally[k] = (t.tally[k] || 0) + 1; }
     const lowest = t.last.rows.filter(x => x.lowest).map(x => x.seat);
-    t.santa = lowest.length ? { seats: lowest, done: [], deadline: Date.now() + TR.SANTA_MS } : null;
+    t.santa = lowest.length ? { seats: lowest, done: [], deadline: Date.now() + TR.SANTA_MS, game: r.game, round: r.id, fees: {}, lastCam: {} } : null;
     t.phase = lowest.length ? 'santa' : 'results';
     t.round = null;
     // The Room files everyone's share with the Registry, so a phone can't
@@ -1427,6 +1463,23 @@ export class Room {
     this.broadcast({ type: 'results', last: t.last, runIds: Object.fromEntries(runs.map(x => [t.seats.find(y => y.device === x.device)?.seat, x.runId])) });
   }
 
+  // The Santa After Hours trip is over: back to results, and file what the
+  // watchers spent on Santa Cam as naughty on the round's game.
+  async endSanta(timedOut) {
+    const t = this.table;
+    t.phase = 'results';
+    if (!t.santa) return;
+    if (timedOut) t.santa.timedOut = true;
+    const runs = [];
+    for (const [k, fee] of Object.entries(t.santa.fees || {})) {
+      const s = t.seats.find(y => y.seat === Number(k));
+      if (!s || !(fee > 0) || !t.santa.game) continue;
+      runs.push({ runId: await runIdFor(t.code, t.santa.round + ':cam', s.device), device: s.device, name: s.name, gameId: t.santa.game,
+        nice: 0, naughty: fee, own: 0, mode: 'cam', difficulty: null, failed: false, walkout: false, landed: 0, grinch: null });
+    }
+    if (runs.length) this.ctx.waitUntil(registry(this.env).fetch('https://registry/rooms/results', { method: 'POST', body: JSON.stringify({ code: t.code, round: t.santa.round + ':cam', runs }) }));
+  }
+
   async webSocketClose(ws) {
     const me = ws.deserializeAttachment();
     ws.serializeAttachment({});
@@ -1441,6 +1494,7 @@ export class Room {
 }
 
 function clampInt(v, lo, hi) { const x = Math.round(Number(v) || 0); return Math.max(lo, Math.min(hi, x)); }
+function clampNum(v, lo, hi) { const x = Number(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x * 100) / 100)) : 0; }
 
 // A table run's id: 16 hex characters from the room, round and device, so
 // the Room can file the same run twice without counting it twice.
