@@ -1052,6 +1052,25 @@ export class Room {
       this.broadcast({ type: 'cam', from: seat.seat, d: msg.d }, ws);
       return;
     }
+    // Ornament Sorting Arena: the phone running the pit sends the moving
+    // ornaments about 8 times a second. Relayed like positions, never stored,
+    // with a bucket of its own (10 a second, up to 2,000 characters).
+    if (typeof raw === 'string' && raw.startsWith('{"type":"pit"')) {
+      me.ktokens = Math.min(10, (me.ktokens ?? 10) + (now - (me.kat || now)) / 100);
+      me.kat = now;
+      if (me.ktokens < 1 || raw.length > 2000) { ws.serializeAttachment(me); return; }
+      me.ktokens -= 1;
+      ws.serializeAttachment(me);
+      const t = this.table, r = t.round, seat = this.seatOf(me.device);
+      if (!seat || t.phase !== 'playing' || !r?.startAt || now < r.startAt || r.paused || !r.players.includes(seat.seat)) return;
+      if (!GAMES[r.game]?.table?.pit) return;
+      let msg;
+      try { msg = JSON.parse(raw); } catch (_) { return; }
+      if (!msg.d || typeof msg.d !== 'object' || Array.isArray(msg.d)) return;
+      seat.lastSeen = now;
+      this.broadcast({ type: 'pit', round: r.id, from: seat.seat, d: msg.d }, ws);
+      return;
+    }
     if (typeof raw === 'string' && raw.startsWith('{"type":"pos"')) {
       me.ptokens = Math.min(12, (me.ptokens ?? 12) + (now - (me.pat || now)) / 80);
       me.pat = now;
@@ -1215,7 +1234,7 @@ export class Room {
         if (t.phase !== 'playing' || !r?.startAt || now < r.startAt || r.paused || !r.players.includes(seat.seat) || r.results[seat.seat]) return;
         if (!msg.data || typeof msg.data !== 'object' || Array.isArray(msg.data)) return;
         r.acts = r.acts || [];
-        if (r.acts.length >= 800) return err('Too many moves this round.');
+        if (r.acts.length >= (GAMES[r.game]?.table?.maxActs || 800)) return err('Too many moves this round.');
         const a = { seq: r.acts.length + 1, from: seat.seat, data: msg.data };
         r.acts.push(a);
         this.broadcast({ type: 'act', round: r.id, ...a });

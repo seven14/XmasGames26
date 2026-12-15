@@ -79,10 +79,15 @@ Messages to the Room (JSON, `type` field): `ping`, `cookie {points}`, `ornament 
 second), `result {round, nice, naughty, failed, bestPossible, badge?}` (badge: a seat badge such as `pickle`, accepted only when it is the game's own `table.badge`, once per round; it shows on the seat and in the tally for the rest of the night),
 `walkout {round}`, `act {data}` (a move in a shared round, numbered and sent
 to every phone including the sender; a phone reopening the game gets
-`acts {list}`), `pos {d}` (a live position for Santa's Coming: passed to the
+`acts {list}`; at most 800 a round, or the game's `table.maxActs`: 3000
+for Ornament Sorting Arena), `pos {d}` (a live position for Santa's Coming: passed to the
 other phones in the round as `pos {round, from, d}`, never stored or
 numbered, with its own bucket of 12 a second and 512 characters, so it
-never uses up the moves'), `cam {d}` (Santa Cam: the player in
+never uses up the moves'; Ornament Sorting Arena uses it too), `pit {d}` (the
+Ornament Sorting Arena runner's snapshot of moving ornaments, about 8 a
+second: passed on as `pit {round, from, d}`, never stored, with its own
+bucket of 10 a second and 2000 characters, and only for games with
+`table.pit`), `cam {d}` (Santa Cam: the player in
 Santa After Hours sends their spot and Santa's; passed on to the others,
 same bucket, never stored), `cam-act {kind, target, x, z}` (a watcher's
 Ring a Bell or Distract Santa: 25 ◆, one per 10 s, at most 200 ◆ a trip;

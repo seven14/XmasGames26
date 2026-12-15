@@ -42,8 +42,15 @@ const difficulty = document.querySelector('#difficulty');
 const difficultyDetails = document.querySelector('#difficulty-details');
 const daylightNode = document.querySelector('#daylight');
 const sleigh = document.querySelector('#sleigh');
-let level = difficulties[0];
-const HALF = 8.2;
+let level = difficulties[0], levelNo = 0;
+// Table play (XG26.context.table): everyone in one bigger pit. See the
+// "table play" section further down.
+const TABLE = XG?.context?.table || null;
+const AT_TABLE = !!TABLE && TABLE.game === 'ornament-pool';
+const TABLE_SEATS = AT_TABLE ? Math.max(2, (TABLE.players || []).length) : 1;
+const PIT_SCALE = !AT_TABLE ? 1 : TABLE_SEATS <= 2 ? 1.2 : 1.4;
+const COUNT_SCALE = !AT_TABLE ? 1 : TABLE_SEATS <= 2 ? 1.5 : 2;
+const HALF = 8.2 * PIT_SCALE;
 const FLOOR_SECONDS = 18;
 const PIPE_RADIUS = .84;
 const PIPE_HEIGHT = .73;
@@ -58,19 +65,19 @@ const floorSymbol = document.querySelector('#floor-symbol');
 const floorDetail = document.querySelector('#floor-detail');
 // Power-ups arrive as presents in the pit; walk into one to open it.
 // Double Stuffing is not timed: it doubles your next 3 sorts.
-const powerNames = ['Sprint', 'Sticky Feet', 'Lucky Shot', 'Magnet Mitts', 'Double Stuffing'];
-const powerSymbols = ['»', '⚓', '◎', '⊂⊃', '×2'];
-const powerDetails = ['Run faster for 9 s', 'Ice and mud can’t slow you for 9 s', 'Wide throw help to the right pipe for 9 s', 'Grab from twice as far for 9 s', 'Your next 3 sorts count double'];
+const powerNames = ['Sprint', 'Sticky Feet', 'Lucky Shot', 'Magnet Mitts', 'Double Stuffing', 'Wildcard'];
+const powerSymbols = ['»', '⚓', '◎', '⊂⊃', '×2', '🃏'];
+const powerDetails = ['Run faster for 9 s', 'Ice and mud can’t slow you for 9 s', 'Wide throw help to the right pipe for 9 s', 'Grab from twice as far for 9 s', 'Your next 3 sorts count double', 'For 9 s every ornament you throw counts in any pipe (fakes still clog)'];
 const PRESENT_LIFE = 15;
 // Fake ornaments (the two hardest levels): they look real, except that the cap
 // has no hanging loop and there's a hairline seam round the middle.
 // They go in the Coal Bin for 5; in a pipe they clog it for 3 s and cost 15 ◆.
 const FAKES = [0, 0, 3, 6];
 const FAKE_POINTS = 5;
-const MAX_BALLS = 80 + 6;
+const MAX_BALLS = Math.ceil(80 * COUNT_SCALE) + Math.ceil(6 * COUNT_SCALE) + 2 + 12;   // + Glitter Bomb fakes
 const G = 9.81;
 let gravity = G;
-const BIN = {x: 0, z: -(8.2 - .8), r: .58, h: .62};
+const BIN = {x: 0, z: -(HALF - .8), r: .58, h: .62};
 // Hazards: one at a time, every 25 to 40 s, from the level they're listed at (0 = first level).
 const HAZARDS = {
   out: {name: 'Out of Order', symbol: '🚫', from: 0, seconds: 5, detail: 'One pipe is shut. Ornaments bounce off it.'},
@@ -146,11 +153,14 @@ let clock = 0;
 let carried = null;
 let elapsed = 0, sorted = 0, points = 0, floor = 0, power = -1, powerEnd = 0;
 let nextPower = 0, warmUntil = 0, noticeUntil = 0, roundOver = false, nextSlop = 0;
-let doubleLeft = 0, doubled = 0, fakesBinned = 0, fakeClogs = 0, ringAngle = 0;
+let ownSorts = 0, doubleLeft = 0, doubled = 0, fakesBinned = 0, fakeClogs = 0, ringAngle = 0;
 const presents = [];
 let hazard = null, nextHazard = 0, roomba = null, jacob = null, sizeFactor = 1, sizeTarget = 1;
-const levelIndex = () => Math.max(0, difficulties.indexOf(level));
-const naughtyNow = () => Math.min(NAUGHTY.cap, (wrongPipes + fakeClogs) * NAUGHTY.perWrong);
+const levelIndex = () => levelNo;
+const naughtyNow = () => Math.min(NAUGHTY.cap, (wrongPipes + fakeClogs) * NAUGHTY.perWrong + yoinks * YOINK_NAUGHTY);
+// Table play: goalie saves and Yoinks (steals).
+const SAVE_POINTS = 5, YOINK_NAUGHTY = 5;
+let saves = 0, yoinks = 0;
 let floorBannerUntil = 0;
 let nextFlyby = 26;
 let flyby = null;
@@ -310,32 +320,37 @@ function endRound() {
   if (roundOver) return;
   roundOver = true;
   const cleared = sorted === level.count;
-  if (cleared) points += level.clearBonus;
-  // Extras (Double Stuffing, fakes binned) can't take a run past the game's cap.
+  // At a table the clear bonus is shared out evenly; so is the best possible.
+  const share = AT_TABLE ? TABLE_SEATS : 1;
+  const bonus = cleared ? Math.round(level.clearBonus / share) : 0;
+  points += bonus;
+  // Extras (Double Stuffing, fakes binned, saves) can't take a run past the game's cap.
   points = Math.min(1000, points);
   updateHud();
   changeControl(false);
   if (document.pointerLockElement === canvas) document.exitPointerLock();
-  const index = difficulties.indexOf(level);
+  const index = levelNo;
   XG?.end({
     nice: points,
     naughty: naughtyNow(),
     title: cleared ? 'Arena cleared!' : 'Time is up',
     summary: cleared ? 'Every ornament in its proper pipe. The floor is already planning its revenge.' : 'The pit still has ornaments in it. The pipes are judging you.',
     lines: [
-      ['Sorted', sorted + ' / ' + level.count],
-      ['Sorting points', sorted + ' × ' + POINTS_PER_SORT + ' = ' + sorted * POINTS_PER_SORT],
-      ['Clear bonus', cleared ? String(level.clearBonus) : 'not cleared'],
+      AT_TABLE ? ['Sorted by you', ownSorts + ' (the table sorted ' + sorted + ' / ' + level.count + ')'] : ['Sorted', sorted + ' / ' + level.count],
+      ['Sorting points', ownSorts + ' × ' + POINTS_PER_SORT + ' = ' + ownSorts * POINTS_PER_SORT],
+      ['Clear bonus', cleared ? String(bonus) + (AT_TABLE ? ' (your share)' : '') : 'not cleared'],
       ...(doubled ? [['Double Stuffing extra', '+' + doubled * POINTS_PER_SORT]] : []),
       ...(fakesBinned ? [['Fakes in the Coal Bin', fakesBinned + ' × ' + FAKE_POINTS + ' = ' + fakesBinned * FAKE_POINTS]] : []),
+      ...(saves ? [['Goalie saves', saves + ' × ' + SAVE_POINTS + ' = ' + saves * SAVE_POINTS]] : []),
       ['Wrong pipes', String(wrongPipes)],
       ...(fakeClogs ? [['Fakes in a pipe', String(fakeClogs)]] : []),
+      ...(yoinks ? [['Yoinks', yoinks + ' × ' + YOINK_NAUGHTY + ' ◆']] : []),
       ['★ Nice points', String(points)]
     ],
     details: { gameId: 'ornament-pool', difficulty: IDS[index], outcome: cleared ? 'clear' : 'timeout', failed: !cleared,
-      sorted, target: level.count, base: sorted * POINTS_PER_SORT, bonus: cleared ? level.clearBonus : 0, wrongPipes,
-      doubled, fakesBinned, fakeClogs,
-      elapsedMs: Math.round(elapsed * 1000), bestPossible: level.count * POINTS_PER_SORT + level.clearBonus }
+      sorted: ownSorts, pitSorted: sorted, target: level.count, base: ownSorts * POINTS_PER_SORT, bonus, wrongPipes,
+      doubled, fakesBinned, fakeClogs, saves, yoinks,
+      elapsedMs: Math.round(elapsed * 1000), bestPossible: Math.round((level.count * POINTS_PER_SORT + level.clearBonus) / share) }
   });
 }
 function updateRound(delta) {
@@ -416,12 +431,18 @@ function freeSpot(clearance = .6) {
   }
   return {x: HALF - 1.2, z: HALF - 1.2};
 }
+let presentId = 0;
 function dropPresent(fromSky = false) {
   if (presents.length) return;
+  if (AT_TABLE && !isRunner()) return;
   const spot = freeSpot();
-  presents.push({...spot, y: fromSky ? 7 : 0, vy: 0, kind: Math.floor(Math.random() * powerNames.length),
-    until: elapsed + PRESENT_LIFE, spin: Math.random() * 6});
-  notify(fromSky ? 'Santa dropped a present!' : 'A present appeared. Grab it to open it.');
+  const gift = {...spot, y: fromSky ? 7 : 0, kind: Math.floor(Math.random() * powerNames.length), id: ++presentId, sky: fromSky};
+  if (AT_TABLE) XG.act({k: 'gift', id: gift.id + me() * 1000, x: Math.round(gift.x * 100), z: Math.round(gift.z * 100), kind: gift.kind, sky: fromSky ? 1 : 0});
+  else addPresent(gift);
+}
+function addPresent(gift) {
+  presents.push({...gift, vy: 0, until: elapsed + PRESENT_LIFE, spin: Math.random() * 6});
+  notify(gift.sky ? 'Santa dropped a present!' : 'A present appeared. Grab it to open it.');
 }
 function updatePresents() {
   for (let i = presents.length - 1; i >= 0; i--) {
@@ -431,7 +452,6 @@ function updatePresents() {
       gift.y = Math.max(0, gift.y + gift.vy * FIXED_STEP);
     }
     gift.spin += FIXED_STEP * .8;
-
   }
 }
 function openPresent(kind) {
@@ -451,31 +471,43 @@ function updateHazard() {
     const t = clamp((elapsed - hazard.start) / HAZARDS.shuffle.seconds, 0, 1);
     setRing(hazard.from + (Math.PI / 3) * (t * t * (3 - 2 * t)));
   }
-  if (!hazard && elapsed >= nextHazard) startHazard();
+  if (!hazard && elapsed >= nextHazard && (!AT_TABLE || isRunner())) {
+    if (AT_TABLE) {
+      nextHazard = elapsed + 25 + Math.random() * 15;
+      XG.act({k: 'hz', ...pickHazard()});
+    } else startHazard();
+  }
 }
-function startHazard(kind) {
-  const index = levelIndex();
-  const pool = Object.keys(HAZARDS).filter(k => HAZARDS[k].from <= index);
+// The hazard and its dice, so every phone at a table plays the same one.
+function pickHazard(kind) {
+  const pool = Object.keys(HAZARDS).filter(k => HAZARDS[k].from <= levelIndex());
   kind ||= pool[Math.floor(Math.random() * pool.length)];
+  const open = pipes.filter(p => !p.closedUntil);
+  return {kind, pipe: (open[Math.floor(Math.random() * open.length)] || pipes[0]).index,
+    angle: Math.round(Math.random() * 628) / 100, big: Math.random() < .5 ? 1 : 0};
+}
+function startHazard(kind, dice = pickHazard(kind)) {
+  kind = dice.kind;
+  if (hazard) endHazard();
   const info = HAZARDS[kind];
+  if (!info) return;
   hazard = {kind, start: elapsed, end: elapsed + info.seconds};
   let detail = info.detail;
   if (kind === 'out') {
-    const open = pipes.filter(p => !p.closedUntil);
-    hazard.pipe = open[Math.floor(Math.random() * open.length)] || pipes[0];
+    hazard.pipe = pipes[dice.pipe] || pipes[0];
     hazard.pipe.closedUntil = hazard.end;
     hazard.pipe.closedWhy = 'out';
     detail = `The ${SYMBOLS[hazard.pipe.index]} ${hazard.pipe.name} pipe is shut for 5 s.`;
   } else if (kind === 'gust' || kind === 'tilt') {
-    const angle = Math.random() * Math.PI * 2;
+    const angle = dice.angle;
     hazard.dx = Math.cos(angle);
     hazard.dz = Math.sin(angle);
     detail = `${info.detail} ${kind === 'gust' ? 'It blows' : 'Downhill is'} ${relativeWay(hazard.dx, hazard.dz)}.`;
   } else if (kind === 'roomba') {
     const spot = freeSpot(.9);
-    roomba = {x: spot.x, z: spot.z, heading: Math.random() * Math.PI * 2};
+    roomba = {x: spot.x, z: spot.z, heading: dice.angle};
   } else if (kind === 'size') {
-    hazard.factor = Math.random() < .5 ? .45 : 1.85;
+    hazard.factor = dice.big ? 1.85 : .45;
     sizeTarget = hazard.factor;
     detail = hazard.factor < 1 ? 'Every ornament shrinks to baseball size.' : 'Every ornament swells to beach-ball size.';
   } else if (kind === 'float') {
@@ -529,6 +561,7 @@ const ROOMBA_RADIUS = .45;
 function updateRoomba() {
   if (!roomba) return;
   const r = roomba;
+  if (AT_TABLE && !isRunner()) { pushPlayerFrom(r); return; }
   r.heading += (Math.random() - .5) * 5 * FIXED_STEP;
   const speed = 1.4;
   r.vx = Math.cos(r.heading) * speed;
@@ -556,6 +589,9 @@ function updateRoomba() {
     const push = (r.vx - b.vx) * nx + (r.vz - b.vz) * nz;
     if (push > 0) { b.vx += nx * push * 1.25; b.vz += nz * push * 1.25; }
   }
+  pushPlayerFrom(r);
+}
+function pushPlayerFrom(r) {
   const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz), limit = PLAYER_RADIUS + ROOMBA_RADIUS;
   if (d < limit && d > 1e-4) {
     player.x = r.x + dx / d * limit;
@@ -570,7 +606,8 @@ const BOX_RADIUS = 1.05;
 const JACOB_GOALIE = false;
 const JACOB_ODDS = 1 / 3;
 function updateJacob(delta) {
-  if (!JACOB_GOALIE || levelIndex() < 2) { jacob = null; return; }
+  // At a table the players themselves play goalie (the Penalty Box).
+  if (!JACOB_GOALIE || levelIndex() < 2 || AT_TABLE) { jacob = null; return; }
   jacob ||= {x: 0, z: 0, yaw: 0, stride: 0, active: false, nextAt: 30, until: 0, hop: 0, saves: 0};
   if (!jacob.active && elapsed >= jacob.nextAt) {
     Object.assign(jacob, {active: true, until: elapsed + 15, x: 0, z: 0});
@@ -655,15 +692,17 @@ function grabOrnament() {
   const dir = aimDirection();
   const eyeY = cameraEyeHeight();
   let nearest = power === 3 ? REACH * 2 : REACH;
+  if (AT_TABLE && (boxedNow(me()) || tricks.noGrabUntil > elapsed)) return;
+  const shrink = AT_TABLE && tricks.shrinkUntil > elapsed ? .45 : 1;
   const gift = grabPresent(dir, eyeY, nearest);
   if (gift) nearest = gift.along;
   for (const b of balls) {
-    if (b.sorted) continue;
+    if (b.sorted || (b.owner != null && b.owner !== me())) continue;
     const x = b.x - player.x;
     const y = b.y - eyeY;
     const z = b.z - player.z;
     const projection = x * dir.x + y * dir.y + z * dir.z;
-    const discriminant = b.r * b.r - (x * x + y * y + z * z - projection * projection);
+    const discriminant = (b.r * shrink) ** 2 - (x * x + y * y + z * z - projection * projection);
     if (discriminant < 0) continue;
     const root = Math.sqrt(discriminant);
     const exit = projection + root;
@@ -674,11 +713,20 @@ function grabOrnament() {
     }
   }
   if (gift && !carried) {
+    if (AT_TABLE) {
+      // First phone to claim it gets it.
+      if (!presents[gift.i].claimed) XG.act({k: 'open', id: presents[gift.i].id});
+      presents[gift.i].claimed = true;
+      return;
+    }
     const [opened] = presents.splice(gift.i, 1);
     openPresent(opened.kind);
     return;
   }
   if (carried) carriedYaw = player.yaw;
+  // At a table the grab is only a claim until the Room's numbered move comes
+  // back: whoever's claim is first keeps it.
+  if (carried && AT_TABLE) XG.act({k: 'g', b: carried.id});
 }
 function throwOrnament() {
   if (!carried) return;
@@ -700,9 +748,15 @@ function throwOrnament() {
   }
   b.twist += 6;
   b.thrownAt = elapsed;
+  b.wild = power === 5;
   b.saveRoll = Math.random();
   b.swatted = false;
   carried = null;
+  if (AT_TABLE) {
+    b.owner = null;
+    b.by = me();
+    XG.act({k: 't', b: b.id, p: [b.x, b.y, b.z, b.vx, b.vy, b.vz].map(v => Math.round(v * 100)), ...(b.wild ? {w: 1} : {})});
+  }
 }
 // Which pipe a throw is helped into, if any. The matching pipe wins whenever
 // it is roughly in line, even behind another pipe; otherwise a close pipe in
@@ -724,7 +778,7 @@ function throwTarget(b, dir) {
     const along = dx * fx + dz * fz;
     const lateral = Math.abs(dx * fz - dz * fx);
     // A fake gets the same help as the real thing: the game doesn't give it away.
-    const matching = pipe.index === b.colorIndex;
+    const matching = pipe.index === b.colorIndex || power === 5;
     const lucky = matching && power === 2;
     const range = matching ? (lucky ? 9 : HELP_RANGE) : NEAR_HELP_RANGE;
     const width = lucky ? 2.6 : matching ? .95 + along * .04 : .34 * along;
@@ -819,15 +873,18 @@ function spinBall(ball, wx, wy, wz, dt) {
   ball.q[3] = d / norm;
 }
 function resetPit() {
-  level = difficulties[difficulty.selectedIndex] || difficulties[0];
+  levelNo = Math.max(0, difficulty.selectedIndex);
+  const base = difficulties[levelNo] || difficulties[0];
+  // At the table the pit holds more ornaments, and more fakes.
+  level = AT_TABLE ? {...base, count: Math.round(base.count * COUNT_SCALE)} : base;
   difficultyDetails.textContent = `${level.count} ornaments · ${Math.floor(level.seconds / 60)}:${String(level.seconds % 60).padStart(2, '0')} · ${level.cycle ? 'Day and night' : 'Daylight only'} · ${level.count * POINTS_PER_SORT + level.clearBonus} max pts` +
     (level.runners ? ` · ${level.runners} rollers and ${level.blinkers} teleporters` : '') +
-    (FAKES[difficulties.indexOf(level)] ? ` · ${FAKES[difficulties.indexOf(level)]} fakes` : '');
+    (FAKES[levelNo] ? ` · ${FAKES[levelNo]} fakes` : '');
   const random = randomSource(15431);
   Object.assign(player, {x: 0, z: 5.1, yaw: 0, pitch: -.28, vx: 0, vz: 0});
   clock = 0;
   elapsed = sorted = points = floor = warmUntil = powerEnd = nextSlop = wrongPipes = 0;
-  doubleLeft = doubled = fakesBinned = fakeClogs = 0;
+  doubleLeft = doubled = fakesBinned = fakeClogs = ownSorts = saves = yoinks = 0;
   presents.length = 0;
   hazard = null;
   roomba = null;
@@ -860,17 +917,17 @@ function resetPit() {
     const j = Math.floor(random() * (i + 1));
     [slots[i], slots[j]] = [slots[j], slots[i]];
   }
-  const fakes = FAKES[difficulties.indexOf(level)] || 0;
+  const fakes = Math.round((FAKES[levelNo] || 0) * COUNT_SCALE);
   for (let i = 0; i < level.count + fakes; i++) {
     let slot = slots.pop();
     // Keep clear of the pipes in the middle and the Coal Bin by the far wall.
     while ((Math.abs(slot % 16 - 7.5) < 3.5 && Math.abs(Math.floor(slot / 16) - 7.5) < 3.5) ||
       (Math.abs(slot % 16 - 7.5) < 1.6 && Math.floor(slot / 16) < 2)) slot = slots.pop();
     const r = .275 + random() * (MAX_RADIUS - .275);
-    const x = (slot % 16 - 7.5) * .91 + (random() - .5) * .10;
-    const z = (Math.floor(slot / 16) - 7.5) * .91 + (random() - .5) * .10;
+    const x = (slot % 16 - 7.5) * .91 * PIT_SCALE + (random() - .5) * .10;
+    const z = (Math.floor(slot / 16) - 7.5) * .91 * PIT_SCALE + (random() - .5) * .10;
     const ball = {
-      x, y: r + random() * .08, z, r, baseR: r, inv: (.32 / r) ** 3, fake: i >= level.count,
+      id: i, owner: null, by: null, x, y: r + random() * .08, z, r, baseR: r, inv: (.32 / r) ** 3, fake: i >= level.count,
       vx: 0, vy: 0, vz: 0, twist: 0, evadeAt: 0, rollUntil: 0,
       behavior: i >= level.count ? 'normal' : i < level.blinkers ? 'teleport' : i < level.blinkers + level.runners ? 'roll' : 'normal',
       q: [0, 0, 0, 1], sorted: false, colorIndex: i % colors.length, color: colors[i % colors.length],
@@ -986,6 +1043,50 @@ function popOut(b, dx, dz) {
   b.vz = 4.1 * Math.sin(direction);
   b.vy = 3.7;
 }
+// What happens when an ornament drops into a pipe or the bin. The physical
+// part happens at once; the points follow from credit(). At a table only the
+// phone running the pit decides, and tells everyone with an 's' move; the
+// others wait for it (see the table play section).
+function resolve(kind, b, pipe, dx, dz) {
+  if (kind === 'sort' || kind === 'bin') b.sorted = true;
+  else popOut(b, dx, dz);
+  if (kind === 'clog') { pipe.closedUntil = elapsed + 3; pipe.closedWhy = 'clog'; }
+  if (!AT_TABLE) { credit(kind, b, pipe, true); return; }
+  if (isRunner()) XG.act({k: 's', b: b.id, r: kind, p: pipe ? pipe.index : -1, by: b.by ?? -1});
+  else if (b.sorted) b.pendingSort = elapsed;
+}
+function credit(kind, b, pipe, mine) {
+  if (kind === 'sort') sorted++;
+  if (mine) earnStreak(kind);
+  if (mine) {
+    if (kind === 'sort') {
+      ownSorts++;
+      const gain = POINTS_PER_SORT * (doubleLeft ? 2 : 1);
+      if (doubleLeft) { doubleLeft--; doubled++; }
+      points += gain;
+      if (floor === 3) warmUntil = elapsed + 6;
+      chime(pipe.index);
+      notify(`✓ +${gain} · ${b.wild && b.colorIndex !== pipe.index ? '🃏 Wildcard · ' : ''}${floor === 3 ? 'Warming up' : SYMBOLS[pipe.index] + ' ' + pipe.name}`);
+    } else if (kind === 'wrong') {
+      wrongPipes++;
+      chime(pipe.index, true);
+      notify(`✗ Wrong pipe · try ${SYMBOLS[b.colorIndex]} ${names[b.colorIndex]}`);
+      offence();
+    } else if (kind === 'clog') {
+      fakeClogs++;
+      chime(pipe.index, true);
+      notify(`✕ A fake! The ${SYMBOLS[pipe.index]} ${pipe.name} pipe is clogged for 3 s`);
+      offence(true);
+    } else if (kind === 'bin') {
+      fakesBinned++;
+      points += FAKE_POINTS;
+      chime(0, true);
+      notify(`✓ +${FAKE_POINTS} · Fake in the Coal Bin`);
+    } else if (kind === 'binreal') notify('That one’s real. It goes in a pipe, not the bin.');
+    XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+  } else if (kind === 'clog' && pipe) notify(`✕ The ${SYMBOLS[pipe.index]} ${pipe.name} pipe is clogged for 3 s`);
+  if (sorted === level.count) endRound();
+}
 function checkPipe(b, previousY) {
   if (b === carried || b.sorted) return;
   for (const pipe of pipes) {
@@ -993,7 +1094,8 @@ function checkPipe(b, previousY) {
     const d = Math.hypot(dx, dz);
     const entry = PIPE_HEIGHT + b.r;
     // A shut pipe (Out of Order, or clogged by a fake) has a board on top.
-    if (pipe.closedUntil) {
+    // An Out of Order trick shuts a pipe only for the thrower it was sent at.
+    if (pipe.closedUntil || (AT_TABLE && b.by != null && shutFor(b.by, pipe.index))) {
       const lid = PIPE_HEIGHT + .07 + b.r;
       if (d < PIPE_RADIUS + b.r * .3 && previousY >= lid - .02 && b.y < lid && b.vy < 0) {
         b.y = lid;
@@ -1008,35 +1110,11 @@ function checkPipe(b, previousY) {
     } else {
       // The right pipe is forgiving; a wrong pipe only counts when the ornament
       // drops clearly inside it, so grazing a rim on the way past is just a bounce.
-      const right = b.colorIndex === pipe.index && !b.fake;
+      // Wildcard: any pipe is the right pipe for a real ornament.
+      const right = (b.colorIndex === pipe.index || b.wild) && !b.fake;
       const inside = right ? PIPE_RADIUS - b.r * .6 : PIPE_RADIUS - .085 - b.r * .85;
       if (d < Math.max(.12, inside) && previousY >= entry && b.y <= entry && b.vy < 0) {
-        if (b.fake) {
-          popOut(b, dx, dz);
-          fakeClogs++;
-          pipe.closedUntil = elapsed + 3;
-          pipe.closedWhy = 'clog';
-          chime(pipe.index, true);
-          XG?.emit('score', {nice: points, naughty: naughtyNow()});
-          notify(`✕ A fake! The ${SYMBOLS[pipe.index]} ${pipe.name} pipe is clogged for 3 s`);
-        } else if (right) {
-          b.sorted = true;
-          sorted++;
-          const gain = POINTS_PER_SORT * (doubleLeft ? 2 : 1);
-          if (doubleLeft) { doubleLeft--; doubled++; }
-          points += gain;
-          if (floor === 3) warmUntil = elapsed + 6;
-          chime(pipe.index);
-          XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
-          notify(`✓ +${gain} · ${floor === 3 ? 'Warming up' : SYMBOLS[pipe.index] + ' ' + pipe.name}`);
-          if (sorted === level.count) endRound();
-        } else {
-          popOut(b, dx, dz);
-          wrongPipes++;
-          chime(pipe.index, true);
-          XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
-          notify(`✗ Wrong pipe · try ${SYMBOLS[b.colorIndex]} ${names[b.colorIndex]}`);
-        }
+        resolve(b.fake ? 'clog' : right ? 'sort' : 'wrong', b, pipe, dx, dz);
         return;
       }
     }
@@ -1055,17 +1133,7 @@ function checkPipe(b, previousY) {
   const dx = b.x - BIN.x, dz = b.z - BIN.z, d = Math.hypot(dx, dz);
   const entry = BIN.h + b.r;
   if (d < Math.max(.1, BIN.r - b.r * .5) && previousY >= entry && b.y <= entry && b.vy < 0) {
-    if (b.fake) {
-      b.sorted = true;
-      fakesBinned++;
-      points += FAKE_POINTS;
-      chime(0, true);
-      XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
-      notify(`✓ +${FAKE_POINTS} · Fake in the Coal Bin`);
-    } else {
-      popOut(b, dx, dz);
-      notify('That one’s real. It goes in a pipe, not the bin.');
-    }
+    resolve(b.fake ? 'bin' : 'binreal', b, null, dx, dz);
     return;
   }
   if (d < BIN.r + b.r && b.y - b.r < BIN.h && d > .0001) {
@@ -1080,8 +1148,12 @@ function checkPipe(b, previousY) {
   }
 }
 function evadePlayer(b) {
-  if (b === carried || b.sorted || b.behavior === 'normal' || b.y > b.r + .09) return;
-  const dx = b.x - player.x, dz = b.z - player.z;
+  if (b === carried || b.sorted || b.behavior === 'normal' || b.y > b.r + .09 || b.owner != null) return;
+  // At a table only the phone running the pit moves runaways, away from whoever is closest.
+  if (AT_TABLE && !isRunner()) return;
+  let who = player;
+  if (AT_TABLE) for (const p of everyone()) if (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(b.x - who.x, b.z - who.z)) who = p;
+  const dx = b.x - who.x, dz = b.z - who.z;
   const distance = Math.hypot(dx, dz);
   if (b.behavior === 'roll' && elapsed < b.rollUntil) {
     if (distance > .01 && distance < 3.6) {
@@ -1102,7 +1174,7 @@ function evadePlayer(b) {
     const angle = opposite + (Math.random() - .5) * 1.55;
     const radius = 4.5 + Math.random() * 2.45;
     const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius;
-    if (Math.hypot(x - player.x, z - player.z) < 3.2 ||
+    if (Math.hypot(x - who.x, z - who.z) < 3.2 ||
         Math.hypot(x - b.x, z - b.z) < 4 ||
         balls.some(other => other !== b && !other.sorted && Math.hypot(other.x - x, other.z - z) < other.r + b.r + .1)) continue;
     Object.assign(b, {x, y: b.r + .03, z, vx: 0, vy: 0, vz: 0, evadeAt: elapsed + 10});
@@ -1141,6 +1213,7 @@ function simulationStep() {
   updateSize();
   updatePresents();
   updateRoomba();
+  tableStep();
   guideCarriedOrnament();
   for (const b of balls) {
     if (b.sorted) continue;
@@ -1271,7 +1344,18 @@ function clearInputs() {
   keys.clear();
   clearStick();
   look.id = null;
+  dropCarried();
+}
+// Let go without throwing (a cancelled touch, a lost window).
+function dropCarried() {
+  const b = carried;
+  if (!b) return;
   carried = null;
+  b.vx = b.vy = b.vz = 0;
+  if (AT_TABLE) {
+    b.owner = null;
+    XG.act({k: 't', b: b.id, p: [b.x, b.y, b.z, 0, 0, 0].map(v => Math.round(v * 100))});
+  }
 }
 function lookBy(dx, dy, sensitivity) {
   player.yaw += dx * sensitivity * horizontalLookSpeed;
@@ -1318,7 +1402,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     if (event.pointerId !== look.id) return;
     look.id = null;
     if (type === 'pointerup') throwOrnament();
-    else carried = null;
+    else dropCarried();
   });
 }
 function quickTurn() {
@@ -1372,7 +1456,14 @@ enter.addEventListener('click', async () => {
     canvas.focus();
   }
 });
-document.addEventListener('pointerlockchange', () => changeControl(document.pointerLockElement === canvas));
+document.addEventListener('pointerlockchange', () => {
+  // At a table, losing the mouse doesn't pause anything: drag to look still works.
+  if (document.pointerLockElement === canvas) changeControl(true);
+  else if (!AT_TABLE) changeControl(false);
+});
+canvas.addEventListener('click', () => {
+  if (AT_TABLE && locked && !touchMode && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
+});
 document.addEventListener('pointerlockerror', () => {
   if (!ready) return;
   status.textContent = 'Using drag-to-look controls. Open the HTML directly to use mouse capture.';
@@ -1580,6 +1671,7 @@ async function start(probed) {
     for (const gift of presents) present(scene, gift.x, gift.y, gift.z, gift.spin, gift.kind);
     for (const pipe of pipes) if (pipe.closedUntil) pipeSign(scene, pipe, PIPE_HEIGHT, PIPE_RADIUS);
     if (roomba) drawRoomba(scene, roomba);
+    drawElves(scene);
     if (jacob?.active) {
       scene.ring(0, 0, BOX_RADIUS + .5, BOX_RADIUS + .62, [.9, .75, .2], 1);
       elf(scene, jacob.x, jacob.z, jacob.yaw, {stride: jacob.stride, mask: true, hop: jacob.hop, arms: true});
@@ -1616,6 +1708,8 @@ async function start(probed) {
     presents.forEach((gift, i) => tag('gift' + i, '🎁 ' + powerSymbols[gift.kind] + ' ' + powerNames[gift.kind], gift.x, gift.y + 1.1, gift.z, 'present'));
     if (roomba) tag('roomba', '◉ Rogue Roomba', roomba.x, .65, roomba.z);
     if (jacob?.active) tag('jacob', '🥅 Jacob · ' + Math.max(1, Math.ceil(jacob.until - elapsed)) + 's', jacob.x, 2.15 + jacob.hop, jacob.z);
+    if (AT_TABLE) for (const e of arena.elves.values()) if (e.ready)
+      tag('elf' + e.seat, `${SYM[e.seat]} ${arena.names[e.seat] || 'Someone'}${boxedNow(e.seat) ? ' · 🥅 ' + Math.ceil(arena.boxed[e.seat] - elapsed) + 's' : ''}`, e.x, 2.35, e.z, 'elf');
     for (const node of tags.values()) if (!node.used) node.hidden = true;
     for (const pipe of pipes) {
       const why = pipe.closedUntil ? (pipe.closedWhy === 'clog' ? '✕ CLOGGED' : '🚫 OUT OF ORDER') : '';
@@ -1676,10 +1770,12 @@ async function start(probed) {
     buildProps();
     if (scene.count) device.queue.writeBuffer(propBuffer, 0, scene.data, 0, scene.count * PROP_STRIDE);
     placeTags();
+    if (AT_TABLE) trickFrame();
     let visible = 0;
     for (const b of balls) {
       if (b.sorted) continue;
-      instanceData.set([b.x, b.y, b.z, b.r, ...b.q, ...b.color, b.finish], visible++ * 12);
+      const seen = AT_TABLE && tricks.shrinkUntil > elapsed ? b.r * .45 : b.r;
+      instanceData.set([b.x, b.y - b.r + seen, b.z, seen, ...b.q, ...b.color, b.finish], visible++ * 12);
     }
     const showSanta = locked && santaVisit;
     if (showSanta) {
@@ -1734,6 +1830,7 @@ async function start(probed) {
 
   resetPit();
   ready = true;
+  if (tableWaiting) tableBegin();
   status.textContent = '';
   enter.disabled = false;
   resetButton.disabled = false;
@@ -1743,9 +1840,11 @@ async function start(probed) {
     if (!active) return;
     const delta = (now - last) / 1000;
     last = now;
-    if (locked && !document.hidden) updateRound(delta);
-    accumulator = locked && !document.hidden ? accumulator + Math.min(.08, delta) : 0;
-    while (locked && accumulator >= FIXED_STEP) {
+    // At a table the pit keeps going on the shared clock, menu open or not.
+    const running = AT_TABLE ? arena.live && !roundOver && !arena.pausedAt : locked && !document.hidden;
+    if (running) updateRound(AT_TABLE ? tableClock() - elapsed : delta);
+    accumulator = running ? accumulator + Math.min(.08, delta) : 0;
+    while (running && !roundOver && accumulator >= FIXED_STEP) {
       simulationStep();
       accumulator -= FIXED_STEP;
     }
@@ -1820,7 +1919,7 @@ if (framed) {
         'Each kind has its own symbol and pattern: ◆ bands, ▲ chevrons, ★ dots, ☾ waves, ♪ checks, ✻ spokes.',
         'The floor changes every 18 seconds: Ice slides, Mud slows, Snow makes your aim shiver.',
         'Clear the pit before time runs out for a bonus. Wrong pipes bounce the ornament back and cost 15 naughty.',
-        'Presents land in the pit. Grab one to open its power-up: Sprint, Sticky Feet, Lucky Shot, Magnet Mitts or Double Stuffing.',
+        'Presents land in the pit. Grab one to open its power-up: Sprint, Sticky Feet, Lucky Shot, Magnet Mitts, Double Stuffing or Wildcard (for 9 seconds, any ornament fits any pipe).',
         'Every half minute something goes wrong, with a banner that says what: a pipe goes Out of Order, ornaments shrink or swell, a gust, a Roomba, low gravity, the pipes shuffle, or the pit tilts.',
         'On the two hardest levels some ornaments are fakes. Look closely: a fake has no hanging loop on its cap and a thin seam round its middle. Fakes go in the Coal Bin for 5. A fake in a pipe clogs it and costs 15 naughty.'
       ],
@@ -1839,18 +1938,414 @@ if (framed) {
         c.restore();
       }
     },
+    tableNote: () => 'Free-for-All Sort: everyone in one bigger pit with more ornaments, at the same time. Your sorts are yours, and the clear bonus is shared. Run into someone holding an ornament to Yoink it (5 ◆). Every 3rd wrong pipe, or a fake in a pipe, puts you in the Penalty Box in the middle for 10 seconds, where you swat shots for 5 each.',
     onStart: ({difficulty: id}) => {
       difficulty.selectedIndex = Math.max(0, IDS.indexOf(id));
       XG.newRun?.();
       if (ready) resetPit();
       XG.emit('score', {nice: 0, naughty: 0});
+      if (AT_TABLE) tableBegin();
     },
-    onPause: () => { if (document.pointerLockElement === canvas) document.exitPointerLock(); changeControl(false); },
-    onResume: () => {},
+    onPause: () => {
+      if (AT_TABLE && !arena.pausedAt) arena.pausedAt = Date.now();
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      changeControl(false);
+    },
+    onResume: () => {
+      if (AT_TABLE && arena.pausedAt) { arena.pausedMs += Date.now() - arena.pausedAt; arena.pausedAt = 0; }
+      if (AT_TABLE && arena.live && !roundOver) changeControl(true);
+    },
     onRestart: () => { if (ready) resetPit(); }
   });
 }
+if (AT_TABLE) { XG.on('act', tableAct); XG.on('pos', tablePos); XG.on('pit', tablePit); XG.on('trick', onTrick); }
+// The round starts on the table's clock; the pit may still be loading.
+let tableWaiting = false;
+function tableBegin() {
+  if (!ready) { tableWaiting = true; return; }
+  tableWaiting = false;
+  arenaReset();
+  const you = document.getElementById('you');
+  you.textContent = `You are ${SYM[me()]} ${SYM_NAMES[me()]}`;
+  you.hidden = false;
+  elapsed = tableClock();
+  changeControl(true);
+}
 boot().catch(showRenderFailure);
+// ---------- table play: Free-for-All Sort ----------
+// Everyone stands in one bigger pit. Every phone simulates the whole pit so
+// it feels instant, and one phone (the host, or the next seat if the host
+// goes quiet for 3 s) runs it for real: it decides sorts, hazards and
+// presents, and sends the true state of moving ornaments about 8 times a
+// second (XG26.pit, never stored). Positions go out about 10 times a second
+// (XG26.pos). Grabs, throws, sorts, presents, hazards, Yoinks and the Penalty
+// Box are numbered moves (XG26.act), so every phone agrees who did what.
+const SYM = ['●', '▲', '■', '◆'];
+const BODY = [[.12, .36, .62], [.75, .42, .08], [.72, .62, .12], [.42, .26, .68]];
+const STALE_MS = 3000;
+const BOX_SECONDS = 10;
+const arena = {seats: [], order: [], names: {}, elves: new Map(), sentPos: 0, sentPit: 0, pitFrom: 0,
+  boxed: {}, immune: {}, offences: [], lastYoink: 0, t0: 0, pausedMs: 0, pausedAt: 0, live: false};
+const me = () => AT_TABLE ? TABLE.seat : 0;
+const SYM_NAMES = ['Circle', 'Triangle', 'Square', 'Diamond'];
+const seatName = s => s === me() ? 'You' : SYM[s] + ' ' + (arena.names[s] || 'Someone');
+function boxedNow(seat) { return (arena.boxed[seat] || 0) > elapsed; }
+function arenaReset() {
+  if (!AT_TABLE) return;
+  const players = (TABLE.players || []).slice().sort((a, b) => a.seat - b.seat);
+  arena.seats = players.map(p => p.seat);
+  if (!arena.seats.includes(me())) arena.seats.push(me());
+  arena.names = Object.fromEntries(players.map(p => [p.seat, p.name]));
+  const host = players.find(p => p.host)?.seat ?? (TABLE.host ? me() : arena.seats[0]);
+  arena.order = [host, ...arena.seats.filter(s => s !== host)];
+  arena.elves = new Map();
+  for (const s of arena.seats) if (s !== me()) arena.elves.set(s, {seat: s, x: 0, z: 0, tx: 0, tz: 0, yaw: 0, pitch: 0, h: -1, seen: 0, stride: 0, ready: false});
+  Object.assign(arena, {boxed: {}, immune: {}, offences: [], lastYoink: 0, t0: TABLE.startAt || Date.now(), pausedMs: 0, pausedAt: 0, live: true});
+  // Each player starts at their own side of the pit, facing the pipes.
+  const slot = arena.seats.indexOf(me());
+  const angle = slot * Math.PI * 2 / Math.max(2, arena.seats.length);
+  Object.assign(player, {x: Math.sin(angle) * (HALF - 2.6), z: Math.cos(angle) * (HALF - 2.6), yaw: angle + Math.PI, pitch: -.28, vx: 0, vz: 0});
+  player.yaw = Math.atan2(-player.x, player.z);
+  objective.textContent = 'Free-for-All Sort: one pit, everyone at once. Your sorts are yours. Run into someone holding an ornament to Yoink it (5 ◆). Every 3rd wrong pipe, or a fake in a pipe, puts you in the Penalty Box in the middle for 10 seconds, where you can swat shots for 5 each.';
+}
+// Seconds since the table's shared start, not counting host pauses.
+function tableClock() {
+  const now = Date.now(), paused = arena.pausedMs + (arena.pausedAt ? now - arena.pausedAt : 0);
+  return clamp((now - arena.t0 - paused) / 1000, 0, level.seconds);
+}
+function isRunner() {
+  if (!AT_TABLE) return true;
+  return runnerSeat() === me();
+}
+function runnerSeat() {
+  const now = performance.now();
+  for (const s of arena.order) {
+    if (s === me()) return s;
+    const e = arena.elves.get(s);
+    if (e && e.ready && now - e.seen < STALE_MS) return s;
+  }
+  return me();
+}
+// Somebody's foot or hand near an ornament: me and every other elf.
+function everyone() {
+  const list = [{x: player.x, z: player.z, vx: player.vx, vz: player.vz, seat: me()}];
+  for (const e of arena.elves.values()) if (e.ready) list.push({x: e.x, z: e.z, vx: e.vx || 0, vz: e.vz || 0, seat: e.seat});
+  return list;
+}
+// The Penalty Box: every 3rd wrong pipe, or a fake thrown in a pipe.
+function offence(serious = false) {
+  if (!AT_TABLE || boxedNow(me())) return;
+  arena.offences.push(elapsed);
+  if (serious || arena.offences.length >= 3) {
+    arena.offences = [];
+    XG.act({k: 'box'});
+  }
+}
+function tableAct({from, data: d}) {
+  if (!AT_TABLE || !d || typeof d !== 'object') return;
+  const b = Number.isInteger(d.b) ? balls[d.b] : null;
+  switch (d.k) {
+    case 'g': {   // grab: the first claim wins
+      if (!b || b.sorted) return;
+      if (b.owner == null) b.owner = from;
+      if (b.owner !== me() && carried === b) {
+        carried = null;
+        notify(`Too slow: ${seatName(b.owner)} grabbed it first`);
+      }
+      return;
+    }
+    case 't': {   // throw: every phone flies it the same way
+      if (!b || b.sorted || !Array.isArray(d.p)) return;
+      if (b.owner != null && b.owner !== from) return;
+      b.owner = null;
+      b.by = from;
+      b.wild = !!d.w;
+      if (from !== me()) {
+        const [x, y, z, vx, vy, vz] = d.p.map(v => (Number(v) || 0) / 100);
+        Object.assign(b, {x, y, z, vx, vy, vz, thrownAt: elapsed, swatted: false});
+      }
+      return;
+    }
+    case 's': {   // the runner's word on a pipe or the bin
+      if (!b) return;
+      const pipe = pipes[d.p] || null;
+      if (d.r === 'sort' || d.r === 'bin') {
+        b.sorted = true;
+        b.pendingSort = 0;
+        if (carried === b) carried = null;
+      }
+      if (d.r === 'clog' && pipe) { pipe.closedUntil = elapsed + 3; pipe.closedWhy = 'clog'; }
+      if (b.counted && (d.r === 'sort' || d.r === 'bin')) return;
+      if (d.r === 'sort' || d.r === 'bin') b.counted = true;
+      credit(d.r, b, pipe, d.by === me());
+      if (d.r === 'sort' && d.by !== me() && d.by >= 0 && pipe) chime(pipe.index);
+      return;
+    }
+    case 'gift': {
+      if (presents.some(g => g.id === d.id)) return;
+      addPresent({id: d.id, x: d.x / 100, z: d.z / 100, y: d.sky ? 7 : 0, kind: clamp(d.kind | 0, 0, powerNames.length - 1), sky: !!d.sky});
+      return;
+    }
+    case 'open': {
+      const i = presents.findIndex(g => g.id === d.id);
+      if (i < 0) return;
+      const [gift] = presents.splice(i, 1);
+      if (from === me()) openPresent(gift.kind);
+      else notify(`${seatName(from)} opened ${powerSymbols[gift.kind]} ${powerNames[gift.kind]}`);
+      return;
+    }
+    case 'hz': {
+      if (!HAZARDS[d.kind]) return;
+      startHazard(d.kind, {kind: d.kind, pipe: clamp(d.pipe | 0, 0, 5), angle: Number(d.angle) || 0, big: d.big ? 1 : 0});
+      return;
+    }
+    case 'y': {   // Yoink: knock the ornament out of someone's hands
+      if (!b || b.owner !== d.t || (arena.immune[d.t] || 0) > elapsed) return;
+      arena.immune[d.t] = elapsed + 2;
+      const by = from === me() ? player : arena.elves.get(from);
+      const dx = b.x - (by?.x ?? b.x), dz = b.z - (by?.z ?? b.z), dist = Math.hypot(dx, dz) || 1;
+      b.owner = null;
+      b.vx = dx / dist * 3.2;
+      b.vz = dz / dist * 3.2;
+      b.vy = 2.2;
+      if (carried === b) carried = null;
+      if (d.t === me()) notify(`Yoinked by ${seatName(from)}!`);
+      if (from === me()) {
+        yoinks++;
+        notify(`Yoink! +${YOINK_NAUGHTY} ◆`);
+        XG.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+      }
+      return;
+    }
+    case 'oo': {   // Out of Order, for one seat
+      tricks.shut[from + ':' + clamp(d.p | 0, 0, 5)] = elapsed + 5;
+      return;
+    }
+    case 'glitter': {
+      addGlitter(d.s);
+      return;
+    }
+    case 'box': {
+      arena.boxed[from] = elapsed + BOX_SECONDS;
+      if (from === me()) enterBox();
+      else notify(`${seatName(from)} is in the Penalty Box`);
+      return;
+    }
+    case 'w': {   // a goalie's save
+      if (!b || b.sorted || !Array.isArray(d.p)) return;
+      const [vx, vy, vz] = d.p.map(v => (Number(v) || 0) / 100);
+      Object.assign(b, {vx, vy, vz, swatted: true, by: null});
+      arena.boxed[from] = Math.max(elapsed, (arena.boxed[from] || 0) - 2);
+      if (from === me()) {
+        saves++;
+        points += SAVE_POINTS;
+        XG.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+        notify(`SAVED! +${SAVE_POINTS}`);
+        XG.earn?.();
+      } else if (d.by === me()) notify(`SAVED by ${seatName(from)}!`);
+      return;
+    }
+  }
+}
+function enterBox() {
+  if (carried) throwOrnament();
+  Object.assign(player, {x: 0, z: 0, vx: 0, vz: 0});
+  showBanner('🥅', 'Penalty Box', `10 s in the middle. You can't pick ornaments up, but you can swat shots for ${SAVE_POINTS} each.`);
+}
+function leaveBox() {
+  const spot = freeSpot(.6);
+  Object.assign(player, {x: spot.x, z: spot.z, vx: 0, vz: 0, yaw: Math.atan2(-spot.x, spot.z)});
+  notify('Out of the Penalty Box');
+}
+function tablePos({from, data}) {
+  if (!AT_TABLE || !data || from === me()) return;
+  const e = arena.elves.get(from);
+  if (!e) return;
+  const x = Number(data.x) || 0, z = Number(data.z) || 0;
+  if (!e.ready) { e.x = x; e.z = z; }
+  e.vx = (x - e.tx) * 10;
+  e.vz = (z - e.tz) * 10;
+  Object.assign(e, {tx: x, tz: z, yaw: Number(data.y) || 0, pitch: Number(data.p) || 0, h: Number.isInteger(data.h) ? data.h : -1, seen: performance.now(), ready: true});
+  if (Array.isArray(data.ro) && from === runnerSeat() && roomba) [roomba.x, roomba.z, roomba.heading] = data.ro.map(Number);
+}
+// The runner's snapshot of moving ornaments: [id, x, y, z, vx, vy, vz] × 100.
+function tablePit({from, data}) {
+  if (!AT_TABLE || !data || from === me() || from !== runnerSeat() || !Array.isArray(data.b)) return;
+  const list = data.b;
+  for (let i = 0; i + 6 < list.length; i += 7) {
+    const b = balls[list[i]];
+    if (!b || b === carried || (b.owner != null && b.owner !== from)) continue;
+    if (b.pendingSort) { b.pendingSort = 0; b.sorted = false; }
+    if (b.sorted) continue;
+    const x = list[i + 1] / 100, y = list[i + 2] / 100, z = list[i + 3] / 100;
+    const far = Math.hypot(x - b.x, y - b.y, z - b.z) > .5;
+    const k = far ? 1 : .5;
+    b.x += (x - b.x) * k;
+    b.y += (y - b.y) * k;
+    b.z += (z - b.z) * k;
+    b.vx = list[i + 4] / 100;
+    b.vy = list[i + 5] / 100;
+    b.vz = list[i + 6] / 100;
+  }
+}
+function tableStep() {
+  if (!AT_TABLE) return;
+  const now = performance.now();
+  // Other elves glide toward their last reported spot, and carry what they hold.
+  for (const e of arena.elves.values()) {
+    if (!e.ready) continue;
+    const k = 1 - Math.exp(-FIXED_STEP * 10);
+    const before = Math.hypot(e.tx - e.x, e.tz - e.z);
+    e.x += (e.tx - e.x) * k;
+    e.z += (e.tz - e.z) * k;
+    e.stride += before * k * 6;
+    const held = e.h >= 0 ? balls[e.h] : null;
+    if (held && held.owner === e.seat && !held.sorted) {
+      const fx = Math.sin(e.yaw) * Math.cos(e.pitch), fy = Math.sin(e.pitch), fz = -Math.cos(e.yaw) * Math.cos(e.pitch);
+      Object.assign(held, {x: e.x + fx * 1.1, y: Math.max(held.r, 1.45 + fy * 1.1), z: e.z + fz * 1.1, vx: 0, vy: 0, vz: 0});
+    }
+    // Elves are solid: walk into one and you stop. Walk into one holding an ornament fast enough and it's a Yoink.
+    const dx = player.x - e.x, dz = player.z - e.z, d = Math.hypot(dx, dz), limit = PLAYER_RADIUS * 2;
+    if (d < limit && d > 1e-4) {
+      const speed = Math.hypot(player.vx, player.vz);
+      if (held && held.owner === e.seat && speed > 1.2 && !boxedNow(me()) && elapsed - arena.lastYoink > 1.5 && (arena.immune[e.seat] || 0) <= elapsed) {
+        arena.lastYoink = elapsed;
+        XG.act({k: 'y', t: e.seat, b: held.id});
+      }
+      player.x = e.x + dx / d * limit;
+      player.z = e.z + dz / d * limit;
+    }
+  }
+  // The Penalty Box: stay in the middle, and swat shots that come past.
+  if (boxedNow(me())) {
+    const r = Math.hypot(player.x, player.z);
+    if (r > BOX_RADIUS) { player.x *= BOX_RADIUS / r; player.z *= BOX_RADIUS / r; }
+    for (const b of balls) {
+      if (b.sorted || b.owner != null || !b.thrownAt || b.swatted || b.by === me() || elapsed - b.thrownAt > 2.5) continue;
+      if (Math.hypot(b.x - player.x, b.z - player.z) > .75 + b.r || b.y > 2.4 || b.y < .3) continue;
+      b.swatted = true;
+      const out = Math.atan2(b.z, b.x);
+      const v = [Math.cos(out) * 4.2, 2.6, Math.sin(out) * 4.2];
+      Object.assign(b, {vx: v[0], vy: v[1], vz: v[2]});
+      XG.act({k: 'w', b: b.id, by: b.by ?? -1, p: v.map(n => Math.round(n * 100))});
+    }
+  } else if (arena.wasBoxed) leaveBox();
+  arena.wasBoxed = boxedNow(me());
+  // A sort this phone guessed but the runner never confirmed: put it back.
+  if (!isRunner()) for (const b of balls) if (b.pendingSort && elapsed - b.pendingSort > 2) {
+    b.pendingSort = 0;
+    b.sorted = false;
+    b.y = PIPE_HEIGHT + b.r + .3;
+  }
+  if (now - arena.sentPos > 100) {
+    arena.sentPos = now;
+    const d = {x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.yaw.toFixed(2), p: +player.pitch.toFixed(2), h: carried ? carried.id : -1};
+    if (isRunner() && roomba) d.ro = [+roomba.x.toFixed(2), +roomba.z.toFixed(2), +roomba.heading.toFixed(2)];
+    XG.pos?.(d);
+  }
+  if (isRunner() && now - arena.sentPit > 125) {
+    arena.sentPit = now;
+    // Moving ornaments, plus one last word when each comes to rest, at most 40 a message.
+    const list = [];
+    const n = balls.length;
+    for (let j = 0; j < n && list.length < 40 * 7; j++) {
+      const b = balls[(arena.pitFrom + j) % n];
+      if (b.sorted || b.owner != null) continue;
+      const moving = Math.abs(b.vx) + Math.abs(b.vy) + Math.abs(b.vz) > .06 || b.y > b.r + .03;
+      if (!moving && !b.wasMoving) continue;
+      b.wasMoving = moving;
+      list.push(b.id, ...[b.x, b.y, b.z, b.vx, b.vy, b.vz].map(v => Math.round(v * 100)));
+    }
+    arena.pitFrom = (arena.pitFrom + 40) % Math.max(1, n);
+    if (list.length) XG.pit?.({b: list});
+  }
+}
+// Pit Fight (White Elephant Rules) tricks. Sorting 4 in a row without a
+// wrong pipe, or a goalie save, earns a charge (XG26.earn); the Room checks
+// and sends the trick to its target, whose phone plays it here. Mislabel,
+// Snow Globe, Butterfingers and Shrink Ray only touch the target's own
+// screen and hands. Out of Order and Glitter Bomb change the shared pit, so
+// the target's phone turns them into moves everyone applies.
+const tricks = {mislabelUntil: 0, globeUntil: 0, shrinkUntil: 0, noGrabUntil: 0, streak: 0, swap: [0, 1], shut: {}, glitter: 0};
+const MAX_GLITTER = 4;   // Glitter Bombs a round, so the pit never overflows
+function earnStreak(kind) {
+  if (!AT_TABLE || TABLE.mode !== 'sabotage') return;
+  if (kind === 'wrong' || kind === 'clog') { tricks.streak = 0; return; }
+  if (kind !== 'sort') return;
+  if (++tricks.streak >= 4) { tricks.streak = 0; XG.earn?.(); }
+}
+function onTrick({id, from, bounced}) {
+  if (!AT_TABLE || roundOver) return;
+  const who = from == null ? 'Someone' : seatName(from);
+  if (id === 'mislabel') {
+    const a = Math.floor(Math.random() * 6), b = (a + 1 + Math.floor(Math.random() * 5)) % 6;
+    tricks.swap = [a, b];
+    tricks.mislabelUntil = elapsed + 5;
+    showBanner('🏷', 'Mislabel', `${who} swapped two pipe labels for 5 s. Look for the “relabelled” sticker.`);
+  } else if (id === 'globe') {
+    tricks.globeUntil = elapsed + 5;
+    showBanner('❄', 'Snow Globe', `${who} shook your snow globe. Frost on the edges for 5 s.`);
+  } else if (id === 'butter') {
+    if (carried) dropCarried();
+    tricks.noGrabUntil = elapsed + 2;
+    showBanner('🧈', 'Butterfingers', `${who} buttered your hands. No grabbing for 2 s.`);
+  } else if (id === 'shrink') {
+    tricks.shrinkUntil = elapsed + 6;
+    showBanner('↘', 'Shrink Ray', `${who} shrank every ornament on your screen for 6 s. Harder to grab.`);
+  } else if (id === 'outoforder') {
+    const pipe = carried ? carried.colorIndex : Math.floor(Math.random() * 6);
+    XG.act({k: 'oo', p: pipe});
+    showBanner('🚫', 'Out of Order', `${who} shut the ${SYMBOLS[pipe]} ${pipes[pipe].name} pipe for you for 5 s.`);
+  } else if (id === 'glitter') {
+    // Three fakes land around you.
+    const spots = [0, 1, 2].map(i => {
+      const a = player.yaw + (i - 1) * .7;
+      return [Math.round((player.x + Math.sin(a) * 1.6) * 100), Math.round((player.z - Math.cos(a) * 1.6) * 100), Math.floor(Math.random() * 6)];
+    });
+    XG.act({k: 'glitter', s: spots});
+    showBanner('✨', 'Glitter Bomb', `${who} dropped 3 fakes around you. Look closely.`);
+  }
+  if (bounced) notify('It bounced back on them');
+}
+// A pipe shut for one seat only: their throws into it bounce.
+function shutFor(seat, pipeIndex) { return (tricks.shut[seat + ':' + pipeIndex] || 0) > elapsed; }
+function addGlitter(spots) {
+  if (tricks.glitter >= MAX_GLITTER || !Array.isArray(spots)) return;
+  tricks.glitter++;
+  for (const [x, z, c] of spots.slice(0, 3)) {
+    const colorIndex = clamp(c | 0, 0, 5), r = .3;
+    const ball = {id: balls.length, owner: null, by: null, x: clamp(x / 100, -HALF + r, HALF - r), y: 3, z: clamp(z / 100, -HALF + r, HALF - r), r, baseR: r,
+      inv: (.32 / r) ** 3, fake: true, vx: 0, vy: 0, vz: 0, twist: 0, evadeAt: 0, rollUntil: 0, behavior: 'normal',
+      q: [0, 0, 0, 1], sorted: false, colorIndex, color: colors[colorIndex], finish: 3 + 10 * colorIndex};
+    ball.r = ball.baseR * sizeFactor;
+    balls.push(ball);
+  }
+}
+const frost = document.createElement('div');
+frost.className = 'frost';
+frost.hidden = true;
+document.body.append(frost);
+function trickFrame() {
+  frost.hidden = !(tricks.globeUntil > elapsed);
+  const swapping = tricks.mislabelUntil > elapsed;
+  for (const pipe of pipes) {
+    const shown = swapping && pipe.index === tricks.swap[0] ? pipes[tricks.swap[1]] : swapping && pipe.index === tricks.swap[1] ? pipes[tricks.swap[0]] : pipe;
+    const key = shown.index + (swapping ? 's' : '') + (shutFor(me(), pipe.index) ? 'o' : '');
+    if (pipe.label.dataset.shows === key) continue;
+    pipe.label.dataset.shows = key;
+    pipe.label.style.setProperty('--pipe', '#' + hexColors[shown.index]);
+    pipe.label.firstChild.textContent = SYMBOLS[shown.index];
+    pipe.label.childNodes[1].textContent = shown.name + (shown !== pipe ? ' · relabelled' : '') + (shutFor(me(), pipe.index) ? ' · 🚫 shut for you' : '');
+  }
+}
+function drawElves(scene) {
+  if (!AT_TABLE) return;
+  for (const e of arena.elves.values()) {
+    if (!e.ready) continue;
+    elf(scene, e.x, e.z, e.yaw, {stride: e.stride, badge: e.seat, spin: elapsed * 1.6, body: BODY[e.seat % 4], mask: boxedNow(e.seat), arms: e.h >= 0});
+  }
+}
+
 // QA hooks for the browser tests.
 window.__osa = { player, balls, pipes, get carried() { return carried; }, set carried(b) { carried = b; carriedYaw = player.yaw; },
   grab: grabOrnament, throw: throwOrnament, step: simulationStep, get sorted() { return sorted; }, get wrong() { return wrongPipes; },
@@ -1858,4 +2353,5 @@ window.__osa = { player, balls, pipes, get carried() { return carried; }, set ca
   startHazard: k => { if (hazard) endHazard(); startHazard(k); }, endHazard: () => hazard && endHazard(), get hazard() { return hazard; },
   dropPresent, get presents() { return presents; }, get jacob() { return jacob; }, set elapsed(t) { elapsed = t; }, get elapsed() { return elapsed; },
   update: updateRound, get points() { return points; }, get fakesBinned() { return fakesBinned; }, get fakeClogs() { return fakeClogs; },
-  get doubleLeft() { return doubleLeft; }, BIN, pick: i => { difficulty.selectedIndex = i; resetPit(); }, start: () => changeControl(true) };
+  get doubleLeft() { return doubleLeft; }, BIN, get ownSorts() { return ownSorts; }, get yoinks() { return yoinks; }, trick: d => onTrick(d), runner: () => AT_TABLE ? runnerSeat() : null,
+  elves: () => AT_TABLE ? [...arena.elves.values()].map(e => ({seat: e.seat, ready: e.ready, x: +e.x.toFixed(1), z: +e.z.toFixed(1)})) : [], arena: () => arena, pick: i => { difficulty.selectedIndex = i; resetPit(); }, start: () => changeControl(true) };
