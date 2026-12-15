@@ -154,6 +154,12 @@ dialog::backdrop { background: #1c1513c9 }
 .signed-name { overflow-wrap: anywhere; font-size: 1.3rem }
 .filing-protest { overflow-wrap: anywhere }
 @media print { .certificate:has(.signing-form) { display: none !important } }
+.save-code { margin: 18px auto 0; max-width: 520px; text-align: left; border-top: 1px solid #b49863; padding-top: 14px }
+.save-code h3 { margin: 0 0 6px; font-size: 1.1rem }
+.save-code code { display: block; max-height: 7.5em; overflow: auto; padding: 8px; font: .8rem/1.35 ui-monospace, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere; user-select: all; color: #233c30; background: #fffdf6; border: 1px solid #8d7654 }
+.save-code .actions { justify-content: flex-start; margin: 8px 0 }
+@media print { .save-code code { max-height: none; overflow: visible } }
 .kidding { position: fixed; inset: var(--xg-frame-h, 0px) 0 0 0; z-index: 50; display: grid; place-items: center; padding: 18px; background: #120c0bd9; cursor: pointer }
 .kidding canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 .kidding-card { position: relative; max-width: min(92vw, 560px); text-align: center; color: #1d140f; background: #ffd75e;
@@ -1373,6 +1379,7 @@ class ComplianceAudit {
           'Filed with the storybook: ' + record.nice + ' nice points, ' + record.naughty + ' naughty points.'));
         storybook.hidden = !!window.XG26.frame;   // the shared results card has Continue
       }
+      this.addSaveCode(signed);
       name.focus();
     });
     certificate.append(signature.form);
@@ -1384,6 +1391,43 @@ class ComplianceAudit {
     this.content.replaceChildren(certificate);
     window.scrollTo(0, 0);
     heading.focus({ preventScroll: true });
+  }
+
+  // Plain on purpose (no ragebait in setup steps): the book's save code, kept
+  // on the certificate so the player can continue on another phone or PC.
+  // Built after the run is filed, so it carries the signed name and points.
+  addSaveCode(parent) {
+    import('../../src/core/store.js').then(({ exportSave }) => {
+      const code = exportSave();
+      const box = element('div', 'save-code');
+      const codeEl = element('code', '', code);
+      codeEl.setAttribute('data-ui', 'save-code');
+      const status = element('p', 'small', '');
+      status.setAttribute('role', 'status');
+      const copy = HostileUIComponents.button('COPY SAVE CODE', async () => {
+        try { await navigator.clipboard.writeText(code); status.textContent = 'Copied. Paste it into Settings on the other device.'; }
+        catch (_) {
+          const range = document.createRange(); range.selectNodeContents(codeEl);
+          const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+          status.textContent = 'Selected. Copy it from the box.';
+        }
+      }, 'secondary');
+      const save = HostileUIComponents.button('SAVE AS A FILE', () => {
+        const url = URL.createObjectURL(new Blob([code + '\n'], { type: 'text/plain' }));
+        const a = element('a'); a.href = url; a.download = 'xg26-save-code.txt';
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        status.textContent = 'Saved as xg26-save-code.txt.';
+      }, 'secondary');
+      const actions = element('div', 'actions');
+      actions.append(copy, save);
+      box.append(
+        element('h3', '', 'Your save code'),
+        element('p', 'small', 'This code continues your book on another phone or PC: open Settings there, paste it, and press Load this save code. It holds your name and your points as of today. Settings makes a fresh one any time. The code is private, so keep it to yourself. If the beta is wiped, old codes stop working.'),
+        codeEl, actions, status
+      );
+      parent.append(box);
+    }).catch(() => { /* standalone page: no storybook to carry */ });
   }
 
   reopen() {
