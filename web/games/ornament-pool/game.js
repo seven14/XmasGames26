@@ -62,7 +62,8 @@ const powerNames = ['Sprint', 'Sticky Feet', 'Lucky Shot', 'Magnet Mitts', 'Doub
 const powerSymbols = ['»', '⚓', '◎', '⊂⊃', '×2'];
 const powerDetails = ['Run faster for 9 s', 'Ice and mud can’t slow you for 9 s', 'Wide throw help to the right pipe for 9 s', 'Grab from twice as far for 9 s', 'Your next 3 sorts count double'];
 const PRESENT_LIFE = 15;
-// Fake ornaments (the two hardest levels): matte, cracked, with a black cap.
+// Fake ornaments (the two hardest levels): they look real, except that the cap
+// has no hanging loop and there's a hairline seam round the middle.
 // They go in the Coal Bin for 5; in a pipe they clog it for 3 s and cost 15 ◆.
 const FAKES = [0, 0, 3, 6];
 const FAKE_POINTS = 5;
@@ -279,7 +280,7 @@ function updateHud() {
   const stuffing = doubleLeft ? `${power >= 0 ? ' · ' : ''}×2 Double Stuffing · ${doubleLeft} left` : '';
   powerNode.textContent = (power >= 0 ? `${powerSymbols[power]} ${powerNames[power]} · ${Math.ceil(powerEnd - elapsed)}s` : doubleLeft ? '' : 'No power-up') + stuffing + warm;
   scoreNode.textContent = `${points} pts · ${sorted}/${level.count} sorted`;
-  const heldText = !carried ? 'Empty hands' : carried.fake ? 'Holding ✕ a FAKE · Coal Bin' : `Holding ${SYMBOLS[carried.colorIndex]} ${names[carried.colorIndex]}`;
+  const heldText = !carried ? 'Empty hands' : `Holding ${SYMBOLS[carried.colorIndex]} ${names[carried.colorIndex]}`;
   if (heldNode.textContent !== heldText) heldNode.textContent = heldText;
   const hazardText = hazard ? `${HAZARDS[hazard.kind].symbol} ${hazardTitle()} · ${Math.max(1, Math.ceil(hazard.end - elapsed))}s` : '';
   if (hazardNode.textContent !== hazardText) hazardNode.textContent = hazardText;
@@ -420,7 +421,7 @@ function dropPresent(fromSky = false) {
   const spot = freeSpot();
   presents.push({...spot, y: fromSky ? 7 : 0, vy: 0, kind: Math.floor(Math.random() * powerNames.length),
     until: elapsed + PRESENT_LIFE, spin: Math.random() * 6});
-  notify(fromSky ? 'Santa dropped a present!' : 'A present appeared. Walk into it to open it.');
+  notify(fromSky ? 'Santa dropped a present!' : 'A present appeared. Grab it to open it.');
 }
 function updatePresents() {
   for (let i = presents.length - 1; i >= 0; i--) {
@@ -430,10 +431,7 @@ function updatePresents() {
       gift.y = Math.max(0, gift.y + gift.vy * FIXED_STEP);
     }
     gift.spin += FIXED_STEP * .8;
-    if (gift.y < .5 && Math.hypot(gift.x - player.x, gift.z - player.z) < PLAYER_RADIUS + .45) {
-      presents.splice(i, 1);
-      openPresent(gift.kind);
-    }
+
   }
 }
 function openPresent(kind) {
@@ -568,9 +566,11 @@ function updateRoomba() {
 // Jacob Shelfley in the Penalty Box (the two hardest levels, solo): on for
 // 15 s at a time, he swats roughly one shot in three that passes him.
 const BOX_RADIUS = 1.05;
+// Jacob in goal waits for the Jacob Shelfley 3D work; the code is ready for it.
+const JACOB_GOALIE = false;
 const JACOB_ODDS = 1 / 3;
 function updateJacob(delta) {
-  if (levelIndex() < 2) { jacob = null; return; }
+  if (!JACOB_GOALIE || levelIndex() < 2) { jacob = null; return; }
   jacob ||= {x: 0, z: 0, yaw: 0, stride: 0, active: false, nextAt: 30, until: 0, hop: 0, saves: 0};
   if (!jacob.active && elapsed >= jacob.nextAt) {
     Object.assign(jacob, {active: true, until: elapsed + 15, x: 0, z: 0});
@@ -639,10 +639,24 @@ function aimDirection() {
     z: -Math.cos(yaw) * Math.cos(pitch)
   };
 }
+// A present on the floor is grabbed like an ornament, and opens at once.
+function grabPresent(dir, eyeY, reach) {
+  for (let i = 0; i < presents.length; i++) {
+    const gift = presents[i];
+    if (gift.y > .1) continue;
+    const x = gift.x - player.x, y = .3 - eyeY, z = gift.z - player.z;
+    const along = x * dir.x + y * dir.y + z * dir.z;
+    const miss = x * x + y * y + z * z - along * along;
+    if (along > 0 && along < reach && miss < .42 * .42) return {i, along};
+  }
+  return null;
+}
 function grabOrnament() {
   const dir = aimDirection();
   const eyeY = cameraEyeHeight();
   let nearest = power === 3 ? REACH * 2 : REACH;
+  const gift = grabPresent(dir, eyeY, nearest);
+  if (gift) nearest = gift.along;
   for (const b of balls) {
     if (b.sorted) continue;
     const x = b.x - player.x;
@@ -658,6 +672,11 @@ function grabOrnament() {
       nearest = hit;
       carried = b;
     }
+  }
+  if (gift && !carried) {
+    const [opened] = presents.splice(gift.i, 1);
+    openPresent(opened.kind);
+    return;
   }
   if (carried) carriedYaw = player.yaw;
 }
@@ -704,7 +723,8 @@ function throwTarget(b, dir) {
     const dx = pipe.x - player.x, dz = pipe.z - player.z;
     const along = dx * fx + dz * fz;
     const lateral = Math.abs(dx * fz - dz * fx);
-    const matching = pipe.index === b.colorIndex && !b.fake;
+    // A fake gets the same help as the real thing: the game doesn't give it away.
+    const matching = pipe.index === b.colorIndex;
     const lucky = matching && power === 2;
     const range = matching ? (lucky ? 9 : HELP_RANGE) : NEAR_HELP_RANGE;
     const width = lucky ? 2.6 : matching ? .95 + along * .04 : .34 * along;
@@ -802,7 +822,7 @@ function resetPit() {
   level = difficulties[difficulty.selectedIndex] || difficulties[0];
   difficultyDetails.textContent = `${level.count} ornaments · ${Math.floor(level.seconds / 60)}:${String(level.seconds % 60).padStart(2, '0')} · ${level.cycle ? 'Day and night' : 'Daylight only'} · ${level.count * POINTS_PER_SORT + level.clearBonus} max pts` +
     (level.runners ? ` · ${level.runners} rollers and ${level.blinkers} teleporters` : '') +
-    (FAKES[difficulties.indexOf(level)] ? ` · ${FAKES[difficulties.indexOf(level)]} fakes · Jacob in goal` : '');
+    (FAKES[difficulties.indexOf(level)] ? ` · ${FAKES[difficulties.indexOf(level)]} fakes` : '');
   const random = randomSource(15431);
   Object.assign(player, {x: 0, z: 5.1, yaw: 0, pitch: -.28, vx: 0, vz: 0});
   clock = 0;
@@ -854,7 +874,7 @@ function resetPit() {
       vx: 0, vy: 0, vz: 0, twist: 0, evadeAt: 0, rollUntil: 0,
       behavior: i >= level.count ? 'normal' : i < level.blinkers ? 'teleport' : i < level.blinkers + level.runners ? 'roll' : 'normal',
       q: [0, 0, 0, 1], sorted: false, colorIndex: i % colors.length, color: colors[i % colors.length],
-      finish: (i >= level.count ? 3 : Math.floor(i / colors.length) % 3) + 10 * (i % colors.length)
+      finish: (i >= level.count ? 3 : 0) + Math.floor(i / colors.length) % 3 + 10 * (i % colors.length)
     };
     spinBall(ball, (random() - .5) * 1.6, (random() - .5) * 2, (random() - .5) * 1.6, 1);
     balls.push(ball);
@@ -1557,8 +1577,7 @@ async function start(probed) {
   function buildProps() {
     scene.clear();
     coalBin(scene, BIN);
-    // Presents float above the ornaments so they can be spotted across the pit.
-    for (const gift of presents) present(scene, gift.x, gift.y + .75 + .12 * Math.sin(gift.spin * 3), gift.z, gift.spin, gift.kind);
+    for (const gift of presents) present(scene, gift.x, gift.y, gift.z, gift.spin, gift.kind);
     for (const pipe of pipes) if (pipe.closedUntil) pipeSign(scene, pipe, PIPE_HEIGHT, PIPE_RADIUS);
     if (roomba) drawRoomba(scene, roomba);
     if (jacob?.active) {
@@ -1594,10 +1613,9 @@ async function start(probed) {
   function placeTags() {
     for (const node of tags.values()) node.used = false;
     tag('bin', '✕ Coal Bin · fakes', BIN.x, BIN.h + .35, BIN.z);
-    presents.forEach((gift, i) => tag('gift' + i, powerSymbols[gift.kind] + ' ' + powerNames[gift.kind], gift.x, gift.y + 1.85, gift.z, 'present'));
+    presents.forEach((gift, i) => tag('gift' + i, '🎁 ' + powerSymbols[gift.kind] + ' ' + powerNames[gift.kind], gift.x, gift.y + 1.1, gift.z, 'present'));
     if (roomba) tag('roomba', '◉ Rogue Roomba', roomba.x, .65, roomba.z);
     if (jacob?.active) tag('jacob', '🥅 Jacob · ' + Math.max(1, Math.ceil(jacob.until - elapsed)) + 's', jacob.x, 2.15 + jacob.hop, jacob.z);
-    if (carried?.fake) tag('fake', '✕ FAKE', carried.x, carried.y + carried.r + .12, carried.z, 'fake');
     for (const node of tags.values()) if (!node.used) node.hidden = true;
     for (const pipe of pipes) {
       const why = pipe.closedUntil ? (pipe.closedWhy === 'clog' ? '✕ CLOGGED' : '🚫 OUT OF ORDER') : '';
@@ -1802,9 +1820,9 @@ if (framed) {
         'Each kind has its own symbol and pattern: ◆ bands, ▲ chevrons, ★ dots, ☾ waves, ♪ checks, ✻ spokes.',
         'The floor changes every 18 seconds: Ice slides, Mud slows, Snow makes your aim shiver.',
         'Clear the pit before time runs out for a bonus. Wrong pipes bounce the ornament back and cost 15 naughty.',
-        'Presents float above the pit. Walk into one to open a power-up: Sprint, Sticky Feet, Lucky Shot, Magnet Mitts or Double Stuffing.',
+        'Presents land in the pit. Grab one to open its power-up: Sprint, Sticky Feet, Lucky Shot, Magnet Mitts or Double Stuffing.',
         'Every half minute something goes wrong, with a banner that says what: a pipe goes Out of Order, ornaments shrink or swell, a gust, a Roomba, low gravity, the pipes shuffle, or the pit tilts.',
-        'On the two hardest levels, fakes (matte, cracked, black cap, ✕ when held) go in the Coal Bin for 5. A fake in a pipe clogs it and costs 15 naughty. Jacob Shelfley also plays goalie in the middle.'
+        'On the two hardest levels some ornaments are fakes. Look closely: a fake has no hanging loop on its cap and a thin seam round its middle. Fakes go in the Coal Bin for 5. A fake in a pipe clogs it and costs 15 naughty.'
       ],
       phone: 'Left thumb on the stick to walk. Touch the right side to grab, drag to aim, lift to throw. ↶ 180° turns you around.',
       desktop: 'WASD to move, mouse to look, hold left click to grab and release to throw. Shift runs, Q turns around, Esc pauses.',
