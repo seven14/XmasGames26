@@ -277,3 +277,17 @@ test('admin delete: players vanish from lists and stats, their book is told to s
   assert.ok(s.body.deleted > 0);
   assert.ok(!(await admin('players?q=' + a)).players.length);
 });
+
+test('admin wipe: needs the typed confirmation, removes players, devices start over', opts, async () => {
+  const device = dev();
+  await post('scores', { device, name: 'WipeElf', results: [{ runId: run(), gameId: 'eula', nice: 500, naughty: 0 }] });
+  assert.equal((await admin('wipe', {})).status, 400);
+  const r = await admin('wipe', { confirm: 'WIPE' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.ran, true);
+  const after = await admin('overview');
+  assert.equal(after.counts.players, 0);
+  assert.ok(after.wipe.doneAt > 0);
+  const lb = await fetch(BASE + '/api/leaderboard?device=' + device).then(r => r.json());
+  assert.ok(lb.deleted > 0, 'the old device is told to start over');
+});

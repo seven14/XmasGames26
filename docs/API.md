@@ -280,9 +280,22 @@ The console is `/admin.html`.
 | POST | `devices/<id>/unlink` | | Unlinks a linked device (not a first device) |
 | POST | `runs/<runId>/void` | | Voids a run and rebuilds that game's best |
 | POST | `rooms/<CODE>/close` | | Closes the room and disconnects sockets |
+| POST | `wipe` | `{ confirm: "WIPE" }` | Wipes the whole beta now: removes every player, run, best, usage row, room, link code and log entry, and marks every known device deleted so it starts over on its next contact (certificate, chapters, points, tickets and perks all go; only sound, motion and Unc settings stay). Anything else in `confirm`: `400`. `{ ran, players, devices, rooms }` |
 | POST | `settings` | `{ scoresOpen?, roomsOpen? }` | Kill switches for new scores and new rooms |
 
 Every change is written to the event log.
+
+`overview` also returns `wipe: { scheduledFor, doneAt, doneFor }`.
+
+### Scheduled wipe
+
+`wrangler.toml` sets `WIPE_AT` (ISO time with offset) and a Cron Trigger that
+runs every 10 minutes. Once `WIPE_AT` has passed, the next run does the same
+wipe as `POST wipe`, once per `WIPE_AT` value, and only within 24 hours after
+it (a stale date never wipes a live game; it is logged and skipped). The beta
+wipe is set for 2026-12-25 00:00 New York time (05:00 UTC). A device that never
+reached the server before the wipe is unknown to it and keeps its local book;
+it joins as a new player on its first sync.
 
 ## Games and limits
 
@@ -338,5 +351,6 @@ replaces it and when it can be removed.
 
 ## Changelog
 
+- **v3 (December 2026):** added `POST /api/admin/wipe`, the scheduled beta wipe (`WIPE_AT`, Cron Trigger) and `wipe` in the admin overview.
 - **v2 (December 2026):** Santa After Hours naughty cap per run lowered from 500 to 100 (25 per catch in the game).
 - **v1 (December 2026):** first spec, written against `main` at `73c21e6`.

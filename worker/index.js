@@ -29,8 +29,31 @@ export default {
       console.error(err);
       return json({ error: 'server error' }, 500);
     }
+  },
+
+  // Cron Trigger (wrangler.toml): every 10 minutes. Runs the scheduled
+  // beta wipe once WIPE_AT has passed. Harmless the rest of the time.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runWipe(env, 'schedule'));
   }
 };
+
+// The beta wipe: every player, score, device, book, room and usage row goes,
+// and every device that ever synced starts over on its next contact (no
+// certificate, chapters, points, tickets or perks; only sound/motion settings stay).
+//   reason 'schedule': only when env.WIPE_AT has passed, at most once per WIPE_AT
+//                      value, and only within 24 hours after it (a stale config
+//                      never wipes a live game).
+//   reason 'admin':    now, after the admin typed the confirmation.
+export async function runWipe(env, reason) {
+  const stub = registry(env);
+  const res = await stub.fetch('https://registry/wipe', { method: 'POST', body: JSON.stringify({ reason, at: env.WIPE_AT || '' }) });
+  const out = await res.json();
+  for (const code of out.rooms || []) {
+    await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/close', { method: 'POST' }).catch(() => {});
+  }
+  return out;
+}
 
 async function ipHash(request, env) {
   const ip = request.headers.get('cf-connecting-ip') || 'local';
@@ -127,11 +150,15 @@ async function api(request, env, url) {
     if (!adminOk(request, env)) return json({ error: 'unauthorized' }, 401);
     const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
     const route = path.slice(6);
+    if (route === 'wipe') {
+      if (request.method !== 'POST' || body.confirm !== 'WIPE') return json({ error: 'type WIPE to confirm' }, 400);
+      return json(await runWipe(env, 'admin'));
+    }
     if (route.startsWith('rooms/') && route.endsWith('/close')) {
       const code = route.split('/')[1];
       await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/close', { method: 'POST' });
     }
-    return forward('admin/' + route, { ...body, query: Object.fromEntries(url.searchParams) });
+    return forward('admin/' + route, { ...body, wipeAt: env.WIPE_AT || '', query: Object.fromEntries(url.searchParams) });
   }
 
   return json({ error: 'not found' }, 404);
@@ -251,6 +278,7 @@ export class Registry {
       'rooms/check': () => this.checkRoom(body),
       'rooms/update': () => this.updateRoom(body),
       'rooms/results': () => this.tableRuns(body),
+      'wipe': () => this.wipe(body),
       'rooms/flag': () => { this.log('flag', { why: 'table score over cap', ...body }); return json({ ok: true }); }
     }[route];
     if (handler) return handler();
@@ -658,6 +686,35 @@ export class Registry {
     return removed;
   }
 
+  // Wipe everything the beta collected. See runWipe in the Worker.
+  // Devices are marked deleted, so each starts over on its next sync (local
+  // profile, points, tickets, perks and certificate all go). Returns the
+  // room codes that were open so the Worker can close their sockets.
+  wipe({ reason, at }) {
+    const now = Date.now();
+    if (reason === 'schedule') {
+      const due = Date.parse(at);
+      if (!(due > 0) || now < due) return json({ ran: false, why: 'not due' });
+      if (this.setting('wipedFor', '') === String(at)) return json({ ran: false, why: 'already done' });
+      if (now > due + 24 * 3600_000) {
+        this.log('wipe', { skipped: 'WIPE_AT is more than 24 hours old', at });
+        this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedFor', JSON.stringify(String(at)));
+        return json({ ran: false, why: 'stale' });
+      }
+    } else if (reason !== 'admin') return json({ error: 'bad reason' }, 400);
+    const rooms = this.sql.exec('SELECT code FROM rooms WHERE closed = 0').toArray().map(r => r.code);
+    const ids = new Set();
+    for (const t of ['players', 'books']) for (const r of this.sql.exec(`SELECT ${t === 'players' ? 'id' : 'player AS id'} FROM ${t}`).toArray()) ids.add(r.id);
+    for (const r of this.sql.exec('SELECT id, player FROM devices').toArray()) { ids.add(r.id); ids.add(r.player); }
+    const known = this.sql.exec('SELECT COUNT(*) AS n FROM players').one().n;
+    this.deletePlayers([...ids].filter(Boolean));
+    for (const t of ['runs', 'bests', 'plays', 'rooms', 'hits', 'link_codes', 'events']) this.sql.exec(`DELETE FROM ${t}`);
+    this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedAt', JSON.stringify(now));
+    if (reason === 'schedule') this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipedFor', JSON.stringify(String(at)));
+    this.log('wipe', { reason, players: known, devices: ids.size });
+    return json({ ran: true, players: known, devices: ids.size, rooms });
+  }
+
   // This player's running totals as the lists count them: every accepted run,
   // from every device, after the newest admin reset. The book takes these as
   // the truth (net.adoptServerTotals) and adds only the runs still queued on
@@ -753,6 +810,7 @@ export class Registry {
       const one = (q, ...a) => this.sql.exec(q, ...a).one().n;
       return json({
         settings: { scoresOpen: this.setting('scoresOpen', true), roomsOpen: this.setting('roomsOpen', true) },
+        wipe: { scheduledFor: body.wipeAt || null, doneAt: this.setting('wipedAt', 0), doneFor: this.setting('wipedFor', '') },
         counts: {
           players: one('SELECT COUNT(*) AS n FROM players'),
           activePlayers24h: one('SELECT COUNT(*) AS n FROM players WHERE seen > ?', now - 86400_000),

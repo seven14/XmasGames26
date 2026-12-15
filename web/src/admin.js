@@ -76,6 +76,10 @@ async function refresh() {
   }
   $('#scoresOpen').checked = data.settings.scoresOpen;
   $('#roomsOpen').checked = data.settings.roomsOpen;
+  const w = data.wipe || {};
+  $('#wipe-info').textContent = (w.scheduledFor ? `Scheduled wipe: ${when(Date.parse(w.scheduledFor))} (your clock). ` : 'No wipe scheduled. ')
+    + (w.doneAt ? `Last wipe: ${when(w.doneAt)}.` : 'Nothing has been wiped yet.')
+    + ' A wipe removes every player, score, ticket, perk, room and usage row, and every device starts over as new.';
   table($('#rooms'), ['Code', 'Players', 'Created', 'Last activity', ''], data.rooms, (tr, r) => {
     cell(tr, r.code); cell(tr, r.players); cell(tr, when(r.created)); cell(tr, when(r.seen));
     cell(tr, button('Close room', () => call(`rooms/${r.code}/close`, {}), 'danger'));
@@ -228,6 +232,17 @@ $('#delete-selected').onclick = async () => {
     const r = await call('players/delete', { ids: [...selected.keys()] });
     $('#delete-status').textContent = r.ok ? `✓ Deleted ${r.removed} player${r.removed === 1 ? '' : 's'}.` : '✗ ' + (r.error || 'Delete failed.');
   } finally { await refresh(); }
+};
+
+$('#wipe-now').onclick = async () => {
+  const typed = prompt('Wipe EVERYTHING now?\n\nEvery player, score, list place, ticket, perk, room and usage row is removed and every device starts over as new. This cannot be undone.\n\nType WIPE to confirm.');
+  if (typed?.trim() !== 'WIPE') { $('#wipe-status').textContent = 'Not wiped.'; return; }
+  const btn = $('#wipe-now');
+  btn.disabled = true;
+  try {
+    const r = await call('wipe', { confirm: 'WIPE' });
+    $('#wipe-status').textContent = r.ran ? `✓ Wiped ${r.players} player${r.players === 1 ? '' : 's'}.` : '✗ ' + (r.error || 'Wipe failed.');
+  } finally { btn.disabled = false; await refresh(); }
 };
 
 function lock() {
