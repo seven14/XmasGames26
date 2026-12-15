@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Jacob sheet</title>
+<style>body{margin:0;background:#16334a}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import { drawJacob } from '../src/art/jacob.js';
+const q = new URLSearchParams(location.search);
+const c = document.getElementById('c'), W = 1400, H = 560;
+c.width = W; c.height = H;
+const ctx = c.getContext('2d');
+const t = Number(q.get('t') || 0.4);
+const cells = [
+  { form: '2d', flap: 0.4, label: 'paper' },
+  { form: '3d', label: 'idle', big: 1 },
+  { form: '3d', look: [0.9, -0.3], yaw: 0.5, label: 'turned, looking' },
+  { form: '3d', action: 'goalie', mask: true, label: 'goalie' },
+  { form: '3d', action: 'swat', actionT: 0.5, mask: true, label: 'swat' },
+  { form: '3d', action: 'spin', actionT: 0.25, label: 'smug spin' },
+  { form: '3d', action: 'thumbs', actionT: 1, label: 'thumbs up' },
+  { form: '3d', action: 'wave', label: 'wave' },
+  { form: '3d', action: 'walk', yaw: 0.9, label: 'walk' }
+];
+ctx.fillStyle = '#e8e2d0'; ctx.font = '14px system-ui';
+cells.forEach((cell, i) => {
+  const x = 80 + (i % 5) * 270, y = 240 + Math.floor(i / 5) * 260;
+  drawJacob(ctx, x + 30, cell.big ? 480 : y, cell.big ? 460 : 200, { ...cell, t });
+  ctx.fillText(cell.label, x - 20, y + 22);
+});
+document.title = 'ready';
+</script></body></html>

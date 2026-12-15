@@ -9,6 +9,7 @@ import { KEYS, read, write, remove, profile, displayName, chapterName, storageWo
 import { XAudio } from './audio.js';
 import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
+import { renderJacob } from '../art/jacob3d.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
 import { mountTable, goToSanta, renderTableGuide } from './table.js';
@@ -333,6 +334,7 @@ function endingFor(result, chapter) {
 // The roofline, moon and lit windows are seeded by chapter, so each chapter
 // has its own plate; the decay look makes the lines wobble, drops the
 // shading and swaps to the crayon palette, like the rest of the book.
+const JACOB_3D_FROM = chapterIndex('stave-4', BOOK);
 const snow = new Snow(70);
 const farSnow = new Snow(90, 31);
 let illoLook = null, illoMood = 'patrol', illoSeed = 0;
@@ -426,6 +428,13 @@ function illustrationFrame(t) {
     sg.addColorStop(0, '#eef3f4'); sg.addColorStop(1, '#bccbd3');
     ctx.fillStyle = sg; ctx.fill();
   } else pen.paint('#f2f4f4', { outline: crayon, width: 1.4 });
+  // From Stave Four, Jacob has depth. He stands on the drift, lit, ignoring the decay.
+  if (illoSeed >= JACOB_3D_FROM && illoSeed < STORY.length && h > 90) {
+    const jh = Math.min(h * 0.62, 150), jx = w - Math.max(120, h * 0.95), jy = ground(jx) + 4;
+    const rm = document.documentElement.dataset.reduceMotion === 'on';
+    const spin = rm ? 0 : (t % 9) / 1.6;
+    renderJacob(ctx, jx, jy, jh, { t, still: rm, action: spin < 1 ? 'spin' : 'idle', actionT: spin, look: [-0.4, -0.15], detail: 1 });
+  }
   // presents resting on the snow, told apart by pattern as well as colour
   const size = Math.max(22, Math.min(40, h * 0.2));
   PRESENT_STYLES.forEach((s, i) => {

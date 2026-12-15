@@ -2,7 +2,7 @@
 
 import { Pen } from '../../src/art/kit.js';
 import { SantaPuppet, dancePose } from '../../src/art/santa.js';
-import { Props, PROP_STRIDE, present, coalBin, pipeSign, roomba as drawRoomba, elf } from './props.js';
+import { Props, PROP_STRIDE, present, coalBin, pipeSign, roomba as drawRoomba, elf, jacobFigure } from './props.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -619,8 +619,7 @@ function pushPlayerFrom(r) {
 // Jacob Shelfley in the Penalty Box (the two hardest levels, solo): on for
 // 15 s at a time, he swats roughly one shot in three that passes him.
 const BOX_RADIUS = 1.05;
-// Jacob in goal waits for the Jacob Shelfley 3D work; the code is ready for it.
-const JACOB_GOALIE = false;
+const JACOB_GOALIE = true;
 const JACOB_ODDS = 1 / 3;
 function updateJacob(delta) {
   // At a table the players themselves play goalie (the Penalty Box).
@@ -1658,7 +1657,7 @@ async function start(probed) {
     }),
     propPipeline
   ]);
-  const scene = new Props();
+  const scene = new Props(48000);
   const propBuffer = device.createBuffer({size: scene.data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
   function makeBuffer(data, usage) {
     const buffer = device.createBuffer({size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST});
@@ -1727,7 +1726,7 @@ async function start(probed) {
     }
     if (jacob?.active) {
       scene.ring(0, 0, BOX_RADIUS + .5, BOX_RADIUS + .62, [.9, .75, .2], 1);
-      elf(scene, jacob.x, jacob.z, jacob.yaw, {stride: jacob.stride, mask: true, hop: jacob.hop, arms: true});
+      jacobFigure(scene, jacob.x, jacob.z, jacob.yaw, {stride: jacob.stride, mask: true, swat: jacob.hop > 0 ? Math.max(.01, 1 - jacob.hop / .35) : 0, t: elapsed});
     }
   }
   // Text tags over things in the pit, placed like the pipe labels.

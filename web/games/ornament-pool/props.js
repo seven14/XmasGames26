@@ -4,6 +4,8 @@
 // of [x, y, z, nx, ny, nz, r, g, b, pattern] (pattern: 0 plain, 1 stripes,
 // 2 dots, 3 checks, 4 unlit). The shader's propVertex draws it.
 
+import { buildJacob, transform } from '../../src/art/jacob3d.js';
+
 export const PROP_STRIDE = 10;
 
 export class Props {
@@ -142,4 +144,21 @@ export function elf(g, x, z, yaw, opts = {}) {
     else if (shape === 2) g.box(x, y, z, .2, .2, .2, PAINT.gold, 0, spin);
     else g.lathe(x, y - .14, z, [[0, 0], [.14, .14], [0, .28]], PAINT.gold, 0, 4, spin);
   }
+}
+
+// Jacob Shelfley, the real 3D one (also used for the Penalty Box goalie). Same
+// model as the storybook; low detail to stay inside the vertex budget.
+// opts: { stride, hop, mask, swat (0..1 while swatting) }
+export function jacobFigure(g, x, z, yaw, opts = {}) {
+  const lit = rgb => rgb.map(v => (v / 255) ** 2.2);
+  const root = transform({ pos: [x, 0, z], rot: [0, Math.PI - yaw, 0], scale: 1.65 });
+  buildJacob({
+    tri(a, b, c, na, nb, nc, color) {
+      const col = lit(color);
+      g.vertex(a, na, col, 0); g.vertex(b, nb, col, 0); g.vertex(c, nc, col, 0);
+    }
+  }, {
+    action: opts.swat > 0 ? 'swat' : 'goalie', actionT: opts.swat || 0, stride: opts.stride, hop: (opts.hop || 0) / 1.65,
+    mask: opts.mask, look: [0, 0], t: opts.t || 0
+  }, root, 0);
 }
