@@ -186,6 +186,9 @@
 #chapter-text { max-width: 34em; margin: 0 auto; width: 100% }
 #chapter-text p { text-wrap: pretty; font-variant-numeric: oldstyle-nums; hanging-punctuation: first; margin: 0 0 .6em }
 
+/* Hanging opening punctuation: out of flow, so ::first-letter skips it. */
+.lead-punct { position: absolute; transform: translateX(-100%) }
+
 /* Drop cap. shell.js measures the paragraph and sets data-cap to 3, 2 or 1
    (raised). initial-letter sinks the cap to sit exactly on the Nth line's
    baseline, with its top on the first line's cap height, in any font; the
@@ -209,6 +212,21 @@
 @keyframes book-turn { from { opacity: 0; transform: translateX(10px) } to { opacity: 1; transform: none } }
 [data-decay-tier="3"] .page.turning #chapter-text, [data-decay-tier="4"] .page.turning #chapter-text,
 [data-decay-tier="3"] .page.turning #chapter-segue, [data-decay-tier="4"] .page.turning #chapter-segue { animation: none }
+
+/* Stave Six blend: the first cardboard chapter keeps the gift edition's book
+   serif, fleuron and framed page, now drawn in ink on card and askew, so the
+   switch from tier 2 is a step, not a cliff. Later cardboard drops it all.
+   Contrast: ink #1f140b and burgundy #641f2e on #d5ae79 card stay above AA. */
+[data-decay-blend] .shell, [data-decay-blend] .shell .page h1 { font-family: var(--book-serif) }
+[data-decay-blend] .shell { --book-face: var(--book-serif) }
+[data-decay-blend] .page h1::after { content: "❦" / ""; letter-spacing: 0; color: var(--burgundy);
+  background: linear-gradient(#684a2c, #684a2c) left 50% / calc(50% - 1em) 1px no-repeat,
+  linear-gradient(#684a2c, #684a2c) right 50% / calc(50% - 1em) 1px no-repeat }
+[data-decay-blend] #chapter-text p { font-family: var(--book-serif) }
+[data-decay-blend] .view.panel::after { content: ""; position: absolute; inset: 9px 7px 8px 10px; pointer-events: none;
+  border: 3px double #684a2ccc; transform: rotate(.4deg) }
+[data-decay-blend] .masthead { border-bottom: 3px double #684a2c }
+[data-decay-blend] .tab { font-family: var(--book-serif) }
 
 /* The page itself, tiers 0 to 2 */
 :is([data-decay-tier="0"], [data-decay-tier="1"], [data-decay-tier="2"]) .view.panel::after {
