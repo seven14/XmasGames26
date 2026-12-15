@@ -489,6 +489,37 @@
     };
   }
   if (tableLaunch) tableLink = makeTableLink();
+  // Santa Cam: Santa After Hours played for the lowest score at a table
+  // connects to the table so the others can watch (XG26.cam) and meddle
+  // (on('cam-act', { kind: 'bell' | 'distract', from, name, x, z })).
+  var camLink = null;
+  if (fresh && launch.reason === 'table' && launch.room && gameId === 'santa-after-hours') camLink = makeCamLink(launch.room);
+  function makeCamLink(code) {
+    var ws = null, tries = 0, done = false;
+    var api = script && script.src ? new URL('../api/', script.src).href : null;
+    function connect() {
+      if (!api || done) return;
+      var url = new URL('rooms/' + code + '/ws', api);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      url.searchParams.set('device', read('xg26.device') || '');
+      url.searchParams.set('name', context.displayName);
+      try { ws = new WebSocket(url.href); } catch (_) { return; }
+      ws.onopen = function () { tries = 0; };
+      ws.onmessage = function (e) {
+        var m; try { m = JSON.parse(e.data); } catch (_) { return; }
+        if (m.type === 'cam-act') fire('cam-act', { kind: m.kind, from: m.from, name: m.name, x: m.x, z: m.z });
+      };
+      ws.onclose = function (e) {
+        if (done || [4000, 4001, 4003, 4004, 4005].indexOf(e.code) >= 0) return;
+        if (++tries < 6) setTimeout(connect, Math.min(8000, 500 * Math.pow(2, tries)));
+      };
+    }
+    connect();
+    return {
+      send: function (d) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'cam', d: d })); },
+      close: function () { done = true; try { ws && ws.close(); } catch (_) {} }
+    };
+  }
 
   // Usage, for the Games tab and the admin view (never for points): when
   // this run started and at which difficulty. Written to xg26.runMeta too, so
@@ -546,6 +577,10 @@
     // Not stored or numbered; only the latest matters. Listen with
     // on('pos', { from, data }). Sent at most about 12 times a second.
     pos: function (data) { if (tableLink) tableLink.pos(data); },
+    // Santa After Hours at a table: the player's spot and Santa's, for the
+    // watchers' Santa Cam (about 5 a second). Does nothing anywhere else.
+    cam: function (data) { if (camLink) camLink.send(data); },
+    get camOn() { return !!camLink; },
     // Log a usage event that scores nothing: 'ticket' (a kiosk ticket scratched).
     usage: function (kind, data) {
       if (kind !== 'ticket') return;

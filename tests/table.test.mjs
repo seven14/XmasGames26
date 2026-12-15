@@ -521,3 +521,30 @@ test('room: Santa\'s Coming needs WebGPU on every seat, and positions are relaye
   assert.deepEqual(replay.list.map(m => m.data.k), ['bell']);
   a.ws.close(); b.ws.close();
 });
+
+test('room: Santa Cam relays the hallway to the watchers, charges them 25 ◆ a meddle, and files it', live, async () => {
+  const { phones: [a, b], round, seatOf } = await tableOf(['Cam A', 'Cam B'], 'gift-receipt-required', 'rivalry');
+  await new Promise(r => setTimeout(r, 3100));
+  a.send({ type: 'result', round, nice: 300, naughty: 0, bestPossible: 1000 });
+  b.send({ type: 'result', round, nice: 700, naughty: 0, bestPossible: 1000 });
+  const st = await b.state(s => s.phase === 'santa');
+  assert.deepEqual(st.santa.seats, [seatOf['Cam A']]);
+  // The player in Santa After Hours sends the hallway; the watcher gets it.
+  a.send({ type: 'cam', d: { px: 0.5, pz: -3, sx: 1, sz: 2, t: 4 } });
+  const seen = await b.next(m => m.type === 'cam');
+  assert.equal(seen.from, seatOf['Cam A']);
+  assert.equal(seen.d.pz, -3);
+  // The player can't meddle in their own trip; the watcher can, once per 10 s.
+  b.send({ type: 'cam-act', kind: 'bell', target: seatOf['Cam A'], x: 9, z: 4 });
+  const act = await a.next(m => m.type === 'cam-act');
+  assert.deepEqual([act.kind, act.from, act.x, act.z], ['bell', seatOf['Cam B'], 2.3, 4]);
+  const paid = await b.state(s => s.santa?.fees?.[seatOf['Cam B']] === 25);
+  assert.equal(paid.santa.fees[seatOf['Cam B']], 25);
+  b.send({ type: 'cam-act', kind: 'distract', target: seatOf['Cam A'] });
+  const slow = await b.next(m => m.type === 'error');
+  assert.match(slow.error, /10 seconds/);
+  // The trip ends: back to results.
+  a.send({ type: 'santa-done' });
+  await b.state(s => s.phase === 'results');
+  a.ws.close(); b.ws.close();
+});

@@ -101,6 +101,13 @@ export const COUNTDOWN_MS = 3_000;   // start = server time + this
 export const FINISH_MS = 120_000;    // after the first result, how long the rest get
 export const DROP_MS = 60_000;       // a seat is kept this long after a dropped connection
 export const SANTA_MS = 150_000;     // longest wait for the table's Santa After Hours trip
+// Santa Cam: while someone is in Santa After Hours, the others watch a live
+// map and can Ring a Bell (Santa goes to look) or Distract Santa (he stops
+// for a few seconds). Each costs the watcher naughty, never the player.
+export const CAM_FEE = 25;            // ◆ per action, to whoever takes it
+export const CAM_GAP_MS = 10_000;     // one action every 10 s per watcher
+export const CAM_FEE_CAP = 200;       // most a watcher can spend in one trip
+export const CAM_DISTRACT_S = 3;      // seconds Santa stands still
 
 // Games the table can play right now: those with a `table` entry in games.js.
 // caps.webgpu: false leaves out games that need WebGPU (table.needs), so

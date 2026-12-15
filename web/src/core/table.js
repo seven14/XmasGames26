@@ -9,9 +9,10 @@
 // Rules shared with the Worker: table-rules.js.
 
 import { GAMES } from './games.js';
-import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, packOrnament, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE, BADGES, isTeam } from './table-rules.js';
+import { MODES, SEATS, TIERS, MAX_SEATS, MAX_CHARGES, TRICK_GUARD_MS, GRINCH_CHARGES, ACCUSE_MS, seatLabel, packCookie, packOrnament, VOTE_MS, GRINCH_MIN_PLAYERS, TRICK_NAUGHTY, TRICK_NAUGHTY_CAP, GRINCH_CATCH_BONUS, GRINCH_CAUGHT, GRINCH_ESCAPE, BADGES, isTeam, CAM_FEE, CAM_GAP_MS, CAM_FEE_CAP, CAM_DISTRACT_S } from './table-rules.js';
 import { KEYS, read, write, progress, saveProgress, displayName, deviceId } from './store.js';
 import { loadCookie } from '../art/cookie.js';
+import { PRESENT_STYLES } from '../art/kit.js';
 import { loadOrnament } from '../art/ornament.js';
 
 const el = (tag, attrs = {}, kids = []) => {
@@ -52,9 +53,117 @@ export function mountTable(room, box, ui) {
   room.on('state', st => take(st));
   room.on('results', () => ui.audio?.cue?.('jingle'));
   room.on('kicked', ({ reason }) => { ui.toast(reason); state = null; render(); });
+  // Santa Cam: the hallway of whoever is in Santa After Hours, live.
+  const cam = { seen: {}, canvas: null, target: null, lastAct: 0, note: '', noteUntil: 0, raf: 0 };
+  room.on('cam', ({ from, d }) => { cam.seen[from] = { d, at: Date.now() }; drawCamSoon(); });
+  room.on('cam-note', ({ kind, from, target }) => {
+    const who = s => (seatSymbol(s) + ' ' + (state?.seats.find(x => x.seat === s)?.name || 'Someone'));
+    cam.note = (from === seat ? 'You' : who(from)) + (kind === 'bell' ? ' rang a bell in ' : ' distracted Santa for ') + (target === seat ? 'your' : who(target) + '’s') + (kind === 'bell' ? ' hallway.' : ' ' + CAM_DISTRACT_S + ' seconds.');
+    cam.noteUntil = Date.now() + 3500;
+    drawCamSoon();
+  });
   room.on('message', ({ data }) => {
     if (data?.kind === 'bell') { ui.audio?.unlock?.(); ui.audio?.cue?.('jingle'); navigator.vibrate?.([60, 40, 60]); }
   });
+
+  // What this phone spent on Santa Cam goes on its own naughty total once.
+  function applyCamFees(st) {
+    const sa = st?.santa;
+    if (!sa?.round || seat == null) return;
+    const fee = sa.fees?.[seat] || 0, key = st.code + ':' + sa.round;
+    const paid = read('xg26.camFees', {});
+    if (fee > (paid[key] || 0)) {
+      const p = progress();
+      saveProgress({ total: { nice: p.total.nice, naughty: p.total.naughty + fee - (paid[key] || 0) } });
+      paid[key] = fee;
+      write('xg26.camFees', Object.fromEntries(Object.entries(paid).slice(-40)));
+    }
+  }
+  function drawCamSoon() { if (!cam.raf) cam.raf = requestAnimationFrame(() => { cam.raf = 0; drawCam(); }); }
+  // The hallway from above, Santa's end at the top. Presents as in the game
+  // (every 7.4 m, left and right), the player's seat shape, Santa, the clock.
+  function drawCam() {
+    const c = cam.canvas;
+    if (!c || !c.isConnected) return;
+    const g = c.getContext('2d'), W = c.width, H = c.height;
+    const live = cam.seen[cam.target];
+    g.fillStyle = '#140a12'; g.fillRect(0, 0, W, H);
+    if (!live) { g.fillStyle = '#f3e6d2'; g.font = '600 15px system-ui'; g.textAlign = 'center'; g.fillText('Waiting for the hallway camera…', W / 2, H / 2); return; }
+    const d = live.d, half = 3.4, top = d.pz + 12, bottom = d.pz - 3;
+    const X = x => W / 2 + x / half * (W * 0.36), Y = z => H - (z - bottom) / (top - bottom) * H;
+    g.fillStyle = '#3a1820'; g.fillRect(X(-half), 0, X(half) - X(-half), H);       // carpet
+    g.fillStyle = '#6b4a2b'; g.fillRect(X(-half) - 6, 0, 6, H); g.fillRect(X(half), 0, 6, H);   // skirting
+    const first = Math.max(0, Math.floor((-2.7 - top) / 7.4)), last = Math.ceil((-2.7 - bottom) / 7.4);
+    for (let i = first; i <= last; i++) {
+      const x = i % 2 === 0 ? -1.45 : 1.45, z = -2.7 - i * 7.4, st = PRESENT_STYLES[i % PRESENT_STYLES.length];
+      const x0 = X(x - 0.92), x1 = X(x + 0.92), y0 = Y(z + 0.56), y1 = Y(z - 0.56);
+      g.fillStyle = st.body; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.fillStyle = st.ribbon; g.fillRect((x0 + x1) / 2 - 3, y0, 6, y1 - y0); g.fillRect(x0, (y0 + y1) / 2 - 3, x1 - x0, 6);
+    }
+    // Santa: a red coat with white trim and the word, so he never depends on colour.
+    const sx = X(d.sx), sy = Y(d.sz);
+    g.fillStyle = '#b3202c'; g.beginPath(); g.arc(sx, sy, 13, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 3; g.strokeStyle = '#f6efe3'; g.stroke();
+    g.fillStyle = '#f6efe3'; g.font = '800 11px system-ui'; g.textAlign = 'center'; g.fillText(d.ch ? 'SANTA · CHASING' : 'SANTA', sx, sy - 18);
+    // The player: their seat shape in cream on a dark ring.
+    const px = X(d.px), py = Y(d.pz);
+    g.fillStyle = '#0b060a'; g.beginPath(); g.arc(px, py, 14, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f6efe3'; g.font = '800 18px system-ui'; g.textBaseline = 'middle'; g.fillText(seatSymbol(cam.target), px, py + 1); g.textBaseline = 'alphabetic';
+    if (d.h) { g.font = '700 11px system-ui'; g.fillText('hidden', px, py + 26); }
+    // Dawn clock and the toll so far.
+    const left = Math.max(0, Math.ceil(d.dawn - d.t));
+    g.fillStyle = '#0b060acc'; g.fillRect(0, 0, W, 26);
+    g.fillStyle = '#f6efe3'; g.font = '700 13px system-ui'; g.textAlign = 'left';
+    g.fillText('☀ Dawn in ' + left + ' s', 8, 18);
+    g.textAlign = 'right'; g.fillText('Caught ' + d.c + ' · keeping ' + d.k + ' of ' + d.st, W - 8, 18);
+    if (Date.now() < cam.noteUntil) {
+      g.fillStyle = '#0b060ae6'; g.fillRect(0, H - 30, W, 30);
+      g.fillStyle = '#ffe2a8'; g.textAlign = 'center'; g.font = '700 12px system-ui'; g.fillText(cam.note, W / 2, H - 11);
+      setTimeout(drawCamSoon, 400);
+    }
+  }
+  function camAct(kind, x, z) {
+    if (Date.now() - cam.lastAct < CAM_GAP_MS) return;
+    cam.lastAct = Date.now();
+    room.raw({ type: 'cam-act', kind, target: cam.target, x, z });
+    render();
+    setTimeout(render, CAM_GAP_MS + 50);
+  }
+  function camPanel(st) {
+    const owed = st.santa.seats.filter(p => !st.santa.done.includes(p));
+    if (!owed.length || owed.includes(seat)) return null;
+    if (!owed.includes(cam.target)) cam.target = owed[0];
+    if (!cam.canvas) {
+      cam.canvas = el('canvas', { width: 360, height: 240, class: 'santa-cam', 'data-ui': 'santa-cam', 'aria-label': 'Santa Cam: a map of the hallway from above, with the player and Santa' });
+      cam.canvas.style.cssText = 'width:100%;max-width:360px;border-radius:8px;border:1px solid #bd925b88;display:block;margin:6px auto;touch-action:manipulation';
+      cam.canvas.addEventListener('click', e => {
+        const live = cam.seen[cam.target];
+        if (!live) return;
+        const b = cam.canvas.getBoundingClientRect(), d = live.d, W = cam.canvas.width, H = cam.canvas.height;
+        const x = ((e.clientX - b.left) / b.width * W - W / 2) / (W * 0.36) * 3.4;
+        const z = d.pz - 3 + (1 - (e.clientY - b.top) / b.height) * 15;
+        camAct('bell', Math.max(-2.3, Math.min(2.3, x)), z);
+      });
+    }
+    const wait = Math.max(0, Math.ceil((cam.lastAct + CAM_GAP_MS - Date.now()) / 1000));
+    const spent = st.santa.fees?.[seat] || 0, full = spent + CAM_FEE > CAM_FEE_CAP;
+    const picks = owed.length > 1 ? el('div', { class: 'row' }, owed.map(p => el('button', { type: 'button', class: 'button secondary', 'aria-pressed': String(p === cam.target),
+      text: seatSymbol(p) + ' ' + (st.seats.find(x => x.seat === p)?.name || 'Someone'), on: { click: () => { cam.target = p; render(); } } }))) : null;
+    const distract = el('button', { type: 'button', class: 'button', 'data-action': 'cam-distract', text: wait ? 'Distract Santa · ' + wait + ' s' : 'Distract Santa · ' + CAM_FEE + ' ◆',
+      on: { click: () => camAct('distract', 0, 0) } });
+    distract.disabled = !!wait || full;
+    if (distract.disabled) distract.style.cssText = 'background:#3d3530;color:#f6efe3;border-color:#6b5a4a';   // readable while waiting (AA)
+    setTimeout(drawCamSoon, 0);
+    return el('div', { class: 'santa-cam-panel', 'data-ui': 'santa-cam-panel' }, [
+      el('h3', { text: 'Santa Cam' }),
+      picks,
+      cam.canvas,
+      el('p', { class: 'small', text: full ? 'You’ve spent ' + spent + ' ◆ on Santa Cam this trip, the most there is.' : wait ? 'Next Santa Cam action in ' + wait + ' s.'
+        : 'Tap the hallway to ring a bell there: Santa goes to look. Or distract him for ' + CAM_DISTRACT_S + ' seconds. Either costs you ' + CAM_FEE + ' ◆, never them, and never changes their stake.' }),
+      el('div', { class: 'actions' }, [distract]),
+      spent ? el('p', { class: 'small', text: 'Spent on Santa Cam this trip: ' + spent + ' ◆.' }) : null
+    ]);
+  }
 
   function sendCookie() {
     const points = packCookie(loadCookie());
@@ -70,6 +179,7 @@ export function mountTable(room, box, ui) {
     offset = (st.now || Date.now()) - Date.now();
     const before = state;
     state = st;
+    applyCamFees(st);
     if (st.phase === 'voting' && before?.phase !== 'voting') ballot = null;
     if (st.last) applyShare(st.last);
     // The round is on: open the game (once per round).
@@ -385,6 +495,7 @@ export function mountTable(room, box, ui) {
         owed ? null : el('span', { 'data-deadline': state.santa.deadline, text: left(state.santa.deadline) + ' s' }), owed ? null : '.']));
       if (owed) wrap.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'button xg-glow', 'data-glow': 'next', 'data-action': 'go-santa',
         text: 'Go to Santa After Hours', on: { click: () => goToSanta(state) } })]));
+      else { const panel = camPanel(state); if (panel) wrap.append(panel); }
     } else if (isHost()) {
       wrap.append(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'button xg-glow', 'data-glow': 'next', 'data-action': 'vote-open',
         text: 'Start the next vote', on: { click: () => room.raw({ type: 'vote-open' }) } })]));

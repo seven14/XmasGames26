@@ -298,6 +298,9 @@ function step(dt) {
   else if (focus === null) { S.hiddenTime = 0; if ($('#random').checked) S.budget -= dt; }
   else { S.hiddenTime = 0; S.sightTime += dt; }
   const checking = S.hiddenTime > GOAL.suspicious;
+  // Santa Cam: a watcher distracted him, so he stands still and stops watching.
+  const distracted = time < (S.distractUntil || 0);
+  if (distracted) S.sightTime = 0;
   const chasing = focus !== null && S.sightTime >= N.notice;
   if (chasing && !wasChasing && effectsOn) audio.cue('laugh', Math.min(1, 0.5 + look.decay * 0.3 + L * 0.1));
   if (!wasChasing && S.sightTime > 0 && S.sightTime - dt <= 0 && effectsOn) audio.tone('sawtooth', 65.4, 0, 0.55, 0.12, { cutoff: 490, bus: audio.musicBus, glideTo: 62 });
@@ -319,7 +322,16 @@ function step(dt) {
   if (!S.emote && !chasing && time >= S.nextEmote && !reducedMotion.matches) startEmote();
 
   const ox = S.santa.x, oz = S.santa.z;
-  if (S.emote) {
+  const lure = S.lure && time < S.lure.until ? S.lure : null;
+  if (distracted) {
+    // Stood still by a watcher's distraction.
+  } else if (lure && !chasing) {
+    // Santa Cam: a watcher rang a bell, and he goes to look.
+    const nsx = toward(S.santa.x, lure.x, dt * 2.4 * HARDER.patrol);
+    const nsz = toward(S.santa.z, Math.max(lure.z, S.player.z + N.catchDepth + 0.3), dt * 2.6 * HARDER.patrol);
+    if (!blockedAt(nsx, S.santa.z, boxes, 0.26)) S.santa.x = nsx;
+    if (!blockedAt(S.santa.x, nsz, boxes, 0.26)) S.santa.z = nsz;
+  } else if (S.emote) {
     // He can't resist the beat: he dances on the spot and stops watching.
     S.sightTime = Math.max(0, S.sightTime - dt * 2);
   } else if (chasing) {
@@ -442,11 +454,44 @@ function tick(now) {
     } else {
       step(dt);
     }
+    camSend();
     updateMusic();
   }
   render();
   requestAnimationFrame(tick);
 }
+
+// ---------- Santa Cam (at a table) ----------
+// The others at the table watch a live map of this hallway and can ring a
+// bell (Santa goes to look) or distract him (he stops for 3 seconds). It
+// costs them naughty points, never you, and never changes your stake.
+const SEAT_SHAPES = ['●', '▲', '■', '◆'];
+let camAt = 0, camNoteUntil = 0;
+function camSend() {
+  if (!XG?.camOn || !running || performance.now() - camAt < 200) return;
+  camAt = performance.now();
+  XG.cam({ px: +S.player.x.toFixed(2), pz: +S.player.z.toFixed(2), sx: +S.santa.x.toFixed(2), sz: +S.santa.z.toFixed(2),
+    t: +runTime.toFixed(1), dawn: GOAL.dawn, c: S.catches, ch: S.sightTime >= N.notice ? 1 : 0, h: S.hidden ? 1 : 0, st: stake, k: kept() });
+}
+function camNote(text) {
+  const n = $('#cam-note');
+  if (!n) return;
+  n.textContent = text; n.hidden = false;
+  camNoteUntil = performance.now() + 3200;
+  setTimeout(() => { if (performance.now() >= camNoteUntil) n.hidden = true; }, 3300);
+}
+XG?.on?.('cam-act', ({ kind, from, name, x, z }) => {
+  if (finished || !started) return;
+  const who = (SEAT_SHAPES[from] || '') + ' ' + (name || 'Someone');
+  if (kind === 'distract') {
+    S.distractUntil = time + 3;
+    camNote(who + ' distracted Santa. He stops for 3 seconds.');
+  } else if (kind === 'bell') {
+    S.lure = { x: clamp(Number(x) || 0, -2.3, 2.3), z: Number(z) || S.player.z + N.patrolDepth, until: time + 4 };
+    if (effectsOn) audio.cue('jingle');
+    camNote(who + ' rang a bell in your hallway. Santa goes to look.');
+  }
+});
 
 // ---------- results ----------
 function kept() {
@@ -648,4 +693,4 @@ if (framed) {
     onRestart: () => { reset(); finished = false; }
   });
 }
-window.__sah = { S, GOAL, HARDER, level, kept, finish, setFocus: v => { focus = v; } }; // QA hooks
+window.__sah = { S, GOAL, HARDER, level, kept, finish, setFocus: v => { focus = v; }, cover };  // QA hooks
