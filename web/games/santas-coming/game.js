@@ -29,6 +29,10 @@ const AT_TABLE = !!TABLE && TABLE.game === 'santas-coming';
 const ARENA = { round: 240, doorAt: 60, shift: 45, warn: 3, posHz: 8, snitchGap: 10, snitchPay: 50, snitchWindow: 12, speedUp: .05, stale: 3, gone: 15 };
 const ARENA_START = [[-5, 0, -5.6], [5, 0, -5.6], [-5, 0, 6], [5, 0, 6]];   // the foyer's corners
 const SYM = ['●', '▲', '■', '◆'];
+// The Heist (Family Effort): a team bell quota opens the door, caught elves
+// wait in Santa's sack for a rescue. The other modes have Snitches.
+const HEIST = AT_TABLE && TABLE.mode === 'effort';
+const HEIST_QUOTA = 3, RESCUE_SECONDS = 3;   // bells per player; seconds at the sack to free someone
 const arena = { seats: [], order: [], names: {}, status: {}, elves: new Map(), cycle: [], me: 0 };
 // Where the room objectives are: room, spot, how close counts.
 const SPOTS = { cookie: { room: 5, p: [.5, 0, 1], r: 1.75 }, list: { room: 3, p: [-3, 0, -4.4], r: 1.35 }, sack: { room: 4, p: [0, 0, 0], r: 2.45 } };
@@ -750,7 +754,8 @@ function arenaReset(){
   arena.elves=new Map();
   for(const s of arena.seats)if(s!==arena.me)arena.elves.set(s,{seat:s,room:0,p:ARENA_START[arena.seats.indexOf(s)%4].slice(),tp:null,yaw:0,sprint:false,seen:0,stride:0});
   arena.cycle=rooms.map(()=>0);
-  Object.assign(arena,{pendingBell:-1,pendingAt:0,sent:0,snitchReady:0,rung:{},catching:{},snitchPays:0,ended:false,warned:-1,runner:null,santaAt:0,santaTo:null,outAt:null});
+  Object.assign(arena,{pendingBell:-1,pendingAt:0,sent:0,snitchReady:0,rung:{},catching:{},snitchPays:0,ended:false,warned:-1,runner:null,santaAt:0,santaTo:null,outAt:null,
+    teamBells:0,quota:HEIST_QUOTA*arena.seats.length,rescueT:0,rescueJingle:0,creaks:0,loudUntil:0,bump:false,bumpBlock:null,lure:null,earned:0});
   const start=ARENA_START[arena.seats.indexOf(arena.me)%4];
   Object.assign(player,{room:0,p:clearOf(0,start,.3),yaw:Math.atan2(-start[0],start[2])});
   Object.assign(santa,{room:4,p:clearOf(4,[3.6,0,3.6],.35),yaw:-Math.PI*.75,alert:0,route:0,last:null,wait:0,
@@ -761,9 +766,11 @@ function arenaReset(){
   game.time=arenaClock();
   game.route=Math.floor(game.time/ARENA.shift);
   $('objectives').hidden=true;$('roster').hidden=false;
+  if(HEIST)$('bells').previousElementSibling.textContent='Team bells';
   $('clockStat').hidden=false;
   paintArena();
-  say('Last Elf Standing: ring the most bells, then get out. The door opens at one minute.',4);
+  say(HEIST?`The Heist: ring ${arena.quota} bells as a team, then everyone gets out. Caught elves wait in Santa’s sack.`
+    :'Last Elf Standing: ring the most bells, then get out. The door opens at one minute.',4);
 }
 // Which phone runs Santa: the host, or the next seat if the host goes quiet.
 function arenaRunner(){
@@ -818,6 +825,13 @@ function arenaCatch(seat,why){
 }
 function arenaTakeBell(room){
   if(arena.pendingBell===room&&performance.now()-arena.pendingAt<1500)return;
+  if(arena.bumpBlock&&arena.bumpBlock.room===room&&game.time<arena.bumpBlock.until)return;
+  if(arena.bump){
+    // Bell Bump: this pickup is knocked back into place; try again in a moment.
+    arena.bump=false;arena.bumpBlock={room,until:game.time+2};
+    audio?.stinger();say('Bell Bump! The bell slipped back onto its stand. Try again in 2 seconds.',2.6);
+    return;
+  }
   arena.pendingBell=room;arena.pendingAt=performance.now();
   XG.act({k:'bell',room,c:arena.cycle[room],m:Math.round(game.mult*10)});
 }
@@ -827,7 +841,7 @@ function arenaEscape(){
   XG.act({k:'out'});
 }
 function arenaSnitch(){
-  if(arena.status[arena.me]!=='caught'||game.time<arena.snitchReady)return;
+  if(HEIST||arena.status[arena.me]!=='caught'||game.time<arena.snitchReady)return;
   const target=arenaSnitchTarget();
   if(target==null){say('No elf close enough to snitch on. Find one in this room.',2.2);return;}
   arena.snitchReady=game.time+ARENA.snitchGap;
@@ -851,11 +865,14 @@ function arenaAct({from,data}){
     if(arena.pendingBell===room&&from===arena.me)arena.pendingBell=-1;
     if(!rooms[room]||found[room]||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
     found[room]=true;arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
+    arena.teamBells++;
+    if(HEIST&&arena.teamBells===arena.quota)say(arenaElapsed()<ARENA.doorAt?'Team quota reached. The front door opens at one minute.':'Team quota reached. The front door is open: everyone out!',3.2);
     if(from===arena.me){
       game.bells++;
+      if(game.bells%2===0)XG.earn?.();   // a trick, in White Elephant Rules or for the Secret Grinch
       const earned=Math.round(BELL*clamp((data.m|0)/10,1,5));
       game.score+=earned;audio?.pickup();emitScore();
-      say(`+${earned.toLocaleString()}`+(game.bells===3?(arenaElapsed()<ARENA.doorAt?' · Three bells. The door opens at one minute.':' · Three bells. The front door is open to you.'):''));
+      if(!HEIST||arena.teamBells!==arena.quota)say(`+${earned.toLocaleString()}`+(!HEIST&&game.bells===3?(arenaElapsed()<ARENA.doorAt?' · Three bells. The door opens at one minute.':' · Three bells. The front door is open to you.'):''));
     }else{
       if(player.room===room)say(arenaName(from)+' took this room’s bell.',2);
       arena.bells=arena.bells||{};arena.bells[from]=(arena.bells[from]||0)+1;
@@ -863,21 +880,41 @@ function arenaAct({from,data}){
   }else if(k==='catch'){
     const seat=data.seat|0;
     if(arena.status[seat]!=='in')return;
-    arena.status[seat]='caught';
+    arena.status[seat]=HEIST?'sacked':'caught';
     if(data.by===arena.me&&seat!==arena.me){
       arena.snitchPays++;game.score+=ARENA.snitchPay;emitScore();
       say(`Your Snitch Bell got ${arenaName(seat)} caught · +${ARENA.snitchPay}`,3);
     }
-    if(seat===arena.me){
+    if(seat===arena.me&&HEIST){
+      audio?.stinger();
+      Object.assign(player,{room:4,p:[0,0,2.25],yaw:Math.PI,v:[0,0,0]});
+      say('Santa stuffed you in his sack. A teammate can free you by standing at the sack for 3 seconds.',4.5);
+    }else if(HEIST)say(arenaName(seat)+' is in Santa’s sack. Stand at the sack in the Sack Room for 3 seconds to free them.',3.5);
+    else if(seat===arena.me){
       game.caught=true;audio?.stinger();emitScore();
       arena.snitchReady=game.time+3;
       say(data.why==='composure'?'Composure lost. You’re a Snitch now: ring a Snitch Bell near an elf to send Santa after them.':'Santa caught you. You’re a Snitch now: ring a Snitch Bell near an elf to send Santa after them.',4.5);
     }else say(arenaName(seat)+(data.why==='composure'?' lost their composure.':' was caught by Santa.')+' They’re a Snitch now.',3);
     santa.alert=0;santa.last=null;
+  }else if(k==='free'){
+    const seat=data.seat|0;
+    if(!HEIST||arena.status[seat]!=='sacked'||arena.status[from]!=='in')return;
+    arena.status[seat]='in';arena.catching[seat]=game.time+1.5;   // a moment's grace to get away
+    if(seat===arena.me){game.composure=1;audio?.pickup();say(arenaName(from)+' got you out of the sack. Run!',3);}
+    else if(from===arena.me){arena.rescues=(arena.rescues||0)+1;say('You freed '+arenaName(seat)+'.',2.6);}
+    else say(arenaName(from)+' freed '+arenaName(seat)+' from the sack.',2.6);
+  }else if(k==='lure'){
+    // A Snitch Bell trick or a rescue at the sack: the phone running Santa sends him there.
+    const room=clamp(data.room|0,0,rooms.length-1),p=[Number(data.x)||0,0,Number(data.z)||0];
+    if(arena.runner===arena.me){santa.alert=4.5;santa.last={room,p};}
+    if(room===player.room&&from!==arena.me)audio?.jingle(0,.8);
   }else if(k==='out'){
     if(arena.status[from]!=='in')return;
     arena.status[from]='out';
-    if(from===arena.me){
+    if(HEIST){
+      if(from===arena.me)say('You’re out. The escape bonus pays only if the whole team gets out.',3.6);
+      else say(arenaName(from)+' is out the front door.',2.6);
+    }else if(from===arena.me){
       game.escapeBonus=ESCAPE_BONUS;game.score+=ESCAPE_BONUS;emitScore();
       say(`You escaped · +${ESCAPE_BONUS}. You can watch the others until the round ends.`,4);
     }else say(arenaName(from)+' escaped through the front door.',3);
@@ -890,6 +927,19 @@ function arenaAct({from,data}){
     say(target===arena.me?arenaName(from)+' rang a Snitch Bell on you. Santa is coming.':arenaName(from)+' rang a Snitch Bell on '+arenaName(target)+'.',3);
   }
   paintArena();
+}
+// White Elephant Rules tricks (and the Secret Grinch's in The Heist), landing on this phone.
+function arenaTrick({id}){
+  if(!AT_TABLE||arena.ended||game.mode!=='playing')return;
+  if(id==='snitchbell'){
+    say('Snitch Bell! A bell is ringing right next to you, and Santa is on his way.',3);
+    audio?.jingle(0,1);
+    XG.act({k:'lure',room:player.room,x:+player.p[0].toFixed(2),z:+player.p[2].toFixed(2)});
+  }else if(id==='creaky'){
+    arena.creaks=3;say('Creaky Board! Your next 3 steps creak as loud as a sprint.',3);
+  }else if(id==='bump'){
+    arena.bump=true;say('Bell Bump! Your next bell will slip back onto its stand.',3);
+  }
 }
 function arenaPos({from,data}){
   if(!AT_TABLE||!data||from===arena.me)return;
@@ -928,14 +978,28 @@ function arenaStep(dt,running){
   }
   if(now-arena.sent>1000/ARENA.posHz){
     arena.sent=now;
-    const d={r:player.room,x:+player.p[0].toFixed(2),z:+player.p[2].toFixed(2),y:+player.yaw.toFixed(2),sp:running?1:0};
+    const d={r:player.room,x:+player.p[0].toFixed(2),z:+player.p[2].toFixed(2),y:+player.yaw.toFixed(2),sp:running||game.time<arena.loudUntil?1:0};
     if(arena.runner===arena.me)d.s=[santa.room,+santa.p[0].toFixed(2),+santa.p[2].toFixed(2),+santa.yaw.toFixed(2),+santa.alert.toFixed(1)];
     XG.pos?.(d);
+  }
+  // The Heist: stand at the sack for 3 seconds to free whoever is in it.
+  // The sack jingles the whole time, and Santa hears it from anywhere.
+  if(HEIST){
+    const sacked=arena.seats.filter(x=>arena.status[x]==='sacked');
+    if(arena.status[arena.me]==='in'&&sacked.length&&near(SPOTS.sack)){
+      if(arena.rescueT===0){
+        say('Freeing '+arenaName(sacked[0])+'… hold still. The sack is jingling.',RESCUE_SECONDS);
+        XG.act({k:'lure',room:4,x:+player.p[0].toFixed(2),z:+player.p[2].toFixed(2)});
+      }
+      arena.rescueT+=dt;arena.loudUntil=game.time+.5;
+      if(game.time>arena.rescueJingle){audio?.jingle(0,1);arena.rescueJingle=game.time+.4;}
+      if(arena.rescueT>=RESCUE_SECONDS){arena.rescueT=0;XG.act({k:'free',seat:sacked[0]});}
+    }else arena.rescueT=0;
   }
   const left=Math.max(0,Math.ceil(ARENA.round-t));
   $('clock').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
   const btn=$('snitch');
-  if(arena.status[arena.me]==='caught'){
+  if(!HEIST&&arena.status[arena.me]==='caught'){
     btn.hidden=false;
     const wait=Math.ceil(arena.snitchReady-game.time);
     btn.disabled=wait>0;
@@ -946,13 +1010,13 @@ function arenaStep(dt,running){
 function paintArena(){
   const me=arena.status[arena.me];
   document.body.dataset.ghost=me==='caught'?'snitch':me==='out'?'out':'';
-  $('ghostTag').textContent=me==='caught'?'SNITCH · Santa can’t see you':me==='out'?'ESCAPED · watching':'';
+  $('ghostTag').textContent=me==='caught'?'SNITCH · Santa can’t see you':me==='out'?'ESCAPED · watching':me==='sacked'?'IN THE SACK · wait for a rescue':'';
   $('ghostTag').hidden=me==='in';
   $('roster').replaceChildren(...arena.seats.map(s=>{
     const li=document.createElement('li');
     const st=arena.status[s];
     li.dataset.state=st;
-    li.textContent=SYM[s]+' '+(s===arena.me?'You':arena.names[s]||'Someone')+' · '+(st==='in'?'inside':st==='out'?'escaped':st==='caught'?'Snitch':'left');
+    li.textContent=SYM[s]+' '+(s===arena.me?'You':arena.names[s]||'Someone')+' · '+(st==='in'?'inside':st==='out'?'escaped':st==='caught'?'Snitch':st==='sacked'?'in the sack':'left');
     return li;
   }));
 }
@@ -961,28 +1025,33 @@ function arenaEnd(){
   arena.ended=true;game.ended=true;
   const st=arena.status[arena.me];
   const win=st==='out';
-  // An elf still inside at the end counts as caught.
-  if(st==='in'){game.caught=true;arena.status[arena.me]='caught';}
+  // An elf still inside (or in the sack) at the end counts as caught.
+  if(st==='in'||st==='sacked'){game.caught=true;arena.status[arena.me]='caught';}
+  // The Heist pays the escape bonus to everyone, only if everyone got out.
+  const teamOut=HEIST&&arena.seats.every(x=>arena.status[x]==='out'||arena.status[x]==='gone');
+  if(teamOut){game.escapeBonus=ESCAPE_BONUS;game.score+=ESCAPE_BONUS;emitScore();}
   game.mode=win?'escaped':'caught';
   clearControls();
   if(document.pointerLockElement===canvas)document.exitPointerLock();
   audio?.set(0,false);
   $('snitch').hidden=true;
-  const reason=win?'Escaped':st==='in'?'Still inside at the bell':'Caught';
+  const reason=win?'Escaped':st==='in'?'Still inside at the bell':st==='sacked'?'Still in the sack':'Caught';
   XG?.end({
     nice:Math.min(1000,game.score),
     naughty:naughty(),
     title:win?'You escaped.':'Ho, ho, no.',
-    summary:win?'Out the front door with '+game.bells+' bells.':reason+'. Santa kept you for the night.',
+    summary:HEIST?(teamOut?'The whole team got out. Santa is counting his bells.':win?'You got out, but not everyone did, so no escape bonus.':reason+'. Santa kept you for the night.')
+      :win?'Out the front door with '+game.bells+' bells.':reason+'. Santa kept you for the night.',
     lines:[
       ['Outcome',reason],
       ['Golden Bells',String(game.bells)],
-      ...(win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
+      ...(HEIST?[['Team bells',arena.teamBells+' of '+arena.quota],['Escape bonus',teamOut?'+'+ESCAPE_BONUS.toLocaleString()+' (the whole team got out)':'none (not everyone got out)'],...(arena.rescues?[['Elves you freed',String(arena.rescues)]]:[])]
+        :win?[['Escape bonus','+'+ESCAPE_BONUS.toLocaleString()]]:[]),
       ...(arena.snitchPays?[['Snitch Bells that landed',arena.snitchPays+' · +'+arena.snitchPays*ARENA.snitchPay]]:[]),
       ['★ Nice points',game.score.toLocaleString()],
       ['Traps sprung',String(game.traps)]
     ],
-    details:{gameId:'santas-coming',difficulty:'manor',table:'last-elf',outcome:win?'escaped':'caught',reason,failed:!win,
+    details:{gameId:'santas-coming',difficulty:'manor',table:HEIST?'heist':'last-elf',teamBells:arena.teamBells,rescues:arena.rescues||0,outcome:win?'escaped':'caught',reason,failed:!win,
       bells:game.bells,traps:game.traps,snitched:arena.snitchPays,elapsedMs:Math.round(game.time*1000),bestPossible:1000}
   });
 }
@@ -1277,6 +1346,7 @@ function simulation(dt){
   const ease=1-Math.exp(-dt*15);
   player.v=add(player.v,scale(sub(v,player.v),ease));
   const before=player.p,oldRoom=player.room;
+  if(AT_TABLE&&arena.status[arena.me]==='sacked')player.v=[0,0,0];
   moveActor(player,dt,running);
   if(oldRoom!==player.room&&oldRoom===santa.room&&santa.alert>0&&
     Math.hypot(...sub(before,santa.p))<12&&visible(oldRoom,before,santa.p)){
@@ -1288,6 +1358,7 @@ function simulation(dt){
     game.stride+=dt*(running?17:10);
     if(game.time>=game.step){
       if(running){audio?.foot();heard=true;}
+      else if(AT_TABLE&&arena.creaks>0){arena.creaks--;audio?.foot();heard=true;arena.loudUntil=game.time+.6;if(!arena.creaks)say('The floorboards settle down.',1.6);}
       game.step=game.time+(running?.27:.43);
     }
   }else game.step=Math.min(game.step,game.time+.10);
@@ -1348,21 +1419,21 @@ function simulation(dt){
     audio?.stinger();
     if(santa.room===1){santa.alert=4.5;santa.last={room:1,p:player.p.slice()};}
   }
-  if(AT_TABLE)game.unlocked=game.bells>=3&&arenaElapsed()>=ARENA.doorAt;
+  if(AT_TABLE)game.unlocked=arenaElapsed()>=ARENA.doorAt&&(HEIST?arena.teamBells>=arena.quota:game.bells>=3);
   if(!ghost&&nearDoor(front)){
     if(game.unlocked){
       if(game.exitAt===null){game.exitAt=game.time;audio?.pickup();}
       if(game.time-game.exitAt>.44&&nearDoor(front,.66)){if(AT_TABLE)arenaEscape();else finish(true);}
     }else if(game.time-game.doorHint>3.5){
       game.doorHint=game.time;
-      say(AT_TABLE?(arenaElapsed()<ARENA.doorAt?'The front door opens at the one minute mark.':'The front door needs three Golden Bells.')
+      say(AT_TABLE?(arenaElapsed()<ARENA.doorAt?'The front door opens at the one minute mark.':HEIST?`The front door needs ${arena.quota} bells from the team. ${arena.teamBells} so far.`:'The front door needs three Golden Bells.')
         :game.bells>=3?'The front door needs one objective done too.':'The front door needs three Golden Bells and one objective.');
     }
   }
   if(game.time>game.notice)$('notice').style.opacity='0';
   $('score').textContent=game.score.toLocaleString();
   $('mult').textContent=game.mult.toFixed(1)+'×';
-  $('bells').textContent=game.unlocked?game.bells+' · open':Math.min(game.bells,3)+'/3';
+  $('bells').textContent=HEIST?arena.teamBells+'/'+arena.quota+(game.unlocked?' · open':''):game.unlocked?game.bells+' · open':Math.min(game.bells,3)+'/3';
   $('fill').style.transform='scaleX('+game.composure+')';
   $('track').setAttribute('aria-valuenow',Math.round(game.composure*100));
 }
@@ -1728,7 +1799,9 @@ if(framed){
         c.restore();
       }
     },
-    tableNote:()=>'Last Elf Standing: everyone is in the same manor with one Santa. Ring the most bells; the front door opens at one minute for anyone with 3 bells. Caught elves come back as Snitches and can ring a Snitch Bell near a living elf (50 points if Santa catches them). The manor rearranges for everyone every 45 seconds. 4 minutes.',
+    tableNote:t=>t.mode==='effort'?`The Heist: one team, one manor, one Santa. Ring ${HEIST_QUOTA} bells per player between you; then the front door opens (not before one minute) and everyone has to get out for the 300 escape bonus. A caught elf waits in Santa’s sack in the Sack Room: stand at the sack for 3 seconds to free them, but it jingles. 4 minutes.`
+      :t.mode==='sabotage'?'Last Elf Standing with tricks: every 2 bells you ring earns a trick (Snitch Bell, Creaky Board, Bell Bump). Ring the most bells; the door opens at one minute for anyone with 3 bells. Caught elves come back as Snitches. 4 minutes.'
+      :'Last Elf Standing: everyone is in the same manor with one Santa. Ring the most bells; the front door opens at one minute for anyone with 3 bells. Caught elves come back as Snitches and can ring a Snitch Bell near a living elf (50 points if Santa catches them). The manor rearranges for everyone every 45 seconds. 4 minutes.',
     onPrime:()=>startAudio(),
     onStart:()=>enter(),
     onPause:()=>{
@@ -1742,7 +1815,7 @@ if(framed){
     },
     onRestart:()=>{ game.mode='title';$('screen').hidden=true; }
   });
-  if(AT_TABLE){XG.on('act',arenaAct);XG.on('pos',arenaPos);}
+  if(AT_TABLE){XG.on('act',arenaAct);XG.on('pos',arenaPos);XG.on('trick',arenaTrick);}
 }
 const SKIP_TEXT='Santa’s Coming runs on WebGPU, and this phone’s browser has never heard of it. Santa has, though. He is disappointed.';
 try{
@@ -1762,4 +1835,4 @@ try{
     if(pendingStart||!framed){pendingStart=false;if(!framed){$('panel').hidden=false;$('start').onclick=enter;}else enter();}
   }
 }catch(error){fail(error);}
-window.__sc={player,game,rooms,santa,controls,simulation,reset,arena,arenaRunner}; // QA hooks
+window.__sc={player,game,rooms,santa,controls,simulation,reset,arena,arenaRunner,arenaTrick}; // QA hooks
