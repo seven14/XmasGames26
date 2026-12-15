@@ -403,6 +403,8 @@
         // Shown now, lands at landsAt on the Room's clock.
         var lands = m.landsAt - offset;
         call('incoming', m, lands);
+        // The game hears it too, so it can offer a counter before it lands.
+        fire('incoming', { id: m.trick.id, name: m.trick.name, from: m.from, at: m.landsAt, lands: lands });
         setTimeout(function () { landTrick(m); }, Math.max(0, lands - Date.now()));
         return;
       }
@@ -413,7 +415,7 @@
     }
     function landTrick(m) {
       if (pending) return;   // finished already
-      var info = { id: m.trick.id, name: m.trick.name, from: m.from, bounced: !!m.bounced };
+      var info = { id: m.trick.id, name: m.trick.name, from: m.from, bounced: !!m.bounced, at: m.landsAt };
       // Fogged Glasses works on any game: everything but the frame blurs.
       if (info.id === 'fog') {
         var nodes = Array.prototype.filter.call(document.body.children, function (n) { return n.getAttribute('data-ui') !== 'frame'; });

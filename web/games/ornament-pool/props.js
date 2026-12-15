@@ -67,10 +67,10 @@ export class Props {
     }
   }
   // A flat ring on the floor (the Penalty Box line).
-  ring(cx, cz, inner, outer, color, pattern = 0, segments = 40) {
+  ring(cx, cz, inner, outer, color, pattern = 0, segments = 40, y = .012) {
     for (let i = 0; i < segments; i++) {
       const a = i * Math.PI * 2 / segments, b = (i + 1) * Math.PI * 2 / segments;
-      const p = (angle, r) => [cx + Math.cos(angle) * r, .012, cz + Math.sin(angle) * r];
+      const p = (angle, r) => [cx + Math.cos(angle) * r, y, cz + Math.sin(angle) * r];
       this.quad(p(a, inner), p(b, inner), p(b, outer), p(a, outer), [0, 1, 0], color, pattern);
     }
   }
