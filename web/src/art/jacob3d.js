@@ -337,7 +337,6 @@ export function buildJacob(sink, pose = {}, root = IDENT, detail = 2) {
     rig.at([0, hipY, 0], [J.lean, J.twist, 0], () => {
       // tunic: narrow waist, barrel chest, wide shoulders, one smooth shell
       rig.lathe([[0.1, 0.0], [0.103, 0.07], [0.125, 0.15], [0.152, 0.22], [0.15, 0.275], [0.115, 0.31], [0.06, 0.325], [0, 0.33]], C.suit, seg);
-      for (const s of [-1, 1]) rig.orb(s * 0.062, 0.21, 0.078, 0.07, 0.052, 0.06, C.suit, 1);
       rig.torus(0.104, 0.02, C.trim, 0.0); // cream hem
       rig.lathe([[0.1, 0.085], [0.106, 0.09], [0.106, 0.125], [0.1, 0.13]], C.belt, seg);
       rig.orb(0, 0.107, 0.104, 0.034, 0.028, 0.012, C.buckle, 0.6);
