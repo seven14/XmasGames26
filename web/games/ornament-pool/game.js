@@ -2,13 +2,14 @@
 
 import { Pen } from '../../src/art/kit.js';
 import { SantaPuppet, dancePose } from '../../src/art/santa.js';
+import { Props, PROP_STRIDE, present, coalBin, pipeSign, roomba as drawRoomba, elf } from './props.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
 const IDS = ['trees-company', 'double-the-baubles', 'catch-me-if-yule-can', 'merry-little-meltdown'];
 const LABELS = ['Tree’s Company', 'Double the Baubles', 'Catch Me If Yule Can', 'Have Yourself a Merry Little Meltdown'];
 // Naughty: 15 per ornament thrown into the wrong pipe.
-const NAUGHTY = { perWrong: 15, cap: 500 };
+const NAUGHTY = { perWrong: 15, cap: 500 };   // also per fake thrown in a pipe
 let wrongPipes = 0, muted = !!XG?.context?.settings?.muted;
 XG?.on('mute', m => { muted = m; if (m) audio?.suspend?.(); else audio?.resume?.().catch(() => {}); });
 const SYMBOLS = ['◆', '▲', '★', '☾', '♪', '✻'];
@@ -36,6 +37,7 @@ const difficulties = [
 // Points are ★ list points: clearing the pit is worth about 300, 600, 800 or 1000 by difficulty.
 const POINTS_PER_SORT = 10;
 const MAX_COUNT = Math.max(...difficulties.map(level => level.count));
+const RING = 2.15;
 const difficulty = document.querySelector('#difficulty');
 const difficultyDetails = document.querySelector('#difficulty-details');
 const daylightNode = document.querySelector('#daylight');
@@ -54,7 +56,30 @@ const floorBanner = document.querySelector('#floor-banner');
 const floorWord = document.querySelector('#floor-word');
 const floorSymbol = document.querySelector('#floor-symbol');
 const floorDetail = document.querySelector('#floor-detail');
-const powerNames = ['Sprint', 'Sticky Feet', 'Lucky Shot'];
+// Power-ups arrive as presents in the pit; walk into one to open it.
+// Double Stuffing is not timed: it doubles your next 3 sorts.
+const powerNames = ['Sprint', 'Sticky Feet', 'Lucky Shot', 'Magnet Mitts', 'Double Stuffing'];
+const powerSymbols = ['»', '⚓', '◎', '⊂⊃', '×2'];
+const powerDetails = ['Run faster for 9 s', 'Ice and mud can’t slow you for 9 s', 'Wide throw help to the right pipe for 9 s', 'Grab from twice as far for 9 s', 'Your next 3 sorts count double'];
+const PRESENT_LIFE = 15;
+// Fake ornaments (the two hardest levels): matte, cracked, with a black cap.
+// They go in the Coal Bin for 5; in a pipe they clog it for 3 s and cost 15 ◆.
+const FAKES = [0, 0, 3, 6];
+const FAKE_POINTS = 5;
+const MAX_BALLS = 80 + 6;
+const G = 9.81;
+let gravity = G;
+const BIN = {x: 0, z: -(8.2 - .8), r: .58, h: .62};
+// Hazards: one at a time, every 25 to 40 s, from the level they're listed at (0 = first level).
+const HAZARDS = {
+  out: {name: 'Out of Order', symbol: '🚫', from: 0, seconds: 5, detail: 'One pipe is shut. Ornaments bounce off it.'},
+  gust: {name: 'Gust', symbol: '➤', from: 1, seconds: 6, detail: 'Wind pushes flying ornaments.'},
+  roomba: {name: 'Rogue Roomba', symbol: '◉', from: 1, seconds: 12, detail: 'A robot vacuum is loose in the pit.'},
+  size: {name: 'Size Swap', symbol: '↕', from: 1, seconds: 8, detail: ''},
+  float: {name: 'Eggnog Float', symbol: '☁', from: 2, seconds: 6, detail: 'Low gravity. Throws fly higher.'},
+  shuffle: {name: 'Pipe Shuffle', symbol: '↻', from: 2, seconds: 2.2, detail: 'The pipes turn one place round.'},
+  tilt: {name: 'Tilt', symbol: '↘', from: 3, seconds: 6, detail: 'The pit tips. Loose ornaments roll downhill.'}
+};
 const scoreNode = document.querySelector('#score');
 const timerNode = document.querySelector('#timer');
 const floorNode = document.querySelector('#floor');
@@ -73,7 +98,7 @@ const pipes = names.map((name, index) => {
   label.firstChild.textContent = SYMBOLS[index];
   label.append(name);
   labels.append(label);
-  return {index, name, x: Math.sin(angle) * 2.15, z: Math.cos(angle) * 2.15, label};
+  return {index, name, x: Math.sin(angle) * RING, z: Math.cos(angle) * RING, label, closedUntil: 0, closedWhy: ''};
 });
 const WALL = 1.22;
 const MAX_RADIUS = .37;
@@ -120,6 +145,11 @@ let clock = 0;
 let carried = null;
 let elapsed = 0, sorted = 0, points = 0, floor = 0, power = -1, powerEnd = 0;
 let nextPower = 0, warmUntil = 0, noticeUntil = 0, roundOver = false, nextSlop = 0;
+let doubleLeft = 0, doubled = 0, fakesBinned = 0, fakeClogs = 0, ringAngle = 0;
+const presents = [];
+let hazard = null, nextHazard = 0, roomba = null, jacob = null, sizeFactor = 1, sizeTarget = 1;
+const levelIndex = () => Math.max(0, difficulties.indexOf(level));
+const naughtyNow = () => Math.min(NAUGHTY.cap, (wrongPipes + fakeClogs) * NAUGHTY.perWrong);
 let floorBannerUntil = 0;
 let nextFlyby = 26;
 let flyby = null;
@@ -198,6 +228,7 @@ function updateFlyby() {
   if (!flyby) return;
   const t = elapsed - flyby.start;
   if (t >= 7.5) { flyby = null; return; }
+  if (t >= 3.75 && !flyby.dropped) { flyby.dropped = true; if (!presents.length && Math.random() < .5) dropPresent(true); }
   const along = (t - 3.75) * 10;
   const across = 23;
   const a = flyby.bearing;
@@ -245,10 +276,33 @@ function updateHud() {
   timerNode.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   floorNode.textContent = `${floorNames[floor]} · ${Math.ceil(FLOOR_SECONDS - elapsed % FLOOR_SECONDS)}s`;
   const warm = floor === 3 && warmUntil > elapsed ? ` · Warm ${Math.ceil(warmUntil - elapsed)}s` : '';
-  powerNode.textContent = (power >= 0 ? `${powerNames[power]} · ${Math.ceil(powerEnd - elapsed)}s` : 'No power-up') + warm;
+  const stuffing = doubleLeft ? `${power >= 0 ? ' · ' : ''}×2 Double Stuffing · ${doubleLeft} left` : '';
+  powerNode.textContent = (power >= 0 ? `${powerSymbols[power]} ${powerNames[power]} · ${Math.ceil(powerEnd - elapsed)}s` : doubleLeft ? '' : 'No power-up') + stuffing + warm;
   scoreNode.textContent = `${points} pts · ${sorted}/${level.count} sorted`;
-  const heldText = carried ? `Holding ${SYMBOLS[carried.colorIndex]} ${names[carried.colorIndex]}` : 'Empty hands';
+  const heldText = !carried ? 'Empty hands' : carried.fake ? 'Holding ✕ a FAKE · Coal Bin' : `Holding ${SYMBOLS[carried.colorIndex]} ${names[carried.colorIndex]}`;
   if (heldNode.textContent !== heldText) heldNode.textContent = heldText;
+  const hazardText = hazard ? `${HAZARDS[hazard.kind].symbol} ${hazardTitle()} · ${Math.max(1, Math.ceil(hazard.end - elapsed))}s` : '';
+  if (hazardNode.textContent !== hazardText) hazardNode.textContent = hazardText;
+  hazardNode.hidden = !hazard;
+}
+const hazardNode = document.querySelector('#hazard');
+const hazardBanner = document.querySelector('#hazard-banner');
+const hazardSymbol = document.querySelector('#hazard-symbol');
+const hazardWord = document.querySelector('#hazard-word');
+const hazardDetail = document.querySelector('#hazard-detail');
+let hazardBannerUntil = 0;
+function hazardTitle() {
+  if (!hazard) return '';
+  if (hazard.kind === 'size') return hazard.factor < 1 ? 'Size Swap: tiny' : 'Size Swap: huge';
+  if (hazard.kind === 'out') return 'Out of Order: ' + SYMBOLS[hazard.pipe.index] + ' ' + hazard.pipe.name;
+  return HAZARDS[hazard.kind].name;
+}
+function showBanner(symbol, word, detail) {
+  hazardSymbol.textContent = symbol;
+  hazardWord.textContent = word;
+  hazardDetail.textContent = detail;
+  hazardBanner.hidden = false;
+  hazardBannerUntil = elapsed + 2.8;
 }
 const heldNode = document.querySelector('#held');
 function endRound() {
@@ -256,24 +310,30 @@ function endRound() {
   roundOver = true;
   const cleared = sorted === level.count;
   if (cleared) points += level.clearBonus;
+  // Extras (Double Stuffing, fakes binned) can't take a run past the game's cap.
+  points = Math.min(1000, points);
   updateHud();
   changeControl(false);
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   const index = difficulties.indexOf(level);
   XG?.end({
     nice: points,
-    naughty: Math.min(NAUGHTY.cap, wrongPipes * NAUGHTY.perWrong),
+    naughty: naughtyNow(),
     title: cleared ? 'Arena cleared!' : 'Time is up',
     summary: cleared ? 'Every ornament in its proper pipe. The floor is already planning its revenge.' : 'The pit still has ornaments in it. The pipes are judging you.',
     lines: [
       ['Sorted', sorted + ' / ' + level.count],
       ['Sorting points', sorted + ' × ' + POINTS_PER_SORT + ' = ' + sorted * POINTS_PER_SORT],
       ['Clear bonus', cleared ? String(level.clearBonus) : 'not cleared'],
+      ...(doubled ? [['Double Stuffing extra', '+' + doubled * POINTS_PER_SORT]] : []),
+      ...(fakesBinned ? [['Fakes in the Coal Bin', fakesBinned + ' × ' + FAKE_POINTS + ' = ' + fakesBinned * FAKE_POINTS]] : []),
       ['Wrong pipes', String(wrongPipes)],
+      ...(fakeClogs ? [['Fakes in a pipe', String(fakeClogs)]] : []),
       ['★ Nice points', String(points)]
     ],
     details: { gameId: 'ornament-pool', difficulty: IDS[index], outcome: cleared ? 'clear' : 'timeout', failed: !cleared,
       sorted, target: level.count, base: sorted * POINTS_PER_SORT, bonus: cleared ? level.clearBonus : 0, wrongPipes,
+      doubled, fakesBinned, fakeClogs,
       elapsedMs: Math.round(elapsed * 1000), bestPossible: level.count * POINTS_PER_SORT + level.clearBonus }
   });
 }
@@ -296,11 +356,13 @@ function updateRound(delta) {
   if (elapsed >= floorBannerUntil) floorBanner.hidden = true;
   if (power >= 0 && elapsed >= powerEnd) power = -1;
   if (elapsed >= nextPower) {
-    power = Math.floor(Math.random() * powerNames.length);
-    powerEnd = elapsed + 9;
-    nextPower = powerEnd + nextPowerDelay();
-    notify(powerNames[power] + ' activated');
+    dropPresent();
+    nextPower = elapsed + nextPowerDelay();
   }
+  for (let i = presents.length - 1; i >= 0; i--) if (elapsed >= presents[i].until) presents.splice(i, 1);
+  updateHazard();
+  updateJacob(delta);
+  if (elapsed >= hazardBannerUntil) hazardBanner.hidden = true;
   updateSky();
   updateFlyby();
   updateSanta();
@@ -323,6 +385,239 @@ function slopSound() {
   source.connect(filter).connect(gain).connect(audio.destination);
   source.start();
 }
+// A short chime when an ornament drops in: each pipe has its own note, so a
+// sort can be heard without looking.
+function chime(index, wrong = false) {
+  if (!audio || audio.state !== 'running') return;
+  const now = audio.currentTime;
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(.0001, now);
+  gain.gain.linearRampToValueAtTime(wrong ? .05 : .08, now + .01);
+  gain.gain.exponentialRampToValueAtTime(.0001, now + (wrong ? .25 : .5));
+  gain.connect(audio.destination);
+  const tone = audio.createOscillator();
+  tone.type = wrong ? 'square' : 'sine';
+  tone.frequency.value = wrong ? 140 : 523.25 * 2 ** ([0, 2, 4, 7, 9, 12][index] / 12);
+  tone.connect(gain);
+  tone.start(now);
+  tone.stop(now + .55);
+}
+
+// Presents: one waits in the pit at a time and vanishes after 15 s.
+function freeSpot(clearance = .6) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const x = (Math.random() * 2 - 1) * (HALF - 1), z = (Math.random() * 2 - 1) * (HALF - 1);
+    if (Math.hypot(x, z) < RING + PIPE_RADIUS + .8) continue;
+    if (Math.hypot(x - BIN.x, z - BIN.z) < BIN.r + 1) continue;
+    if (Math.hypot(x - player.x, z - player.z) < 1.8) continue;
+    if (balls.some(b => !b.sorted && Math.hypot(b.x - x, b.z - z) < b.r + clearance)) continue;
+    return {x, z};
+  }
+  return {x: HALF - 1.2, z: HALF - 1.2};
+}
+function dropPresent(fromSky = false) {
+  if (presents.length) return;
+  const spot = freeSpot();
+  presents.push({...spot, y: fromSky ? 7 : 0, vy: 0, kind: Math.floor(Math.random() * powerNames.length),
+    until: elapsed + PRESENT_LIFE, spin: Math.random() * 6});
+  notify(fromSky ? 'Santa dropped a present!' : 'A present appeared. Walk into it to open it.');
+}
+function updatePresents() {
+  for (let i = presents.length - 1; i >= 0; i--) {
+    const gift = presents[i];
+    if (gift.y > 0) {
+      gift.vy -= gravity * FIXED_STEP;
+      gift.y = Math.max(0, gift.y + gift.vy * FIXED_STEP);
+    }
+    gift.spin += FIXED_STEP * .8;
+    if (gift.y < .5 && Math.hypot(gift.x - player.x, gift.z - player.z) < PLAYER_RADIUS + .45) {
+      presents.splice(i, 1);
+      openPresent(gift.kind);
+    }
+  }
+}
+function openPresent(kind) {
+  if (kind === 4) doubleLeft = 3;
+  else {
+    power = kind;
+    powerEnd = elapsed + 9;
+  }
+  showBanner(powerSymbols[kind], powerNames[kind], powerDetails[kind]);
+}
+
+// Hazards.
+function updateHazard() {
+  if (hazard && elapsed >= hazard.end) endHazard();
+  for (const pipe of pipes) if (pipe.closedUntil && elapsed >= pipe.closedUntil) { pipe.closedUntil = 0; pipe.closedWhy = ''; }
+  if (hazard?.kind === 'shuffle') {
+    const t = clamp((elapsed - hazard.start) / HAZARDS.shuffle.seconds, 0, 1);
+    setRing(hazard.from + (Math.PI / 3) * (t * t * (3 - 2 * t)));
+  }
+  if (!hazard && elapsed >= nextHazard) startHazard();
+}
+function startHazard(kind) {
+  const index = levelIndex();
+  const pool = Object.keys(HAZARDS).filter(k => HAZARDS[k].from <= index);
+  kind ||= pool[Math.floor(Math.random() * pool.length)];
+  const info = HAZARDS[kind];
+  hazard = {kind, start: elapsed, end: elapsed + info.seconds};
+  let detail = info.detail;
+  if (kind === 'out') {
+    const open = pipes.filter(p => !p.closedUntil);
+    hazard.pipe = open[Math.floor(Math.random() * open.length)] || pipes[0];
+    hazard.pipe.closedUntil = hazard.end;
+    hazard.pipe.closedWhy = 'out';
+    detail = `The ${SYMBOLS[hazard.pipe.index]} ${hazard.pipe.name} pipe is shut for 5 s.`;
+  } else if (kind === 'gust' || kind === 'tilt') {
+    const angle = Math.random() * Math.PI * 2;
+    hazard.dx = Math.cos(angle);
+    hazard.dz = Math.sin(angle);
+    detail = `${info.detail} ${kind === 'gust' ? 'It blows' : 'Downhill is'} ${relativeWay(hazard.dx, hazard.dz)}.`;
+  } else if (kind === 'roomba') {
+    const spot = freeSpot(.9);
+    roomba = {x: spot.x, z: spot.z, heading: Math.random() * Math.PI * 2};
+  } else if (kind === 'size') {
+    hazard.factor = Math.random() < .5 ? .45 : 1.85;
+    sizeTarget = hazard.factor;
+    detail = hazard.factor < 1 ? 'Every ornament shrinks to baseball size.' : 'Every ornament swells to beach-ball size.';
+  } else if (kind === 'float') {
+    gravity = G * .35;
+  } else if (kind === 'shuffle') {
+    hazard.from = ringAngle;
+  }
+  showBanner(info.symbol, hazardTitle(), detail);
+}
+function endHazard() {
+  if (hazard.kind === 'roomba') roomba = null;
+  if (hazard.kind === 'size') sizeTarget = 1;
+  if (hazard.kind === 'float') gravity = G;
+  if (hazard.kind === 'shuffle') setRing(hazard.from + Math.PI / 3);
+  hazard = null;
+  nextHazard = elapsed + 25 + Math.random() * 15;
+}
+// Which way a direction points from where the player is facing, in words.
+function relativeWay(dx, dz) {
+  const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const ahead = dx * fx + dz * fz, side = dx * -fz + dz * fx;
+  if (Math.abs(ahead) > Math.abs(side)) return ahead > 0 ? 'away from you' : 'towards you';
+  return side > 0 ? 'to your right' : 'to your left';
+}
+function setRing(angle) {
+  ringAngle = angle % (Math.PI * 2);
+  for (const pipe of pipes) {
+    const a = pipe.index * Math.PI / 3 + ringAngle;
+    pipe.x = Math.sin(a) * RING;
+    pipe.z = Math.cos(a) * RING;
+  }
+}
+function hazardForces(b) {
+  if (!hazard || b === carried || b.sorted) return;
+  const airborne = b.y > b.r + .05;
+  if (hazard.kind === 'gust' && airborne) {
+    b.vx += hazard.dx * 3.4 * FIXED_STEP;
+    b.vz += hazard.dz * 3.4 * FIXED_STEP;
+  } else if (hazard.kind === 'tilt' && !airborne) {
+    b.vx += hazard.dx * 1.8 * FIXED_STEP;
+    b.vz += hazard.dz * 1.8 * FIXED_STEP;
+  }
+}
+function updateSize() {
+  if (sizeFactor === sizeTarget) return;
+  const step = 1.6 * FIXED_STEP;
+  sizeFactor = sizeTarget > sizeFactor ? Math.min(sizeTarget, sizeFactor + step) : Math.max(sizeTarget, sizeFactor - step);
+  for (const b of balls) b.r = b.baseR * sizeFactor;
+}
+const ROOMBA_RADIUS = .45;
+function updateRoomba() {
+  if (!roomba) return;
+  const r = roomba;
+  r.heading += (Math.random() - .5) * 5 * FIXED_STEP;
+  const speed = 1.4;
+  r.vx = Math.cos(r.heading) * speed;
+  r.vz = Math.sin(r.heading) * speed;
+  r.x += r.vx * FIXED_STEP;
+  r.z += r.vz * FIXED_STEP;
+  const edge = HALF - ROOMBA_RADIUS;
+  if (Math.abs(r.x) > edge) { r.x = Math.sign(r.x) * edge; r.heading = Math.PI - r.heading; }
+  if (Math.abs(r.z) > edge) { r.z = Math.sign(r.z) * edge; r.heading = -r.heading; }
+  for (const o of [...pipes.map(p => ({x: p.x, z: p.z, r: PIPE_RADIUS})), {x: BIN.x, z: BIN.z, r: BIN.r}]) {
+    const dx = r.x - o.x, dz = r.z - o.z, d = Math.hypot(dx, dz), limit = o.r + ROOMBA_RADIUS;
+    if (d < limit && d > 1e-4) {
+      r.x = o.x + dx / d * limit;
+      r.z = o.z + dz / d * limit;
+      r.heading = Math.atan2(dz, dx) + (Math.random() - .5);
+    }
+  }
+  for (const b of balls) {
+    if (b.sorted || b === carried || b.y - b.r > .25) continue;
+    const dx = b.x - r.x, dz = b.z - r.z, d = Math.hypot(dx, dz), limit = b.r + ROOMBA_RADIUS;
+    if (d >= limit || d < 1e-4) continue;
+    const nx = dx / d, nz = dz / d;
+    b.x = r.x + nx * limit;
+    b.z = r.z + nz * limit;
+    const push = (r.vx - b.vx) * nx + (r.vz - b.vz) * nz;
+    if (push > 0) { b.vx += nx * push * 1.25; b.vz += nz * push * 1.25; }
+  }
+  const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz), limit = PLAYER_RADIUS + ROOMBA_RADIUS;
+  if (d < limit && d > 1e-4) {
+    player.x = r.x + dx / d * limit;
+    player.z = r.z + dz / d * limit;
+  }
+}
+
+// Jacob Shelfley in the Penalty Box (the two hardest levels, solo): on for
+// 15 s at a time, he swats roughly one shot in three that passes him.
+const BOX_RADIUS = 1.05;
+const JACOB_ODDS = 1 / 3;
+function updateJacob(delta) {
+  if (levelIndex() < 2) { jacob = null; return; }
+  jacob ||= {x: 0, z: 0, yaw: 0, stride: 0, active: false, nextAt: 30, until: 0, hop: 0, saves: 0};
+  if (!jacob.active && elapsed >= jacob.nextAt) {
+    Object.assign(jacob, {active: true, until: elapsed + 15, x: 0, z: 0});
+    showBanner('🥅', 'Jacob in goal', 'Jacob Shelfley guards the middle for 15 s. Shots over the middle can get swatted.');
+  } else if (jacob.active && elapsed >= jacob.until) {
+    jacob.active = false;
+    jacob.nextAt = elapsed + 25 + Math.random() * 10;
+    notify(`Jacob leaves the box (${jacob.saves} ${jacob.saves === 1 ? 'save' : 'saves'})`);
+    jacob.saves = 0;
+  }
+}
+function stepJacob() {
+  if (!jacob?.active) return;
+  // Move under the most threatening shot in the air; otherwise drift back to the middle.
+  let tx = 0, tz = 0, best = Infinity;
+  for (const b of balls) {
+    if (b.sorted || b === carried || !b.thrownAt || elapsed - b.thrownAt > 2.5 || b.swatted) continue;
+    const d = Math.hypot(b.x, b.z);
+    if (d < best && b.y > b.r + .1) { best = d; tx = b.x; tz = b.z; }
+  }
+  const reach = Math.hypot(tx, tz);
+  if (reach > BOX_RADIUS) { tx *= BOX_RADIUS / reach; tz *= BOX_RADIUS / reach; }
+  const dx = tx - jacob.x, dz = tz - jacob.z, d = Math.hypot(dx, dz);
+  const move = Math.min(d, 2.6 * FIXED_STEP);
+  if (d > 1e-4) {
+    jacob.x += dx / d * move;
+    jacob.z += dz / d * move;
+    jacob.stride += move * 9;
+  }
+  jacob.yaw = Math.atan2(player.x - jacob.x, -(player.z - jacob.z));
+  jacob.hop = Math.max(0, jacob.hop - FIXED_STEP * 2);
+  for (const b of balls) {
+    if (b.sorted || b === carried || !b.thrownAt || b.swatted || elapsed - b.thrownAt > 2.5) continue;
+    const ex = b.x - jacob.x, ez = b.z - jacob.z, e = Math.hypot(ex, ez);
+    if (e > .55 + b.r || b.y > 2.4 || b.y < .3) continue;
+    b.swatted = true;
+    if (b.saveRoll >= JACOB_ODDS) continue;
+    const out = Math.hypot(b.x, b.z) > .05 ? Math.atan2(b.z, b.x) : Math.random() * Math.PI * 2;
+    b.vx = Math.cos(out) * 4.2;
+    b.vz = Math.sin(out) * 4.2;
+    b.vy = 2.6;
+    jacob.hop = .35;
+    jacob.saves++;
+    notify('SAVED! Jacob Shelfley swats it away');
+  }
+}
+
 const REACH = 3.25;
 const THROW_SPEED = 8.8;
 
@@ -347,7 +642,7 @@ function aimDirection() {
 function grabOrnament() {
   const dir = aimDirection();
   const eyeY = cameraEyeHeight();
-  let nearest = REACH;
+  let nearest = power === 3 ? REACH * 2 : REACH;
   for (const b of balls) {
     if (b.sorted) continue;
     const x = b.x - player.x;
@@ -385,6 +680,9 @@ function throwOrnament() {
     if (lift > 0) b.vy += lift;
   }
   b.twist += 6;
+  b.thrownAt = elapsed;
+  b.saveRoll = Math.random();
+  b.swatted = false;
   carried = null;
 }
 // Which pipe a throw is helped into, if any. The matching pipe wins whenever
@@ -397,11 +695,16 @@ function throwTarget(b, dir) {
   if (flat < .05 || dir.y < -.85) return null;
   const fx = dir.x / flat, fz = dir.z / flat;
   let best = null, bestScore = Infinity;
+  if (b.fake) {
+    const dx = BIN.x - player.x, dz = BIN.z - player.z;
+    const along = dx * fx + dz * fz, lateral = Math.abs(dx * fz - dz * fx);
+    if (along > .5 && along < HELP_RANGE && lateral < .95 + along * .04) return {x: BIN.x, z: BIN.z, top: BIN.h, bin: true};
+  }
   for (const pipe of pipes) {
     const dx = pipe.x - player.x, dz = pipe.z - player.z;
     const along = dx * fx + dz * fz;
     const lateral = Math.abs(dx * fz - dz * fx);
-    const matching = pipe.index === b.colorIndex;
+    const matching = pipe.index === b.colorIndex && !b.fake;
     const lucky = matching && power === 2;
     const range = matching ? (lucky ? 9 : HELP_RANGE) : NEAR_HELP_RANGE;
     const width = lucky ? 2.6 : matching ? .95 + along * .04 : .34 * along;
@@ -417,14 +720,15 @@ function throwTarget(b, dir) {
 function arcTo(b, target) {
   const dx = target.x - b.x, dz = target.z - b.z;
   const distance = Math.hypot(dx, dz);
-  const entry = PIPE_HEIGHT + b.r;
+  const entry = (target.top ?? PIPE_HEIGHT) + b.r;
+  const half = gravity / 2;
   let flight = clamp(distance / 6.7, .65, 1.25);
   for (let tries = 0; tries < 30; tries++, flight += .05) {
     const vx = dx / flight, vz = dz / flight;
-    const vy = (entry - b.y + 4.905 * flight * flight) / flight;
+    const vy = (entry - b.y + half * flight * flight) / flight;
     if (clearsPipes(b, vx, vy, vz, flight, target)) return {vx, vy, vz};
   }
-  return {vx: dx / flight, vz: dz / flight, vy: (entry - b.y + 4.905 * flight * flight) / flight};
+  return {vx: dx / flight, vz: dz / flight, vy: (entry - b.y + half * flight * flight) / flight};
 }
 // Does a flight of `time` seconds pass over every pipe but the target?
 function clearsPipes(b, vx, vy, vz, time, target) {
@@ -432,7 +736,7 @@ function clearsPipes(b, vx, vy, vz, time, target) {
   for (let i = 1; i <= steps; i++) {
     const t = time * i / steps;
     const x = b.x + vx * t, z = b.z + vz * t;
-    const y = b.y + vy * t - 4.905 * t * t;
+    const y = b.y + vy * t - gravity / 2 * t * t;
     for (const pipe of pipes) {
       if (pipe === target) continue;
       if (Math.hypot(x - pipe.x, z - pipe.z) < PIPE_RADIUS + b.r && y - b.r < PIPE_HEIGHT + .06) return false;
@@ -497,11 +801,23 @@ function spinBall(ball, wx, wy, wz, dt) {
 function resetPit() {
   level = difficulties[difficulty.selectedIndex] || difficulties[0];
   difficultyDetails.textContent = `${level.count} ornaments · ${Math.floor(level.seconds / 60)}:${String(level.seconds % 60).padStart(2, '0')} · ${level.cycle ? 'Day and night' : 'Daylight only'} · ${level.count * POINTS_PER_SORT + level.clearBonus} max pts` +
-    (level.runners ? ` · ${level.runners} rollers and ${level.blinkers} teleporters` : '');
+    (level.runners ? ` · ${level.runners} rollers and ${level.blinkers} teleporters` : '') +
+    (FAKES[difficulties.indexOf(level)] ? ` · ${FAKES[difficulties.indexOf(level)]} fakes · Jacob in goal` : '');
   const random = randomSource(15431);
   Object.assign(player, {x: 0, z: 5.1, yaw: 0, pitch: -.28, vx: 0, vz: 0});
   clock = 0;
   elapsed = sorted = points = floor = warmUntil = powerEnd = nextSlop = wrongPipes = 0;
+  doubleLeft = doubled = fakesBinned = fakeClogs = 0;
+  presents.length = 0;
+  hazard = null;
+  roomba = null;
+  jacob = null;
+  gravity = G;
+  sizeFactor = sizeTarget = 1;
+  setRing(0);
+  for (const pipe of pipes) { pipe.closedUntil = 0; pipe.closedWhy = ''; }
+  nextHazard = 20 + Math.random() * 10;
+  hazardBanner.hidden = true;
   nextPower = nextPowerDelay();
   power = -1;
   nextFlyby = 22 + Math.random() * 13;
@@ -524,17 +840,21 @@ function resetPit() {
     const j = Math.floor(random() * (i + 1));
     [slots[i], slots[j]] = [slots[j], slots[i]];
   }
-  for (let i = 0; i < level.count; i++) {
+  const fakes = FAKES[difficulties.indexOf(level)] || 0;
+  for (let i = 0; i < level.count + fakes; i++) {
     let slot = slots.pop();
-    while (Math.abs(slot % 16 - 7.5) < 3.5 && Math.abs(Math.floor(slot / 16) - 7.5) < 3.5) slot = slots.pop();
+    // Keep clear of the pipes in the middle and the Coal Bin by the far wall.
+    while ((Math.abs(slot % 16 - 7.5) < 3.5 && Math.abs(Math.floor(slot / 16) - 7.5) < 3.5) ||
+      (Math.abs(slot % 16 - 7.5) < 1.6 && Math.floor(slot / 16) < 2)) slot = slots.pop();
     const r = .275 + random() * (MAX_RADIUS - .275);
     const x = (slot % 16 - 7.5) * .91 + (random() - .5) * .10;
     const z = (Math.floor(slot / 16) - 7.5) * .91 + (random() - .5) * .10;
     const ball = {
-      x, y: r + random() * .08, z, r, inv: (.32 / r) ** 3,
+      x, y: r + random() * .08, z, r, baseR: r, inv: (.32 / r) ** 3, fake: i >= level.count,
       vx: 0, vy: 0, vz: 0, twist: 0, evadeAt: 0, rollUntil: 0,
-      behavior: i < level.blinkers ? 'teleport' : i < level.blinkers + level.runners ? 'roll' : 'normal',
-      q: [0, 0, 0, 1], sorted: false, colorIndex: i % colors.length, color: colors[i % colors.length], finish: Math.floor(i / colors.length) % 3 + 10 * (i % colors.length)
+      behavior: i >= level.count ? 'normal' : i < level.blinkers ? 'teleport' : i < level.blinkers + level.runners ? 'roll' : 'normal',
+      q: [0, 0, 0, 1], sorted: false, colorIndex: i % colors.length, color: colors[i % colors.length],
+      finish: (i >= level.count ? 3 : Math.floor(i / colors.length) % 3) + 10 * (i % colors.length)
     };
     spinBall(ball, (random() - .5) * 1.6, (random() - .5) * 2, (random() - .5) * 1.6, 1);
     balls.push(ball);
@@ -610,15 +930,15 @@ function collide(a, b) {
   b.vz += nz * impulse * bi;
 }
 
-const CELL = MAX_RADIUS * 2 + .02;
+const CELL = MAX_RADIUS * 1.85 * 2 + .02;
 const CELLS = Math.ceil(2 * HALF / CELL);
 const heads = new Int16Array(CELLS * CELLS);
-const next = new Int16Array(MAX_COUNT);
-const columns = new Int16Array(MAX_COUNT);
-const rows = new Int16Array(MAX_COUNT);
+const next = new Int16Array(MAX_BALLS);
+const columns = new Int16Array(MAX_BALLS);
+const rows = new Int16Array(MAX_BALLS);
 function solveNeighbors() {
   heads.fill(-1);
-  for (let i = 0; i < level.count; i++) {
+  for (let i = 0; i < balls.length; i++) {
     const b = balls[i];
     if (b.sorted) continue;
     const col = clamp(Math.floor((b.x + HALF) / CELL), 0, CELLS - 1);
@@ -629,7 +949,7 @@ function solveNeighbors() {
     next[i] = heads[cell];
     heads[cell] = i;
   }
-  for (let i = 0; i < level.count; i++) {
+  for (let i = 0; i < balls.length; i++) {
     if (balls[i].sorted) continue;
     for (let row = Math.max(0, rows[i] - 1); row <= Math.min(CELLS - 1, rows[i] + 1); row++) {
       for (let col = Math.max(0, columns[i] - 1); col <= Math.min(CELLS - 1, columns[i] + 1); col++) {
@@ -640,34 +960,65 @@ function solveNeighbors() {
     }
   }
 }
+function popOut(b, dx, dz) {
+  const direction = Math.hypot(dx, dz) > 1e-4 ? Math.atan2(dz, dx) : Math.random() * Math.PI * 2;
+  b.vx = 4.1 * Math.cos(direction);
+  b.vz = 4.1 * Math.sin(direction);
+  b.vy = 3.7;
+}
 function checkPipe(b, previousY) {
   if (b === carried || b.sorted) return;
   for (const pipe of pipes) {
     const dx = b.x - pipe.x, dz = b.z - pipe.z;
     const d = Math.hypot(dx, dz);
     const entry = PIPE_HEIGHT + b.r;
-    // The right pipe is forgiving; a wrong pipe only counts when the ornament
-    // drops clearly inside it, so grazing a rim on the way past is just a bounce.
-    const inside = b.colorIndex === pipe.index ? PIPE_RADIUS - b.r * .6 : PIPE_RADIUS - .085 - b.r * .85;
-    if (d < inside && previousY >= entry && b.y <= entry && b.vy < 0) {
-      if (b.colorIndex === pipe.index) {
-        b.sorted = true;
-        sorted++;
-        points += POINTS_PER_SORT;
-        if (floor === 3) warmUntil = elapsed + 6;
-        XG?.emit('score', {nice: points, naughty: Math.min(NAUGHTY.cap, wrongPipes * NAUGHTY.perWrong)});
-        notify(`✓ +${POINTS_PER_SORT} · ${floor === 3 ? 'Warming up' : SYMBOLS[pipe.index] + ' ' + pipe.name}`);
-        if (sorted === level.count) endRound();
-      } else {
-        const direction = Math.atan2(dz, dx);
-        b.vx = 4.1 * Math.cos(direction);
-        b.vz = 4.1 * Math.sin(direction);
-        b.vy = 3.7;
-        wrongPipes++;
-        XG?.emit('score', {nice: points, naughty: Math.min(NAUGHTY.cap, wrongPipes * NAUGHTY.perWrong)});
-        notify(`✗ Wrong pipe · try ${SYMBOLS[b.colorIndex]} ${names[b.colorIndex]}`);
+    // A shut pipe (Out of Order, or clogged by a fake) has a board on top.
+    if (pipe.closedUntil) {
+      const lid = PIPE_HEIGHT + .07 + b.r;
+      if (d < PIPE_RADIUS + b.r * .3 && previousY >= lid - .02 && b.y < lid && b.vy < 0) {
+        b.y = lid;
+        b.vy = Math.abs(b.vy) * .45 + 1.2;
+        const out = d > 1e-4 ? 1.6 / d : 0;
+        b.vx += dx * out;
+        b.vz += dz * out;
+        if (b.thrownAt && elapsed - b.thrownAt < 3) notify(pipe.closedWhy === 'clog' ? '✕ That pipe is clogged' : '🚫 Out of order!');
+        b.thrownAt = 0;
+        return;
       }
-      return;
+    } else {
+      // The right pipe is forgiving; a wrong pipe only counts when the ornament
+      // drops clearly inside it, so grazing a rim on the way past is just a bounce.
+      const right = b.colorIndex === pipe.index && !b.fake;
+      const inside = right ? PIPE_RADIUS - b.r * .6 : PIPE_RADIUS - .085 - b.r * .85;
+      if (d < Math.max(.12, inside) && previousY >= entry && b.y <= entry && b.vy < 0) {
+        if (b.fake) {
+          popOut(b, dx, dz);
+          fakeClogs++;
+          pipe.closedUntil = elapsed + 3;
+          pipe.closedWhy = 'clog';
+          chime(pipe.index, true);
+          XG?.emit('score', {nice: points, naughty: naughtyNow()});
+          notify(`✕ A fake! The ${SYMBOLS[pipe.index]} ${pipe.name} pipe is clogged for 3 s`);
+        } else if (right) {
+          b.sorted = true;
+          sorted++;
+          const gain = POINTS_PER_SORT * (doubleLeft ? 2 : 1);
+          if (doubleLeft) { doubleLeft--; doubled++; }
+          points += gain;
+          if (floor === 3) warmUntil = elapsed + 6;
+          chime(pipe.index);
+          XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+          notify(`✓ +${gain} · ${floor === 3 ? 'Warming up' : SYMBOLS[pipe.index] + ' ' + pipe.name}`);
+          if (sorted === level.count) endRound();
+        } else {
+          popOut(b, dx, dz);
+          wrongPipes++;
+          chime(pipe.index, true);
+          XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+          notify(`✗ Wrong pipe · try ${SYMBOLS[b.colorIndex]} ${names[b.colorIndex]}`);
+        }
+        return;
+      }
     }
     if (d < PIPE_RADIUS + b.r && b.y - b.r < PIPE_HEIGHT && d > .0001) {
       const nx = dx / d, nz = dz / d;
@@ -678,6 +1029,33 @@ function checkPipe(b, previousY) {
         b.vx -= 1.48 * incoming * nx;
         b.vz -= 1.48 * incoming * nz;
       }
+    }
+  }
+  // The Coal Bin takes fakes; a real ornament is tossed back out.
+  const dx = b.x - BIN.x, dz = b.z - BIN.z, d = Math.hypot(dx, dz);
+  const entry = BIN.h + b.r;
+  if (d < Math.max(.1, BIN.r - b.r * .5) && previousY >= entry && b.y <= entry && b.vy < 0) {
+    if (b.fake) {
+      b.sorted = true;
+      fakesBinned++;
+      points += FAKE_POINTS;
+      chime(0, true);
+      XG?.emit('score', {nice: Math.min(1000, points), naughty: naughtyNow()});
+      notify(`✓ +${FAKE_POINTS} · Fake in the Coal Bin`);
+    } else {
+      popOut(b, dx, dz);
+      notify('That one’s real. It goes in a pipe, not the bin.');
+    }
+    return;
+  }
+  if (d < BIN.r + b.r && b.y - b.r < BIN.h && d > .0001) {
+    const nx = dx / d, nz = dz / d;
+    b.x = BIN.x + nx * (BIN.r + b.r);
+    b.z = BIN.z + nz * (BIN.r + b.r);
+    const incoming = b.vx * nx + b.vz * nz;
+    if (incoming < 0) {
+      b.vx -= 1.48 * incoming * nx;
+      b.vz -= 1.48 * incoming * nz;
     }
   }
 }
@@ -723,12 +1101,12 @@ function simulationStep() {
   const traction = floor === 1 && power !== 1 ? 1 - Math.exp(-4.2 * FIXED_STEP) : 1;
   let newX = clamp(player.x + (player.vx + (vx - player.vx) * traction) * FIXED_STEP, -HALF + PLAYER_RADIUS, HALF - PLAYER_RADIUS);
   let newZ = clamp(player.z + (player.vz + (vz - player.vz) * traction) * FIXED_STEP, -HALF + PLAYER_RADIUS, HALF - PLAYER_RADIUS);
-  for (const pipe of pipes) {
-    const dx = newX - pipe.x, dz = newZ - pipe.z, distance = Math.hypot(dx, dz);
-    const clearance = PIPE_RADIUS + PLAYER_RADIUS;
+  for (const post of [...pipes, {x: BIN.x, z: BIN.z, bin: true}]) {
+    const dx = newX - post.x, dz = newZ - post.z, distance = Math.hypot(dx, dz);
+    const clearance = (post.bin ? BIN.r : PIPE_RADIUS) + PLAYER_RADIUS;
     if (distance < clearance && distance > .0001) {
-      newX = pipe.x + clearance * dx / distance;
-      newZ = pipe.z + clearance * dz / distance;
+      newX = post.x + clearance * dx / distance;
+      newZ = post.z + clearance * dz / distance;
     }
   }
   player.vx = (newX - player.x) / FIXED_STEP;
@@ -740,12 +1118,16 @@ function simulationStep() {
     slopSound();
     nextSlop = elapsed + (running ? .27 : .44);
   }
+  updateSize();
+  updatePresents();
+  updateRoomba();
   guideCarriedOrnament();
   for (const b of balls) {
     if (b.sorted) continue;
     evadePlayer(b);
+    hazardForces(b);
     const previousY = b.y;
-    if (b !== carried) b.vy -= 9.81 * FIXED_STEP;
+    if (b !== carried) b.vy -= gravity * FIXED_STEP;
     b.x += b.vx * FIXED_STEP;
     b.y += b.vy * FIXED_STEP;
     b.z += b.vz * FIXED_STEP;
@@ -753,6 +1135,7 @@ function simulationStep() {
     if (roundOver) return;
     boundaries(b);
   }
+  stepJacob();
   for (let pass = 0; pass < 3; pass++) {
     for (const b of balls) { if (!b.sorted) { pushByPlayer(b); boundaries(b); } }
     solveNeighbors();
@@ -1022,9 +1405,10 @@ function showRenderFailure(error) {
   meter.title = detail;
 }
 
-async function start() {
+async function start(probed) {
   if (!navigator.gpu) throw new Error('WebGPU is unavailable. Open this HTML in Chrome or Edge with graphics acceleration enabled.');
-  const adapter = await navigator.gpu.requestAdapter();
+  // Reuse the adapter boot() already asked for: asking twice can lose the device.
+  const adapter = probed || await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('The browser did not provide a WebGPU adapter.');
   const device = await adapter.requestDevice();
   let active = true;
@@ -1087,7 +1471,18 @@ async function start() {
       depthStencil: {format: 'depth24plus', depthWriteEnabled: !shadow, depthCompare: 'less-equal'}
     });
   }
-  const [opaque, shadow, skyPipeline, santaPipeline] = await Promise.all([createPipeline(false), createPipeline(true),
+  const propPipeline = device.createRenderPipelineAsync({
+    layout: pipelineLayout,
+    vertex: {module, entryPoint: 'propVertex', buffers: [{arrayStride: PROP_STRIDE * 4, attributes: [
+      {shaderLocation: 0, offset: 0, format: 'float32x3'},
+      {shaderLocation: 1, offset: 12, format: 'float32x3'},
+      {shaderLocation: 2, offset: 24, format: 'float32x4'}
+    ]}]},
+    fragment: {module, entryPoint: 'fragmentMain', targets: [{format}]},
+    primitive: {topology: 'triangle-list'},
+    depthStencil: {format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal'}
+  });
+  const [opaque, shadow, skyPipeline, santaPipeline, props] = await Promise.all([createPipeline(false), createPipeline(true),
 
     device.createRenderPipelineAsync({
       layout: pipelineLayout, vertex: {module, entryPoint: 'skyVertex'},
@@ -1103,8 +1498,11 @@ async function start() {
       }}]},
       primitive: {topology: 'triangle-strip'},
       depthStencil: {format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal'}
-    })
+    }),
+    propPipeline
   ]);
+  const scene = new Props();
+  const propBuffer = device.createBuffer({size: scene.data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
   function makeBuffer(data, usage) {
     const buffer = device.createBuffer({size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST});
     device.queue.writeBuffer(buffer, 0, data);
@@ -1132,13 +1530,13 @@ async function start() {
   const roomBuffer = makeBuffer(room, GPUBufferUsage.VERTEX);
   const pipeVertices = pipeMesh();
   const pipeBuffer = makeBuffer(pipeVertices, GPUBufferUsage.VERTEX);
-  const pipeInstances = makeBuffer(new Float32Array(pipes.flatMap(pipe =>
-    [pipe.x,0,pipe.z,1, 0,0,0,1, ...colors[pipe.index],0])), GPUBufferUsage.VERTEX);
+  const pipeData = new Float32Array(pipes.length * 12);
+  const pipeInstances = makeBuffer(pipeData, GPUBufferUsage.VERTEX);
   const roomInstance = makeBuffer(new Float32Array([0,0,0,1, 0,0,0,1, .16,.047,.065,0]), GPUBufferUsage.VERTEX);
   const shadowVertices = [];
   quad(shadowVertices, [[-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1]], [0,1,0], 4);
   const shadowBuffer = makeBuffer(new Float32Array(shadowVertices), GPUBufferUsage.VERTEX);
-  const instanceData = new Float32Array(MAX_COUNT * 12);
+  const instanceData = new Float32Array(MAX_BALLS * 12);
   const instances = makeBuffer(instanceData, GPUBufferUsage.VERTEX);
   const cameraData = new Float32Array(24);
   const cameraBuffer = makeBuffer(cameraData, GPUBufferUsage.UNIFORM);
@@ -1155,6 +1553,66 @@ async function start() {
     depth?.destroy();
     depth = device.createTexture({size: [width, height], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT});
     depthView = depth.createView();
+  }
+  function buildProps() {
+    scene.clear();
+    coalBin(scene, BIN);
+    // Presents float above the ornaments so they can be spotted across the pit.
+    for (const gift of presents) present(scene, gift.x, gift.y + .75 + .12 * Math.sin(gift.spin * 3), gift.z, gift.spin, gift.kind);
+    for (const pipe of pipes) if (pipe.closedUntil) pipeSign(scene, pipe, PIPE_HEIGHT, PIPE_RADIUS);
+    if (roomba) drawRoomba(scene, roomba);
+    if (jacob?.active) {
+      scene.ring(0, 0, BOX_RADIUS + .5, BOX_RADIUS + .62, [.9, .75, .2], 1);
+      elf(scene, jacob.x, jacob.z, jacob.yaw, {stride: jacob.stride, mask: true, hop: jacob.hop, arms: true});
+    }
+  }
+  // Text tags over things in the pit, placed like the pipe labels.
+  function screenOf(x, y, z) {
+    const dx = x - cameraData[0], dy = y - cameraData[1], dz = z - cameraData[2];
+    const depth = dx * cameraData[12] + dy * cameraData[13] + dz * cameraData[14];
+    return {depth, x: (dx * cameraData[4] + dz * cameraData[6]) * cameraData[7] / depth,
+      y: (dx * cameraData[8] + dy * cameraData[9] + dz * cameraData[10]) * cameraData[11] / depth};
+  }
+  const tags = new Map();
+  function tag(key, text, x, y, z, kind = '') {
+    let node = tags.get(key);
+    if (!node) {
+      node = document.createElement('span');
+      node.className = 'tag ' + kind;
+      labels.append(node);
+      tags.set(key, node);
+    }
+    node.used = true;
+    if (node.textContent !== text) node.textContent = text;
+    const at = screenOf(x, y, z);
+    node.hidden = !locked || at.depth < .4 || Math.abs(at.x) > .95 || Math.abs(at.y) > .8;
+    if (!node.hidden) {
+      node.style.left = `${50 + at.x * 50}%`;
+      node.style.top = `${50 - at.y * 50}%`;
+    }
+  }
+  function placeTags() {
+    for (const node of tags.values()) node.used = false;
+    tag('bin', '✕ Coal Bin · fakes', BIN.x, BIN.h + .35, BIN.z);
+    presents.forEach((gift, i) => tag('gift' + i, powerSymbols[gift.kind] + ' ' + powerNames[gift.kind], gift.x, gift.y + 1.85, gift.z, 'present'));
+    if (roomba) tag('roomba', '◉ Rogue Roomba', roomba.x, .65, roomba.z);
+    if (jacob?.active) tag('jacob', '🥅 Jacob · ' + Math.max(1, Math.ceil(jacob.until - elapsed)) + 's', jacob.x, 2.15 + jacob.hop, jacob.z);
+    if (carried?.fake) tag('fake', '✕ FAKE', carried.x, carried.y + carried.r + .12, carried.z, 'fake');
+    for (const node of tags.values()) if (!node.used) node.hidden = true;
+    for (const pipe of pipes) {
+      const why = pipe.closedUntil ? (pipe.closedWhy === 'clog' ? '✕ CLOGGED' : '🚫 OUT OF ORDER') : '';
+      if (pipe.label.dataset.closed !== why) {
+        pipe.label.dataset.closed = why;
+        pipe.label.classList.toggle('closed', !!why);
+        pipe.label.querySelector('.sign')?.remove();
+        if (why) {
+          const sign = document.createElement('span');
+          sign.className = 'sign';
+          sign.textContent = why;
+          pipe.label.append(sign);
+        }
+      }
+    }
   }
   function draw() {
     resize();
@@ -1195,6 +1653,11 @@ async function start() {
         pipe.label.style.top = `${50 - screenY * 50}%`;
       }
     }
+    pipes.forEach((pipe, i) => pipeData.set([pipe.x, 0, pipe.z, 1, 0, 0, 0, 1, ...colors[pipe.index], 0], i * 12));
+    device.queue.writeBuffer(pipeInstances, 0, pipeData);
+    buildProps();
+    if (scene.count) device.queue.writeBuffer(propBuffer, 0, scene.data, 0, scene.count * PROP_STRIDE);
+    placeTags();
     let visible = 0;
     for (const b of balls) {
       if (b.sorted) continue;
@@ -1237,6 +1700,11 @@ async function start() {
     pass.setVertexBuffer(1, instances);
     pass.setIndexBuffer(meshIndices, 'uint16');
     pass.drawIndexed(mesh.indices.length, visible);
+    if (scene.count) {
+      pass.setPipeline(props);
+      pass.setVertexBuffer(0, propBuffer);
+      pass.draw(scene.count);
+    }
     if (showSanta) {
       pass.setPipeline(santaPipeline);
       pass.setBindGroup(1, santaBinding);
@@ -1317,13 +1785,13 @@ async function boot() {
     else showRenderFailure(new Error('WebGPU is unavailable on this browser.'));
     return;
   }
-  return start();
+  return start(adapter);
 }
 let frameApi = null;
 if (framed) {
   frameApi = XG.frame({
     title: 'Ornament Sorting Arena',
-    pitch: 'Throw every ornament into its matching pipe. The floor changes every 18 seconds. Some ornaments run away.',
+    pitch: 'Throw every ornament into its matching pipe. The floor changes every 18 seconds, presents hold power-ups, and something goes wrong every half minute. Some ornaments run away. Some are fakes.',
     difficulties: IDS.map((id, i) => ({id, label: `${LABELS[i]} · ${difficulties[i].count} ornaments · ${Math.floor(difficulties[i].seconds / 60)}:${String(difficulties[i].seconds % 60).padStart(2, '0')}`})),
     difficulty: IDS[0],
     offset: false,
@@ -1333,7 +1801,10 @@ if (framed) {
         `Aim at the pipe with the same symbol and name, then let go to throw. ${POINTS_PER_SORT} points per sort.`,
         'Each kind has its own symbol and pattern: ◆ bands, ▲ chevrons, ★ dots, ☾ waves, ♪ checks, ✻ spokes.',
         'The floor changes every 18 seconds: Ice slides, Mud slows, Snow makes your aim shiver.',
-        'Clear the pit before time runs out for a bonus. Wrong pipes bounce the ornament back and cost 15 naughty.'
+        'Clear the pit before time runs out for a bonus. Wrong pipes bounce the ornament back and cost 15 naughty.',
+        'Presents float above the pit. Walk into one to open a power-up: Sprint, Sticky Feet, Lucky Shot, Magnet Mitts or Double Stuffing.',
+        'Every half minute something goes wrong, with a banner that says what: a pipe goes Out of Order, ornaments shrink or swell, a gust, a Roomba, low gravity, the pipes shuffle, or the pit tilts.',
+        'On the two hardest levels, fakes (matte, cracked, black cap, ✕ when held) go in the Coal Bin for 5. A fake in a pipe clogs it and costs 15 naughty. Jacob Shelfley also plays goalie in the middle.'
       ],
       phone: 'Left thumb on the stick to walk. Touch the right side to grab, drag to aim, lift to throw. ↶ 180° turns you around.',
       desktop: 'WASD to move, mouse to look, hold left click to grab and release to throw. Shift runs, Q turns around, Esc pauses.',
@@ -1365,4 +1836,8 @@ boot().catch(showRenderFailure);
 // QA hooks for the browser tests.
 window.__osa = { player, balls, pipes, get carried() { return carried; }, set carried(b) { carried = b; carriedYaw = player.yaw; },
   grab: grabOrnament, throw: throwOrnament, step: simulationStep, get sorted() { return sorted; }, get wrong() { return wrongPipes; },
-  setFloor: f => { floor = f; }, setPower: p => { power = p; } };
+  setFloor: f => { floor = f; }, setPower: p => { power = p; },
+  startHazard: k => { if (hazard) endHazard(); startHazard(k); }, endHazard: () => hazard && endHazard(), get hazard() { return hazard; },
+  dropPresent, get presents() { return presents; }, get jacob() { return jacob; }, set elapsed(t) { elapsed = t; }, get elapsed() { return elapsed; },
+  update: updateRound, get points() { return points; }, get fakesBinned() { return fakesBinned; }, get fakeClogs() { return fakeClogs; },
+  get doubleLeft() { return doubleLeft; }, BIN, pick: i => { difficulty.selectedIndex = i; resetPit(); }, start: () => changeControl(true) };

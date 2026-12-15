@@ -267,12 +267,12 @@ export const GAMES = {
   },
   'ornament-pool': {
     id: 'ornament-pool',
-    pointsNice: '10 per ornament sorted, plus 50 to 200 for clearing the pit. Best: about 300, 600, 800 or 1000',
-    pointsNaughty: '15 per wrong pipe',
+    pointsNice: '10 per ornament sorted (20 with Double Stuffing), 5 per fake in the Coal Bin, plus 50 to 200 for clearing the pit. Best: about 300, 600, 800 or 1000',
+    pointsNaughty: '15 per wrong pipe or fake thrown in a pipe',
     title: "Ornament Sorting Arena",
     path: 'games/ornament-pool/',
     maxNice: 1000,
-    maxNaughty: 500,    // 15 per wrong pipe
+    maxNaughty: 500,    // 15 per wrong pipe or fake in a pipe
     scale: 1,
     multiplayer: 'none',   // single player for the beta
     sensors: [],
