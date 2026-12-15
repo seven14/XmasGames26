@@ -112,7 +112,7 @@ const routes = (() => {
   const connected = r => {
     const seen = new Set([0]), todo = [0];
     while (todo.length) { const room = todo.pop(); portals.forEach((p, i) => { if (p.room === room) { const to = portals[r[i]].room; if (!seen.has(to)) { seen.add(to); todo.push(to); } } }); }
-    return seen.size === rooms.length;
+    return seen.size === TRAP;   // the trap corridor is not on any route
   };
   while (out.length < 6) {
     const free = [...Array(n).keys()], r = Array(n).fill(-1);
@@ -678,7 +678,7 @@ const HALLWAY=1;
 // At a table every phone must agree, so the pick is a fixed sequence there
 // (each phone sees the same bell takes in the same order).
 const pickRoom=()=>{
-  const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==game.bellRoom);
+  const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==TRAP&&i!==game.bellRoom);
   game.bellN=(game.bellN||0)+1;
   const r=AT_TABLE?((Math.imul(game.bellN,2654435761)>>>0)%4096)/4096:Math.random();
   return o[Math.floor(r*o.length)];
@@ -1741,7 +1741,7 @@ function animationMesh(idx,time){
   if(idx===5&&!done('cookie')){
     for(const [x,z] of [[.42,.95],[.6,1.05],[.5,.88]])g.lathe(x,.79,z,[[0,0],[.1,0],[.1,.035],[0,.035]],M.oak,10);
   }
-  if(game.ornBack&&game.time>=game.ornBack[idx]){
+  if(idx!==TRAP&&game.ornBack&&game.time>=game.ornBack[idx]){
     // A blue glass ball ringed by gold spikes: the shape reads without colour.
     const [x,,z]=ornamentSpot(idx);
     g.orb(x,.13,z,.13,M.blue);
