@@ -13,9 +13,12 @@
  *                            starts or ends, however it happened (the
  *                            toggle, Esc, the back gesture); returns an off()
  *
- * Full screen ends whenever a page changes (book to game and back). If the
- * player turned it on, their next tap on the new page turns it back on.
- * Leaving full screen yourself (Esc, back gesture) turns that off.
+ * Full screen ends whenever a page changes (book to game and back). Where
+ * the browser shows no notice, the player's next tap on the new page turns it
+ * back on. Android Chrome shows a "To exit full screen" bar on every entry,
+ * so on Android it is not re-entered on its own (that bar would pop up after
+ * every game and chapter); the Home Screen install is the way to stay full
+ * screen there. Leaving full screen yourself (Esc, back gesture) turns it off.
  * It also adds the manifest and iPhone home-screen tags to the page.
  */
 (function () {
@@ -108,7 +111,7 @@
   document.addEventListener('fullscreenchange', onChange);
   document.addEventListener('webkitfullscreenchange', onChange);
   // Turned on before a page change? The next tap or key brings it back.
-  if (wanted() && mode() === 'api') {
+  if (wanted() && mode() === 'api' && !android) {
     var resume = function () {
       window.removeEventListener('pointerup', resume, true);
       window.removeEventListener('keydown', resume, true);
