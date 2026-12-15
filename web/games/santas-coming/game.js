@@ -36,6 +36,8 @@ const HEIST_QUOTA = 3, RESCUE_SECONDS = 3;   // bells per player; seconds at the
 const arena = { seats: [], order: [], names: {}, status: {}, elves: new Map(), cycle: [], me: 0 };
 // Where the room objectives are: room, spot, how close counts.
 const SPOTS = { cookie: { room: 5, p: [.5, 0, 1], r: 1.75 }, list: { room: 3, p: [-3, 0, -4.4], r: 1.35 }, sack: { room: 4, p: [0, 0, 0], r: 2.45 } };
+// Where the sparkle hangs over each objective spot: centre and orbit radius.
+const SPARKLE = { cookie: { room: 5, c: [.5, 1.05, .95], r: .42 }, list: { room: 3, c: [-3, 1.62, -5.1], r: .55 }, sack: { room: 4, c: [0, 1.5, 0], r: 1.75 } };
 let muted = !!XG?.context?.settings?.muted;
 XG?.on('mute', m => { muted = m; if (m) audio?.ctx?.suspend?.(); else audio?.ctx?.resume?.().catch(() => {}); });
 let reducedEffects = !!XG?.context?.settings?.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -139,7 +141,7 @@ const materials = {
   coal:[.025,.022,.03,3], pine:[.022,.205,.108,0], darkPine:[.017,.097,.062,0],
   ruby:[.46,.029,.065,0], jade:[.036,.25,.16,0], blue:[.07,.19,.3,0],
   brick:[.21,.067,.04,5], snow:[.87,.82,.67,0], skin:[.57,.32,.22,0],
-  warm:[1,.47,.15,6], ice:[.29,.71,1,6], red:[1,.065,.12,6], text:[.78,.53,.24,7],
+  warm:[1,.47,.15,6], glint:[1,.93,.78,6], ice:[.29,.71,1,6], red:[1,.065,.12,6], text:[.78,.53,.24,7],
   void:[.014,.01,.026,8]
 };
 // Geometry is batched into one static vertex buffer per room and one animated buffer per frame.
@@ -1557,6 +1559,25 @@ function bellMesh(g,r,time){
     g.orb(x+Math.sin(a)*.49,y+.08*Math.sin(a*3),z+Math.cos(a)*.49,.035,M.warm);
   }
 }
+// Objective spots glitter until the objective is done: little four-way
+// stars that circle, rise and twinkle. Shape and motion carry it, not colour.
+// Reduced motion keeps a still ring of stars.
+function sparkleMesh(g,{c:[cx,cy,cz],r},time){
+  // Bigger spots (the sack) get more stars, and bigger ones, to read from the door.
+  const n=Math.round(5+r*2),k=1+r*.35;
+  for(let i=0;i<n;i++){
+    let a=i*tau/n,y=cy,s=.08*k;
+    if(!reducedEffects){
+      a+=time*.8;
+      const rise=(time*.3+i/n)%1;
+      y=cy-.4+rise*.85;
+      s=(.03+.1*Math.max(0,Math.sin(time*3.1+i*1.9))**2)*k;
+    }
+    const x=cx+Math.sin(a)*r,z=cz+Math.cos(a)*r,m=i%2?M.glint:M.warm,t=s*.28;
+    g.box(x,y,z,s*2.6,t,t,m);g.box(x,y,z,t,s*2.6,t,m);g.box(x,y,z,t,t,s*2.6,m);
+    g.orb(x,y,z,s*.45,M.glint);
+  }
+}
 function santaMesh(g,time){
   const [x,,z]=santa.p;
   const f=forward(santa.yaw),right=cross(f,up);
@@ -1630,6 +1651,8 @@ function animationMesh(idx,time){
   const g=new Mesh();
   if(!found[idx])bellMesh(g,rooms[idx],time);
   if(santa.room===idx)santaMesh(g,time);
+  if(!AT_TABLE)for(const [id,spot] of Object.entries(SPARKLE))
+    if(spot.room===idx&&game.objectives?.some(o=>o.id===id&&!o.done))sparkleMesh(g,spot,time);
   if(AT_TABLE)for(const e of arena.elves.values())if(e.tp&&e.room===idx&&arena.status[e.seat]!=='gone')elfMesh(g,e,time);
   if(idx===0){
     opening(g,front,M.void,-.04);
