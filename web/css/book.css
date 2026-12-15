@@ -276,9 +276,10 @@
 .games-board .pop-tag { font: 700 .7rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border: 2px solid currentColor }
 .games-board li.most { background: #fffaf0; color: #242e25; border: 3px double var(--gold-2); border-radius: 6px; margin: 2px 0 4px }
 .games-board li.least .pop-tag { border-style: dashed }
-.pop-bar { height: 10px; margin: 6px 0 4px; border: 1px solid var(--ink); background: transparent }
-.pop-bar span { display: block; height: 100%; background: repeating-linear-gradient(135deg, var(--ink) 0 4px, transparent 4px 7px) }
-.games-board li.most .pop-bar span { background: var(--ink) }
+.pop-bar { height: 12px; margin: 6px 0 4px; border: 1px solid var(--ink); background: #e4ecf5 }
+.pop-bar span { display: block; height: 100%; background: repeating-linear-gradient(135deg, #0b5cad 0 5px, #3f8fd9 5px 9px) }
+.games-board li.most .pop-bar span { background: #b84a00 }
+.games-board li.least .pop-bar span { background: repeating-linear-gradient(135deg, #0b5cad 0 5px, #e4ecf5 5px 9px) }
 .games-board .game-meta { font-family: var(--mono) }
 .games-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px }
 .extra-card { border: 2px solid var(--gold-2); border-radius: 8px; padding: 10px 12px; background: #fffaf0; color: #242e25 }
