@@ -147,8 +147,8 @@ export function elf(g, x, z, yaw, opts = {}) {
 }
 
 // Jacob Shelfley, the real 3D one (also used for the Penalty Box goalie). Same
-// model as the storybook; low detail to stay inside the vertex budget.
-// opts: { stride, hop, mask, swat (0..1 while swatting) }
+// model as the storybook; medium detail to stay inside the vertex budget.
+// opts: { mask, swat (0..1 while swatting), t (seconds, for blinking and breathing) }
 export function jacobFigure(g, x, z, yaw, opts = {}) {
   const lit = rgb => rgb.map(v => (v / 255) ** 2.2);
   const root = transform({ pos: [x, 0, z], rot: [0, Math.PI - yaw, 0], scale: 1.65 });
@@ -158,7 +158,6 @@ export function jacobFigure(g, x, z, yaw, opts = {}) {
       g.vertex(a, na, col, 0); g.vertex(b, nb, col, 0); g.vertex(c, nc, col, 0);
     }
   }, {
-    action: opts.swat > 0 ? 'swat' : 'goalie', actionT: opts.swat || 0, stride: opts.stride, hop: (opts.hop || 0) / 1.65,
-    mask: opts.mask, look: [0, 0], t: opts.t || 0
-  }, root, 0);
+    action: opts.swat > 0 ? 'swat' : 'goalie', actionT: opts.swat || 0, mask: opts.mask, look: [0, 0], t: opts.t || 0
+  }, root, 1);
 }
