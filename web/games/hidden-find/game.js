@@ -2,7 +2,7 @@
 
 import { profileFor } from '../../src/core/decay.js';
 import { XAudio } from '../../src/core/audio.js';
-import { traits, colorMarks, DEFAULT_ORNAMENT, FREE_DRAW, drawOrnament, loadOrnament, saveOrnament, silhouettes } from '../../src/art/ornament.js';
+import { traits, colorMarks, randomOrnament, FREE_DRAW, drawOrnament, loadOrnament, saveOrnament, silhouettes } from '../../src/art/ornament.js';
 
 const XG = window.XG26;
 const framed = typeof XG?.frame === 'function';
@@ -52,7 +52,7 @@ function seeded(seed) {
 const modes = [
   {name:'Cozy',size:1500,cols:13,scale:28,ornaments:.23,clutter:1,bonus:3,copies:1,hint:7,time:120,points:115,desc:'A smaller table with big ornaments, 3 bonus finds and a quick hint recharge.'},
   {name:'Festive',size:2050,cols:19,scale:23,ornaments:.34,clutter:2,bonus:4,copies:1,hint:13,time:300,points:165,desc:'A larger table with more overlapping clutter and 4 bonus finds.'},
-  {name:'North Pole Chaos',size:2500,cols:25,scale:18,ornaments:.45,clutter:3,bonus:5,copies:2,hint:20,time:600,points:160,desc:'Two copies of your tiny ornament, near-match decoys and 5 bonus finds.'}
+  {name:'North Pole Chaos',size:2500,cols:23,scale:22,ornaments:.38,clutter:3,bonus:5,copies:2,hint:12,time:600,points:160,desc:'Two copies of your tiny ornament, near-match decoys and 5 bonus finds.'}
 ];
 const bonuses = [
   {kind:'jingle',label:'Bell · diamond seal'},
@@ -299,7 +299,7 @@ function createScene(mode,design,owners=null){
   for(const tile of grid){
     if(rnd()<.91) tile.clutter=position(tile,{kind:pick(common)},cell*.24,cell*random(.24,.37));
     const center=tile.target || (rnd()<mode.ornaments
-      ? {kind:'ornament',decoy:true,design:makeDecoy(owners?pick(owners).design:design,mode.clutter===3&&rnd()<.7)}
+      ? {kind:'ornament',decoy:true,design:makeDecoy(owners?pick(owners).design:design,mode.clutter===3&&rnd()<.45)}
       : {kind:pick(common)});
     const scale=center.kind==='ornament'?mode.scale:mode.scale*random(.98,1.24);
     tile.center=position(tile,center,cell*.13,scale);
@@ -395,7 +395,7 @@ function render(now){
   }
   const hintVisible=Boolean(hintMarker&&now<hintMarker.until);
   if(hintMarker&&!hintVisible){hintMarker=null;dirty=true;}
-  const animated=particles.length>0||hintVisible||(!reducedMotion&&run.targets.some(item=>item.found))||tableAnimating(now);
+  const animated=giggling(now)||particles.length>0||hintVisible||(!reducedMotion&&run.targets.some(item=>item.found))||tableAnimating(now);
   if(dirty||animated){
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle='#102c29';ctx.fillRect(0,0,w,h);
@@ -430,6 +430,7 @@ function render(now){
       ctx.strokeStyle='#fff0a1';ctx.lineWidth=2.3/zoom;
       ctx.shadowColor='#ffd56c';ctx.shadowBlur=8+pulse*8;ctx.stroke();ctx.shadowBlur=0;
     }
+    paintGiggle(now);
     particles=particles.filter(particle=>now-particle.start<740);
     for(const particle of particles){
       const t=(now-particle.start)/740;
@@ -455,6 +456,30 @@ function render(now){
   }
   if(toastUntil&&now>=toastUntil){$('toast').hidden=true;toastUntil=0;}
   if(!frame&&(playing||animated||cameraMove||toastUntil))frame=requestAnimationFrame(render);
+}
+// Every full minute of play, one unfound item giggles and shakes for a moment.
+const GIGGLE_MS=1500;
+function giggling(now){
+  if(!run||run.status!=='playing'||paused||table||run.sweep||!run.deadline||reducedMotion)return false;
+  const minute=Math.floor((run.time*1000-(run.deadline-now))/60000);
+  if(minute>(run.giggleMinute||0)){
+    run.giggleMinute=minute;
+    const left=run.targets.filter(item=>!item.found);
+    if(left.length)run.giggle={item:left[Math.floor(Math.random()*left.length)],start:now};
+  }
+  return Boolean(run.giggle&&now-run.giggle.start<GIGGLE_MS&&!run.giggle.item.found);
+}
+function paintGiggle(now){
+  if(!giggling(now))return;
+  const {item,start}=run.giggle, t=now-start;
+  const shake=Math.sin(t/22)*item.scale*.09*(1-t/GIGGLE_MS);
+  ctx.save();
+  paintObject(ctx,{...item,x:item.x+shake,y:item.y+Math.abs(Math.sin(t/60))*-item.scale*.06,rotation:item.rotation+Math.sin(t/30)*.22*(1-t/GIGGLE_MS)});
+  ctx.font='bold '+Math.max(item.scale*.5,12/zoom)+'px sans-serif';ctx.textAlign='center';
+  ctx.lineWidth=4/zoom;ctx.strokeStyle='#211b26';ctx.fillStyle='#fff3ba';
+  const label=['hee hee!','tee hee!','hehe!'][Math.floor(start/1000)%3],ty=item.y-item.scale*1.3;
+  ctx.strokeText(label,item.x,ty);ctx.fillText(label,item.x,ty);
+  ctx.restore();
 }
 function paintHint(now){
   const {item}=hintMarker;
@@ -598,6 +623,7 @@ function finish(won,remaining=0){
     naughty,
     title:won?'Table cleared!':'Time’s up!',
     summary:won?'Every target found. The table remains a disaster, but a solved one.':'Missed items are ringed twice on the table. They were right there.',
+    review:won||!missed?undefined:'See the board',
     lines:[
       ['Base points',String(base)],
       ['Time adjustment',timing],
@@ -613,7 +639,7 @@ function finish(won,remaining=0){
   else saveOrnament(run.design);
   xa.cue(won?'success':'buzzer');
   // Give the player a moment to see the reveal rings before the results card.
-  setTimeout(()=>XG?.end(result),won?200:1600);
+  setTimeout(()=>XG?.end(result),won?200:table?1600:900);
 }
 function start(){
   if(table){startTable();return;}
@@ -829,7 +855,7 @@ new ResizeObserver(()=>{
 window.visualViewport?.addEventListener('resize',()=>{if(canvas.clientWidth!==w||canvas.clientHeight!==h)resize();});
 // Start from the ornament the player made in Orientation (or last hunt).
 {
-  const saved=loadOrnament()||DEFAULT_ORNAMENT;
+  const saved=loadOrnament()||randomOrnament();
   for(const key of Object.keys(traits))$(key).value=saved[key];
   if(saved.pattern===FREE_DRAW)strokes.push(...saved.strokes.map(s=>s.slice()));
 }
@@ -1165,7 +1191,7 @@ if(framed){
         const s=Math.min(w/220,h/120);
         c.save();c.translate((w-220*s)/2,(h-120*s)/2);c.scale(s,s);
         c.fillStyle='#17352f';c.fillRect(0,0,220,120);
-        const design=loadOrnament()||DEFAULT_ORNAMENT;
+        const design=loadOrnament()||randomOrnament();
         for(const [x,y,d] of [[40,60,{...design,color:design.color==='Blue'?'Red':'Blue'}],[110,60,design],[180,60,{...design,pattern:design.pattern==='Stripes'?'Solid':'Stripes'}]]){
           c.save();c.translate(x,y);c.scale(26,26);drawOrnament(c,d);c.restore();
         }

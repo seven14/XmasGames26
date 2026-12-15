@@ -14,6 +14,8 @@
  *                  profile, displayName }
  *   end(result)  report a finished run once. result = { nice, naughty, details,
  *                title?, summary?, lines?: [[label, value], ...], practice? }
+ *                review: 'label' adds a button that hides the card so the
+ *                player can study the playfield, with a Back to results pill.
  *                practice: true shows the card but saves no best, sends
  *                nothing online and never triggers the nightmare.
  *                Points are integers, clamped to the game's caps. Returns the
@@ -792,6 +794,7 @@
     '.score .n { background: var(--nice); color: #fff } .score .n::before { content: "★ "; color: #ffd76a }',
     '.score .x { background: var(--naughty); color: #ffe3b0 } .score .x::before { content: "◆ "; color: #9a948f }',
     '.spacer { width: 70px; flex: none }',
+    '.review-pill { pointer-events: auto; position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)) }',
     '.scrim { pointer-events: auto; position: absolute; inset: 0; display: grid; place-items: center; overflow: auto;',
     '  padding: calc(var(--bar) + env(safe-area-inset-top) + 12px) 14px max(14px, env(safe-area-inset-bottom)); background: #0a1a15d9 }',
     '.scrim.clear { background: #0a1a15a6 }',
@@ -1270,7 +1273,19 @@
           }
           else location.reload();
         } } });
-      card.append(el('div', { class: 'actions' }, [cont, again, scratch]));
+      // result.review = 'label': let the player look at the playfield again, then come back to this card.
+      var look = null;
+      if (typeof result.review === 'string' && result.review) {
+        look = el('button', { type: 'button', class: 'btn secondary', 'data-action': 'review-board', text: result.review,
+          on: { click: function () {
+            hide();
+            var back = el('button', { type: 'button', class: 'btn review-pill', 'data-action': 'back-to-results', 'data-autofocus': true, text: 'Back to results',
+              on: { click: function () { results(record, result); } } });
+            layer.replaceChildren(back);
+            setTimeout(function () { back.focus({ preventScroll: true }); }, 0);
+          } } });
+      }
+      card.append(el('div', { class: 'actions' }, [cont, look, again, scratch]));
       show(card);
     }
 
