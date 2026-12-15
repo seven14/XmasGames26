@@ -27,3 +27,14 @@ class_name = "Room"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Registry", "Room"]
+
+# Beta wipes (New York, EST), comma separated: a test wipe at midnight Dec 15/16, then
+# the real one at the start of Christmas Day. At each time every player, score, device and
+# room is cleared and every device starts over (see runWipe in worker/index.js, docs/API.md).
+# The cron checks every 10 minutes; each time runs once, within 24 hours after it.
+# The admin console can switch scheduled wipes off without a deploy.
+[vars]
+WIPE_AT = "2026-12-16T00:00:00-05:00,2026-12-25T00:00:00-05:00"
+
+[triggers]
+crons = ["*/10 * * * *"]

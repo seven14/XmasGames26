@@ -74,6 +74,16 @@
         <label><input type="checkbox" id="roomsOpen"> Allow new multiplayer rooms</label>
       </div>
     </section>
+    <section class="panel">
+      <h2>Beta wipe</h2>
+      <p class="small" id="wipe-info">Loading…</p>
+      <div class="toggles"><label><input type="checkbox" id="wipeEnabled"> Scheduled wipes are on (untick to cancel them all)</label></div>
+      <div class="actions" style="margin:0 0 6px">
+        <button type="button" class="button secondary" id="wipe-backups">Download last backups</button>
+        <button type="button" class="button danger" id="wipe-now">✕ Wipe everything now</button>
+        <span class="small" id="wipe-status" role="status"></span>
+      </div>
+    </section>
     <section><h2>Games</h2>
       <p class="small">Every game, most played first. Runs are finished, scored runs. A quit is a run that was started and left without a result; a bounce is a game opened and left before Start. Times run from Start to the end and include pauses. Difficulty shows what players picked.</p>
       <div class="scroll"><table id="games"></table></div></section>

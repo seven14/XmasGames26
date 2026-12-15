@@ -29,8 +29,31 @@ export default {
       console.error(err);
       return json({ error: 'server error' }, 500);
     }
+  },
+
+  // Cron Trigger (wrangler.toml): every 10 minutes. Runs the scheduled
+  // beta wipe once WIPE_AT has passed. Harmless the rest of the time.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runWipe(env, 'schedule'));
   }
 };
+
+// The beta wipe: every player, score, device, book, room and usage row goes,
+// and every device that ever synced starts over on its next contact (no
+// certificate, chapters, points, tickets or perks; only sound/motion settings stay).
+//   reason 'schedule': only when env.WIPE_AT has passed, at most once per WIPE_AT
+//                      value, and only within 24 hours after it (a stale config
+//                      never wipes a live game).
+//   reason 'admin':    now, after the admin typed the confirmation.
+export async function runWipe(env, reason) {
+  const stub = registry(env);
+  const res = await stub.fetch('https://registry/wipe', { method: 'POST', body: JSON.stringify({ reason, at: env.WIPE_AT || '' }) });
+  const out = await res.json();
+  for (const code of out.rooms || []) {
+    await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/close', { method: 'POST' }).catch(() => {});
+  }
+  return out;
+}
 
 async function ipHash(request, env) {
   const ip = request.headers.get('cf-connecting-ip') || 'local';
@@ -127,11 +150,15 @@ async function api(request, env, url) {
     if (!adminOk(request, env)) return json({ error: 'unauthorized' }, 401);
     const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
     const route = path.slice(6);
+    if (route === 'wipe') {
+      if (request.method !== 'POST' || body.confirm !== 'WIPE') return json({ error: 'type WIPE to confirm' }, 400);
+      return json(await runWipe(env, 'admin'));
+    }
     if (route.startsWith('rooms/') && route.endsWith('/close')) {
       const code = route.split('/')[1];
       await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/close', { method: 'POST' });
     }
-    return forward('admin/' + route, { ...body, query: Object.fromEntries(url.searchParams) });
+    return forward('admin/' + route, { ...body, wipeAt: env.WIPE_AT || '', query: Object.fromEntries(url.searchParams) });
   }
 
   return json({ error: 'not found' }, 404);
@@ -251,6 +278,7 @@ export class Registry {
       'rooms/check': () => this.checkRoom(body),
       'rooms/update': () => this.updateRoom(body),
       'rooms/results': () => this.tableRuns(body),
+      'wipe': () => this.wipe(body),
       'rooms/flag': () => { this.log('flag', { why: 'table score over cap', ...body }); return json({ ok: true }); }
     }[route];
     if (handler) return handler();
@@ -658,6 +686,53 @@ export class Registry {
     return removed;
   }
 
+  // Wipe everything the beta collected. See runWipe in the Worker.
+  // Devices are marked deleted, so each starts over on its next sync (local
+  // profile, points, tickets, perks and certificate all go). Returns the
+  // room codes that were open so the Worker can close their sockets.
+  // A snapshot taken just before each wipe, kept after it (last 3). It is for
+  // looking at the numbers again, not a restore: devices have already started over.
+  backup(now, reason) {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS wipe_backups (at INTEGER PRIMARY KEY, reason TEXT, data TEXT)');
+    const all = t => this.sql.exec(`SELECT * FROM ${t}`).toArray();
+    const data = JSON.stringify({ players: all('players'), runs: all('runs'), bests: all('bests'), devices: all('devices'), books: all('books') });
+    this.sql.exec('INSERT INTO wipe_backups (at, reason, data) VALUES (?, ?, ?)', now, reason, data);
+    this.sql.exec('DELETE FROM wipe_backups WHERE at NOT IN (SELECT at FROM wipe_backups ORDER BY at DESC LIMIT 3)');
+  }
+
+  wipe({ reason, at }) {
+    const now = Date.now();
+    const put = (k, v) => this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', k, JSON.stringify(v));
+    let dueAt = null;
+    if (reason === 'schedule') {
+      // `at` is WIPE_AT: one or more ISO times, comma separated. Each runs once.
+      if (!this.setting('wipeEnabled', true)) return json({ ran: false, why: 'cancelled' });
+      const done = this.setting('wipedFor', []);
+      const doneList = Array.isArray(done) ? done : [String(done)];
+      for (const t of String(at).split(',').map(x => x.trim()).filter(Boolean)) {
+        const due = Date.parse(t);
+        if (!(due > 0) || now < due || doneList.includes(t)) continue;
+        doneList.push(t);
+        put('wipedFor', doneList);
+        if (now > due + 24 * 3600_000) { this.log('wipe', { skipped: 'WIPE_AT entry is more than 24 hours old', at: t }); continue; }
+        dueAt = t;
+        break;
+      }
+      if (!dueAt) return json({ ran: false, why: 'not due' });
+    } else if (reason !== 'admin') return json({ error: 'bad reason' }, 400);
+    this.backup(now, reason);
+    const rooms = this.sql.exec('SELECT code FROM rooms WHERE closed = 0').toArray().map(r => r.code);
+    const ids = new Set();
+    for (const t of ['players', 'books']) for (const r of this.sql.exec(`SELECT ${t === 'players' ? 'id' : 'player AS id'} FROM ${t}`).toArray()) ids.add(r.id);
+    for (const r of this.sql.exec('SELECT id, player FROM devices').toArray()) { ids.add(r.id); ids.add(r.player); }
+    const known = this.sql.exec('SELECT COUNT(*) AS n FROM players').one().n;
+    this.deletePlayers([...ids].filter(Boolean));
+    for (const t of ['runs', 'bests', 'plays', 'rooms', 'hits', 'link_codes', 'events']) this.sql.exec(`DELETE FROM ${t}`);
+    put('wipedAt', now);
+    this.log('wipe', { reason, players: known, devices: ids.size });
+    return json({ ran: true, players: known, devices: ids.size, rooms });
+  }
+
   // This player's running totals as the lists count them: every accepted run,
   // from every device, after the newest admin reset. The book takes these as
   // the truth (net.adoptServerTotals) and adds only the runs still queued on
@@ -753,6 +828,7 @@ export class Registry {
       const one = (q, ...a) => this.sql.exec(q, ...a).one().n;
       return json({
         settings: { scoresOpen: this.setting('scoresOpen', true), roomsOpen: this.setting('roomsOpen', true) },
+        wipe: { scheduledFor: body.wipeAt || null, enabled: this.setting('wipeEnabled', true), doneAt: this.setting('wipedAt', 0), doneFor: this.setting('wipedFor', []) },
         counts: {
           players: one('SELECT COUNT(*) AS n FROM players'),
           activePlayers24h: one('SELECT COUNT(*) AS n FROM players WHERE seen > ?', now - 86400_000),
@@ -769,6 +845,16 @@ export class Registry {
       });
     }
     if (route === 'games') return json({ games: this.gameReport() });
+    if (route === 'wipe/enabled') {
+      this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'wipeEnabled', JSON.stringify(!!body.enabled));
+      this.log('admin', { wipeEnabled: !!body.enabled });
+      return json({ ok: true, enabled: !!body.enabled });
+    }
+    if (route === 'wipe/backups') {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS wipe_backups (at INTEGER PRIMARY KEY, reason TEXT, data TEXT)');
+      const rows = this.sql.exec('SELECT at, reason, data FROM wipe_backups ORDER BY at DESC').toArray();
+      return json({ backups: rows.map(r => ({ at: r.at, reason: r.reason, data: JSON.parse(r.data) })) });
+    }
     if (route === 'players') {
       const q = '%' + String(body.query?.q || '') + '%';
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
