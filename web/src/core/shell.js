@@ -1320,6 +1320,7 @@ function init() {
     const body = $('#table-guide-body');
     if (e.target.open && !body.childElementCount) renderTableGuide(body);
   });
+  let storyFinished = false;
   const absorbed = absorbResult();
   if (absorbed?.chapter) {
     lastResultInfo = absorbed;
@@ -1333,6 +1334,7 @@ function init() {
     const p = progress();
     const firstOpen = STORY.findIndex(c => !p.completed[c.id]);
     state.chapter = firstOpen < 0 ? STORY.length - 1 : firstOpen;
+    storyFinished = firstOpen < 0;
   }
   const join = net.normalizeCode(params.get('join'));
   const table = net.normalizeCode(params.get('table'));
@@ -1350,6 +1352,9 @@ function init() {
     // Deep link from the Scratch-Off Kiosk: ?view=leaderboard&sub=file
     listsTab = LISTS_TABS.includes(params.get('sub')) ? params.get('sub') : 'board';
     show('leaderboard');
+  } else if (storyFinished) {
+    // Everything is read and played: open on the Contents page, not the last chapter.
+    show('contents');
   } else {
     show('story');
   }
