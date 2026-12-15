@@ -635,6 +635,7 @@ function reset(){
   // Deal 3 objectives.
   const pool=OBJECTIVES.slice();
   game.objectives=Array.from({length:3},()=>({...pool.splice(Math.floor(Math.random()*pool.length),1)[0],done:false}));
+  game.bellRoom=-1;game.bellRoom=pickRoom();
   Object.assign(game,{listTimer:0,lastRoom:0,sprintedHere:false,shaveArmed:false});
   emitScore();
   found.fill(false);
@@ -663,6 +664,11 @@ function complete(id){
   if(opening)game.unlocked=true;
   say(`${o.name} · +${o.pays}`+(id==='list'?` · ${LIST_EDIT} naughty off`:'')+(opening?' · The front door is unlocked.':''),3.2);
 }
+// Solo: only two bells are on offer at once, the hallway's (always bait) and
+// one in another room that moves on whenever it is taken, so bells must be hunted.
+const HALLWAY=1;
+const pickRoom=()=>{const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==game.bellRoom);return o[Math.floor(Math.random()*o.length)];};
+const bellUp=i=>!found[i]&&(AT_TABLE||i===HALLWAY||i===game.bellRoom);
 const near=(spot)=>player.room===spot.room&&Math.hypot(...flat(sub(spot.p,player.p)))<spot.r;
 // Objective checks, once a frame. distance/clear: Santa, as the player sees him.
 function objectives(dt,distance,clear,running){
@@ -1415,12 +1421,12 @@ function simulation(dt){
   }
   const r=rooms[player.room];
   for(let i=0;i<found.length;i++){
-    if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i)say('A Golden Bell rings back into place.',2.2);}
+    if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i&&bellUp(i))say('A Golden Bell rings back into place.',2.2);}
   }
   if(AT_TABLE){
     if(!ghost&&!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
-  }else if(!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
-    found[player.room]=true;game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
+  }else if(bellUp(player.room)&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
+    found[player.room]=true;if(player.room===game.bellRoom)game.bellRoom=pickRoom();game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
     const earned=Math.round(BELL*game.mult);
     game.score+=earned;audio?.pickup();emitScore();
     const objective=game.objectives.some(o=>o.done);
@@ -1675,7 +1681,7 @@ function doorPanel(g,p,opened){
 }
 function animationMesh(idx,time){
   const g=new Mesh();
-  if(!found[idx])bellMesh(g,rooms[idx],time);
+  if(bellUp(idx))bellMesh(g,rooms[idx],time);
   if(santa.room===idx)santaMesh(g,time);
   if(!AT_TABLE)for(const [id,spot] of Object.entries(SPARKLE))
     if(spot.room===idx&&game.objectives?.some(o=>o.id===id&&!o.done))sparkleMesh(g,spot,time);
