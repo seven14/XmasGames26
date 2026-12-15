@@ -1274,10 +1274,13 @@ function nearDoor(p,radius=1.25){
 function ai(dt,targets){
   let best=null;
   for(const t of targets){
-    const distance=Math.hypot(...sub(t.p,santa.p));
     const same=t.room===santa.room;
-    const clear=same&&visible(santa.room,santa.p,t.p);
-    const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),unit(sub(t.p,santa.p)))>.48);
+    // Through an open doorway he sees the player where they'd stand in his room.
+    const via=same?null:throughDoor(santa.room,santa.p,t.room,t.p,!!(t.self&&game.sprint));
+    const at=via?via.p:t.p;
+    const distance=Math.hypot(...sub(at,santa.p));
+    const clear=same?visible(santa.room,santa.p,t.p):!!via;
+    const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),unit(sub(at,santa.p)))>.48);
     const hears=same&&t.heard&&distance<17;
     if(!sees&&!hears)continue;
     if(!best||(sees&&!best.sees)||(sees===best.sees&&distance<best.distance))best={t,sees,distance};
@@ -1317,6 +1320,24 @@ function ai(dt,targets){
   moveActor(santa,dt,false);
   if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;santa.hunch=Math.random()<.75;}
   return !!(best&&best.sees&&best.t.self);
+}
+// Viewer at (room,p) looking for a point q in another room: the doorway it
+// is visible through, as q's position in the viewer's room, or null.
+function throughDoor(room,p,otherRoom,q,sprinting=false){
+  let result=null,min=Infinity;
+  for(const d of roomDoors[room]){
+    const target=targetDoor(d,sprinting);
+    if(target.room!==otherRoom)continue;
+    const virtual=transformPoint(q,target,d);
+    const a=dot(sub(p,d.p),d.n),b=dot(sub(virtual,d.p),d.n);
+    if(a<=0||b>=0)continue;
+    const seam=add(p,scale(sub(virtual,p),a/(a-b)));
+    const distance=Math.hypot(...sub(virtual,p));
+    if(Math.abs(dot(sub(seam,d.p),d.t))<d.width/2&&distance<min&&visible(room,p,seam)&&visible(target.room,transformPoint(seam,d,target),q)){
+      result={p:virtual};min=distance;
+    }
+  }
+  return result;
 }
 function santaRelative(){
   if(player.room===santa.room){
