@@ -20,7 +20,7 @@ const OBJECTIVES = [
   { id: 'sack', name: 'Sack Raid', line: 'Take a present from Santa’s sack. He will hear it.', pays: 200 },
   { id: 'light', name: 'Light Feet', line: 'Take a bell without sprinting in that room.', pays: 100 },
   { id: 'run', name: 'Bell Run', line: 'Ring 5 bells in one run.', pays: 150 },
-  { id: 'shave', name: 'Close Shave', line: 'Get within 2 metres of Santa, then get away.', pays: 100 }
+  { id: 'shave', name: 'Close Shave', line: 'Get within 2.5 metres of Santa, then get away.', pays: 100 }
 ];
 const LIST_EDIT = 50, LIST_SECONDS = 3;
 // Table play (XG26.context.table). Last Elf Standing is the Sibling Rivalry mode.
@@ -685,8 +685,8 @@ function objectives(dt,distance,clear,running){
   }
   if(open('run')&&game.bells>=5)complete('run');
   if(open('shave')){
-    if(distance<2&&clear)game.shaveArmed=true;
-    else if(game.shaveArmed&&(distance>8||player.room!==santa.room))complete('shave');
+    if(distance<2.6&&clear)game.shaveArmed=true;
+    else if(game.shaveArmed&&(distance>5||player.room!==santa.room))complete('shave');
   }
 }
 function finish(win,reason){
@@ -1297,8 +1297,13 @@ function ai(dt,targets){
   }else{
     const points=patrol[santa.room];
     if(santa.wait>0)santa.wait-=dt;
+    // Once he has swept the room he usually leaves by the doorway that leads
+    // toward a player (a hunch, not a sighting), otherwise he wanders.
+    let exit=roomDoors[santa.room][santa.route%2];
+    const prey=targets.find(t=>t.room!==santa.room);
+    if(prey&&santa.hunch!==false)exit=portalInPath(santa.room,prey.room);
     goal=santa.route>=points.length
-      ?pointOn(roomDoors[santa.room][santa.route%2],0,0,-1)
+      ?pointOn(exit,0,0,-1)
       :points[santa.route];
     if(Math.hypot(...sub(goal,santa.p))<.55){santa.route++;santa.wait=.38;}
   }
@@ -1310,7 +1315,7 @@ function ai(dt,targets){
   }
   santa.v=scale(dir,(chase?3.05:santa.wait>0?0:1.42)*(santa.speed||1));
   moveActor(santa,dt,false);
-  if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;}
+  if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;santa.hunch=Math.random()<.75;}
   return !!(best&&best.sees&&best.t.self);
 }
 function santaRelative(){
