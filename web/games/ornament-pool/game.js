@@ -483,6 +483,9 @@ function openPresent(kind) {
 function updateHazard() {
   if (hazard && elapsed >= hazard.end) endHazard();
   for (const pipe of pipes) if (pipe.closedUntil && elapsed >= pipe.closedUntil) { pipe.closedUntil = 0; pipe.closedWhy = ''; }
+  // Out of Order belongs to the hazard alone: whichever pipe the sign is on is
+  // the one that's shut, so a sign that moves or ends can never leave another
+  // pipe blocked.
   if (hazard?.kind === 'shuffle') {
     const t = clamp((elapsed - hazard.start) / HAZARDS.shuffle.seconds, 0, 1);
     setRing(hazard.from + (Math.PI / 3) * (t * t * (3 - 2 * t)));
@@ -494,11 +497,17 @@ function updateHazard() {
     } else startHazard();
   }
 }
+// Why a pipe is shut right now: 'out' (the Out of Order hazard's sign is on it),
+// 'clog' (a fake is stuck in it), or '' when it's open.
+function pipeShut(pipe) {
+  if (hazard?.kind === 'out' && hazard.pipe === pipe && elapsed < hazard.end) return 'out';
+  return pipe.closedUntil && elapsed < pipe.closedUntil ? 'clog' : '';
+}
 // The hazard and its dice, so every phone at a table plays the same one.
 function pickHazard(kind) {
   const pool = Object.keys(HAZARDS).filter(k => HAZARDS[k].from <= levelIndex());
   kind ||= pool[Math.floor(Math.random() * pool.length)];
-  const open = pipes.filter(p => !p.closedUntil);
+  const open = pipes.filter(p => !pipeShut(p));
   return {kind, pipe: (open[Math.floor(Math.random() * open.length)] || pipes[0]).index,
     angle: Math.round(Math.random() * 628) / 100, big: Math.random() < .5 ? 1 : 0};
 }
@@ -511,8 +520,6 @@ function startHazard(kind, dice = pickHazard(kind)) {
   let detail = info.detail;
   if (kind === 'out') {
     hazard.pipe = pipes[dice.pipe] || pipes[0];
-    hazard.pipe.closedUntil = hazard.end;
-    hazard.pipe.closedWhy = 'out';
     detail = `The ${SYMBOLS[hazard.pipe.index]} ${hazard.pipe.name} pipe is shut for 5 s.`;
   } else if (kind === 'gust' || kind === 'tilt') {
     const angle = dice.angle;
@@ -1138,7 +1145,8 @@ function checkPipe(b, previousY) {
     const entry = PIPE_HEIGHT + b.r;
     // A shut pipe (Out of Order, or clogged by a fake) has a board on top.
     // An Out of Order trick shuts a pipe only for the thrower it was sent at.
-    if (pipe.closedUntil || (AT_TABLE && b.by != null && shutFor(b.by, pipe.index))) {
+    const shut = pipeShut(pipe);
+    if (shut || (AT_TABLE && b.by != null && shutFor(b.by, pipe.index))) {
       const lid = PIPE_HEIGHT + .07 + b.r;
       if (d < PIPE_RADIUS + b.r * .3 && previousY >= lid - .02 && b.y < lid && b.vy < 0) {
         b.y = lid;
@@ -1146,7 +1154,7 @@ function checkPipe(b, previousY) {
         const out = d > 1e-4 ? 1.6 / d : 0;
         b.vx += dx * out;
         b.vz += dz * out;
-        if (b.thrownAt && elapsed - b.thrownAt < 3) notify(pipe.closedWhy === 'clog' ? '✕ That pipe is clogged' : '🚫 Out of order!');
+        if (b.thrownAt && elapsed - b.thrownAt < 3) notify(shut === 'clog' ? '✕ That pipe is clogged' : '🚫 Out of order!');
         b.thrownAt = 0;
         return;
       }
@@ -1714,12 +1722,12 @@ async function start(probed) {
     scene.clear();
     coalBin(scene, BIN);
     for (const gift of presents) present(scene, gift.x, gift.y, gift.z, gift.spin, gift.kind);
-    for (const pipe of pipes) if (pipe.closedUntil) pipeSign(scene, pipe, PIPE_HEIGHT, PIPE_RADIUS);
+    for (const pipe of pipes) if (pipeShut(pipe)) pipeSign(scene, pipe, PIPE_HEIGHT, PIPE_RADIUS);
     if (roomba) drawRoomba(scene, roomba);
     drawElves(scene);
     // Assembly Line: your pipes glow, with a pulsing ring on the rim and one on the floor.
     if (EFFORT) for (const pipe of pipes) {
-      if (!owns(me(), pipe.index) || pipe.closedUntil) continue;
+      if (!owns(me(), pipe.index) || pipeShut(pipe)) continue;
       const pulse = .5 + .5 * Math.sin(elapsed * 4), glow = [1, .93 * (.8 + .2 * pulse), .62 * (.8 + .2 * pulse)];
       scene.ring(pipe.x, pipe.z, PIPE_RADIUS + .01, PIPE_RADIUS + .1 + .05 * pulse, glow, 4, 40, PIPE_HEIGHT + .015);
       scene.ring(pipe.x, pipe.z, PIPE_RADIUS + .28 + .1 * pulse, PIPE_RADIUS + .4 + .1 * pulse, glow, 4, 40);
@@ -1764,7 +1772,8 @@ async function start(probed) {
       tag('elf' + e.seat, `${SYM[e.seat]} ${arena.names[e.seat] || 'Someone'}${arena.receipt?.[e.seat] ? ' 🧾' : ''}${boxedNow(e.seat) ? ' · 🥅 ' + Math.ceil(arena.boxed[e.seat] - elapsed) + 's' : ''}`, e.x, 2.35, e.z, 'elf');
     for (const node of tags.values()) if (!node.used) node.hidden = true;
     for (const pipe of pipes) {
-      const why = pipe.closedUntil ? (pipe.closedWhy === 'clog' ? '✕ CLOGGED' : '🚫 OUT OF ORDER') : '';
+      const shut = pipeShut(pipe);
+      const why = shut ? (shut === 'clog' ? '✕ CLOGGED' : '🚫 OUT OF ORDER') : '';
       if (pipe.label.dataset.closed !== why) {
         pipe.label.dataset.closed = why;
         pipe.label.classList.toggle('closed', !!why);
@@ -2522,5 +2531,5 @@ window.__osa = { player, balls, pipes, get carried() { return carried; }, set ca
   startHazard: k => { if (hazard) endHazard(); startHazard(k); }, endHazard: () => hazard && endHazard(), get hazard() { return hazard; },
   dropPresent, get presents() { return presents; }, get jacob() { return jacob; }, set elapsed(t) { elapsed = t; }, get elapsed() { return elapsed; },
   update: updateRound, get points() { return points; }, get fakesBinned() { return fakesBinned; }, get fakeClogs() { return fakeClogs; },
-  get doubleLeft() { return doubleLeft; }, give: openPresent, pipeOwners, get passes() { return passes; }, get receipt() { return receipt; }, nope: sayNope, incoming: d => onIncoming(d), BIN, get ownSorts() { return ownSorts; }, get yoinks() { return yoinks; }, trick: d => onTrick(d), runner: () => AT_TABLE ? runnerSeat() : null,
+  get doubleLeft() { return doubleLeft; }, shut: pipeShut, give: openPresent, pipeOwners, get passes() { return passes; }, get receipt() { return receipt; }, nope: sayNope, incoming: d => onIncoming(d), BIN, get ownSorts() { return ownSorts; }, get yoinks() { return yoinks; }, trick: d => onTrick(d), runner: () => AT_TABLE ? runnerSeat() : null,
   elves: () => AT_TABLE ? [...arena.elves.values()].map(e => ({seat: e.seat, ready: e.ready, x: +e.x.toFixed(1), z: +e.z.toFixed(1)})) : [], arena: () => arena, pick: i => { difficulty.selectedIndex = i; resetPit(); }, start: () => changeControl(true) };
