@@ -20,7 +20,7 @@ const OBJECTIVES = [
   { id: 'sack', name: 'Sack Raid', line: 'Take a present from Santa’s sack. He will hear it.', pays: 200 },
   { id: 'light', name: 'Light Feet', line: 'Take a bell without sprinting in that room.', pays: 100 },
   { id: 'run', name: 'Bell Run', line: 'Ring 5 bells in one run.', pays: 150 },
-  { id: 'shave', name: 'Close Shave', line: 'Get within 2 metres of Santa, then get away.', pays: 100 }
+  { id: 'shave', name: 'Close Shave', line: 'Get within 2.5 metres of Santa, then get away.', pays: 100 }
 ];
 const LIST_EDIT = 50, LIST_SECONDS = 3;
 // Table play (XG26.context.table). Last Elf Standing is the Sibling Rivalry mode.
@@ -635,6 +635,7 @@ function reset(){
   // Deal 3 objectives.
   const pool=OBJECTIVES.slice();
   game.objectives=Array.from({length:3},()=>({...pool.splice(Math.floor(Math.random()*pool.length),1)[0],done:false}));
+  game.ornSlot=rooms.map((_,i)=>AT_TABLE?i:Math.floor(Math.random()*3));game.ornBack=rooms.map(()=>0);game.bellN=0;game.bellRoom=-1;game.bellRoom=pickRoom();
   Object.assign(game,{listTimer:0,lastRoom:0,sprintedHere:false,shaveArmed:false});
   emitScore();
   found.fill(false);
@@ -663,6 +664,25 @@ function complete(id){
   if(opening)game.unlocked=true;
   say(`${o.name} · +${o.pays}`+(id==='list'?` · ${LIST_EDIT} naughty off`:'')+(opening?' · The front door is unlocked.':''),3.2);
 }
+// Solo: only two bells are on offer at once, the hallway's (always bait) and
+// one in another room that moves on whenever it is taken, so bells must be hunted.
+const HALLWAY=1;
+// At a table every phone must agree, so the pick is a fixed sequence there
+// (each phone sees the same bell takes in the same order).
+const pickRoom=()=>{
+  const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==game.bellRoom);
+  game.bellN=(game.bellN||0)+1;
+  const r=AT_TABLE?((Math.imul(game.bellN,2654435761)>>>0)%4096)/4096:Math.random();
+  return o[Math.floor(r*o.length)];
+};
+const bellUp=i=>!found[i]&&(i===HALLWAY||i===game.bellRoom);
+// Floor ornaments: one lies in each room at a time, on one of the room's
+// three patrol spots. Step on one and it shatters, Santa hears it, and a new
+// one turns up elsewhere in that room after ORNAMENT_REGEN seconds. At a
+// table the spots are the same on every phone but each phone's ornaments are
+// its own: your shatter is loud for you.
+const ORNAMENT_REGEN = 40, ORNAMENT_R = .5;
+const ornamentSpot=room=>patrol[room][game.ornSlot[room]%patrol[room].length];
 const near=(spot)=>player.room===spot.room&&Math.hypot(...flat(sub(spot.p,player.p)))<spot.r;
 // Objective checks, once a frame. distance/clear: Santa, as the player sees him.
 function objectives(dt,distance,clear,running){
@@ -685,8 +705,8 @@ function objectives(dt,distance,clear,running){
   }
   if(open('run')&&game.bells>=5)complete('run');
   if(open('shave')){
-    if(distance<2&&clear)game.shaveArmed=true;
-    else if(game.shaveArmed&&(distance>8||player.room!==santa.room))complete('shave');
+    if(distance<2.6&&clear)game.shaveArmed=true;
+    else if(game.shaveArmed&&(distance>5||player.room!==santa.room))complete('shave');
   }
 }
 function finish(win,reason){
@@ -865,8 +885,8 @@ function arenaAct({from,data}){
   if(k==='bell'){
     const room=data.room|0;
     if(arena.pendingBell===room&&from===arena.me)arena.pendingBell=-1;
-    if(!rooms[room]||found[room]||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
-    found[room]=true;arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
+    if(!rooms[room]||!bellUp(room)||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
+    found[room]=true;if(room===game.bellRoom)game.bellRoom=pickRoom();arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
     arena.teamBells++;
     if(HEIST&&arena.teamBells===arena.quota)say(arenaElapsed()<ARENA.doorAt?'Team quota reached. The front door opens at one minute.':'Team quota reached. The front door is open: everyone out!',3.2);
     if(from===arena.me){
@@ -1274,10 +1294,13 @@ function nearDoor(p,radius=1.25){
 function ai(dt,targets){
   let best=null;
   for(const t of targets){
-    const distance=Math.hypot(...sub(t.p,santa.p));
     const same=t.room===santa.room;
-    const clear=same&&visible(santa.room,santa.p,t.p);
-    const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),unit(sub(t.p,santa.p)))>.48);
+    // Through an open doorway he sees the player where they'd stand in his room.
+    const via=same?null:throughDoor(santa.room,santa.p,t.room,t.p,!!(t.self&&game.sprint));
+    const at=via?via.p:t.p;
+    const distance=Math.hypot(...sub(at,santa.p));
+    const clear=same?visible(santa.room,santa.p,t.p):!!via;
+    const sees=clear&&(distance<2.35||distance<17&&dot(forward(santa.yaw),unit(sub(at,santa.p)))>.48);
     const hears=same&&t.heard&&distance<17;
     if(!sees&&!hears)continue;
     if(!best||(sees&&!best.sees)||(sees===best.sees&&distance<best.distance))best={t,sees,distance};
@@ -1297,8 +1320,13 @@ function ai(dt,targets){
   }else{
     const points=patrol[santa.room];
     if(santa.wait>0)santa.wait-=dt;
+    // Once he has swept the room he usually leaves by the doorway that leads
+    // toward a player (a hunch, not a sighting), otherwise he wanders.
+    let exit=roomDoors[santa.room][santa.route%2];
+    const prey=targets.find(t=>t.room!==santa.room);
+    if(prey&&santa.hunch!==false)exit=portalInPath(santa.room,prey.room);
     goal=santa.route>=points.length
-      ?pointOn(roomDoors[santa.room][santa.route%2],0,0,-1)
+      ?pointOn(exit,0,0,-1)
       :points[santa.route];
     if(Math.hypot(...sub(goal,santa.p))<.55){santa.route++;santa.wait=.38;}
   }
@@ -1310,8 +1338,26 @@ function ai(dt,targets){
   }
   santa.v=scale(dir,(chase?3.05:santa.wait>0?0:1.42)*(santa.speed||1));
   moveActor(santa,dt,false);
-  if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;}
+  if(roomBefore!==santa.room){santa.route=0;santa.wait=.25;santa.hunch=Math.random()<.75;}
   return !!(best&&best.sees&&best.t.self);
+}
+// Viewer at (room,p) looking for a point q in another room: the doorway it
+// is visible through, as q's position in the viewer's room, or null.
+function throughDoor(room,p,otherRoom,q,sprinting=false){
+  let result=null,min=Infinity;
+  for(const d of roomDoors[room]){
+    const target=targetDoor(d,sprinting);
+    if(target.room!==otherRoom)continue;
+    const virtual=transformPoint(q,target,d);
+    const a=dot(sub(p,d.p),d.n),b=dot(sub(virtual,d.p),d.n);
+    if(a<=0||b>=0)continue;
+    const seam=add(p,scale(sub(virtual,p),a/(a-b)));
+    const distance=Math.hypot(...sub(virtual,p));
+    if(Math.abs(dot(sub(seam,d.p),d.t))<d.width/2&&distance<min&&visible(room,p,seam)&&visible(target.room,transformPoint(seam,d,target),q)){
+      result={p:virtual};min=distance;
+    }
+  }
+  return result;
 }
 function santaRelative(){
   if(player.room===santa.room){
@@ -1331,6 +1377,18 @@ function santaRelative(){
     }
   }
   return result;
+}
+function stepOnOrnaments(){
+  const room=player.room;
+  if(game.time<game.ornBack[room])return false;
+  const p=ornamentSpot(room);
+  if(Math.hypot(...flat(sub(p,player.p)))>=ORNAMENT_R)return false;
+  game.ornBack[room]=game.time+ORNAMENT_REGEN;
+  game.ornSlot[room]=(game.ornSlot[room]+1+(AT_TABLE?0:Math.floor(Math.random()*2)))%3;
+  audio?.stinger();say('Crunch! You stepped on an ornament. Santa heard that.',2.6);
+  if(AT_TABLE)arena.loudUntil=game.time+1.2;
+  else{santa.alert=4.6;santa.last={room:player.room,p:player.p.slice()};}
+  return true;
 }
 function simulation(dt){
   // At a table the clock is the shared one, so a slow phone never falls
@@ -1356,6 +1414,7 @@ function simulation(dt){
   }
   const moving=oldRoom!==player.room||Math.hypot(...sub(before,player.p))>.14*dt;
   let heard=false;
+  if(stepOnOrnaments())heard=true;
   if(moving){
     game.stride+=dt*(running?17:10);
     if(game.time>=game.step){
@@ -1389,12 +1448,12 @@ function simulation(dt){
   }
   const r=rooms[player.room];
   for(let i=0;i<found.length;i++){
-    if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i)say('A Golden Bell rings back into place.',2.2);}
+    if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i&&bellUp(i))say('A Golden Bell rings back into place.',2.2);}
   }
   if(AT_TABLE){
-    if(!ghost&&!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
-  }else if(!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
-    found[player.room]=true;game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
+    if(!ghost&&bellUp(player.room)&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
+  }else if(bellUp(player.room)&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
+    found[player.room]=true;if(player.room===game.bellRoom)game.bellRoom=pickRoom();game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
     const earned=Math.round(BELL*game.mult);
     game.score+=earned;audio?.pickup();emitScore();
     const objective=game.objectives.some(o=>o.done);
@@ -1649,7 +1708,7 @@ function doorPanel(g,p,opened){
 }
 function animationMesh(idx,time){
   const g=new Mesh();
-  if(!found[idx])bellMesh(g,rooms[idx],time);
+  if(bellUp(idx))bellMesh(g,rooms[idx],time);
   if(santa.room===idx)santaMesh(g,time);
   if(!AT_TABLE)for(const [id,spot] of Object.entries(SPARKLE))
     if(spot.room===idx&&game.objectives?.some(o=>o.id===id&&!o.done))sparkleMesh(g,spot,time);
@@ -1661,6 +1720,13 @@ function animationMesh(idx,time){
   }
   if(idx===5&&!done('cookie')){
     for(const [x,z] of [[.42,.95],[.6,1.05],[.5,.88]])g.lathe(x,.79,z,[[0,0],[.1,0],[.1,.035],[0,.035]],M.oak,10);
+  }
+  if(game.ornBack&&game.time>=game.ornBack[idx]){
+    // A blue glass ball ringed by gold spikes: the shape reads without colour.
+    const [x,,z]=ornamentSpot(idx);
+    g.orb(x,.13,z,.13,M.blue);
+    g.lathe(x,.24,z,[[0,0],[.05,0],[.03,.08],[0,.1]],M.gold,8);
+    for(let i=0;i<8;i++){const a=i*tau/8;g.orb(x+Math.sin(a)*.2,.05,z+Math.cos(a)*.2,.035,M.gold);}
   }
   if(idx===1){
     const open=game.fakeAt==null?0:clamp((time-game.fakeAt)*3,0,1)*1.46;
@@ -1805,7 +1871,7 @@ if(framed){
         'Each run deals you 3 objectives, listed at the top: steal the cookie in the Kitchen, edit the Naughty List in the Study, raid Santa’s sack, and so on. Each pays on its own.',
         `The real front door in the foyer opens after three bells and one objective. Escaping through it adds ${ESCAPE_BONUS} points.`,
         'Doorways lead somewhere different after each bell. The manor rearranges once you step away from the doors.',
-        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it.',
+        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it. So does a glass ornament underfoot: look for the blue ball with gold spikes.',
         'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
       ],
       phone:'Play in landscape. Left thumb: move, and push past halfway to sprint. Right side: drag to look, flick sideways to turn around.',
