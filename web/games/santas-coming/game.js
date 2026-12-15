@@ -635,7 +635,7 @@ function reset(){
   // Deal 3 objectives.
   const pool=OBJECTIVES.slice();
   game.objectives=Array.from({length:3},()=>({...pool.splice(Math.floor(Math.random()*pool.length),1)[0],done:false}));
-  game.bellN=0;game.bellRoom=-1;game.bellRoom=pickRoom();
+  game.ornSlot=rooms.map((_,i)=>AT_TABLE?i:Math.floor(Math.random()*3));game.ornBack=rooms.map(()=>0);game.bellN=0;game.bellRoom=-1;game.bellRoom=pickRoom();
   Object.assign(game,{listTimer:0,lastRoom:0,sprintedHere:false,shaveArmed:false});
   emitScore();
   found.fill(false);
@@ -676,6 +676,13 @@ const pickRoom=()=>{
   return o[Math.floor(r*o.length)];
 };
 const bellUp=i=>!found[i]&&(i===HALLWAY||i===game.bellRoom);
+// Floor ornaments: one lies in each room at a time, on one of the room's
+// three patrol spots. Step on one and it shatters, Santa hears it, and a new
+// one turns up elsewhere in that room after ORNAMENT_REGEN seconds. At a
+// table the spots are the same on every phone but each phone's ornaments are
+// its own: your shatter is loud for you.
+const ORNAMENT_REGEN = 40, ORNAMENT_R = .5;
+const ornamentSpot=room=>patrol[room][game.ornSlot[room]%patrol[room].length];
 const near=(spot)=>player.room===spot.room&&Math.hypot(...flat(sub(spot.p,player.p)))<spot.r;
 // Objective checks, once a frame. distance/clear: Santa, as the player sees him.
 function objectives(dt,distance,clear,running){
@@ -1371,6 +1378,18 @@ function santaRelative(){
   }
   return result;
 }
+function stepOnOrnaments(){
+  const room=player.room;
+  if(game.time<game.ornBack[room])return false;
+  const p=ornamentSpot(room);
+  if(Math.hypot(...flat(sub(p,player.p)))>=ORNAMENT_R)return false;
+  game.ornBack[room]=game.time+ORNAMENT_REGEN;
+  game.ornSlot[room]=(game.ornSlot[room]+1+(AT_TABLE?0:Math.floor(Math.random()*2)))%3;
+  audio?.stinger();say('Crunch! You stepped on an ornament. Santa heard that.',2.6);
+  if(AT_TABLE)arena.loudUntil=game.time+1.2;
+  else{santa.alert=4.6;santa.last={room:player.room,p:player.p.slice()};}
+  return true;
+}
 function simulation(dt){
   // At a table the clock is the shared one, so a slow phone never falls
   // behind on the rearranges or the end of the round.
@@ -1395,6 +1414,7 @@ function simulation(dt){
   }
   const moving=oldRoom!==player.room||Math.hypot(...sub(before,player.p))>.14*dt;
   let heard=false;
+  if(stepOnOrnaments())heard=true;
   if(moving){
     game.stride+=dt*(running?17:10);
     if(game.time>=game.step){
@@ -1701,6 +1721,13 @@ function animationMesh(idx,time){
   if(idx===5&&!done('cookie')){
     for(const [x,z] of [[.42,.95],[.6,1.05],[.5,.88]])g.lathe(x,.79,z,[[0,0],[.1,0],[.1,.035],[0,.035]],M.oak,10);
   }
+  if(game.ornBack&&game.time>=game.ornBack[idx]){
+    // A blue glass ball ringed by gold spikes: the shape reads without colour.
+    const [x,,z]=ornamentSpot(idx);
+    g.orb(x,.13,z,.13,M.blue);
+    g.lathe(x,.24,z,[[0,0],[.05,0],[.03,.08],[0,.1]],M.gold,8);
+    for(let i=0;i<8;i++){const a=i*tau/8;g.orb(x+Math.sin(a)*.2,.05,z+Math.cos(a)*.2,.035,M.gold);}
+  }
   if(idx===1){
     const open=game.fakeAt==null?0:clamp((time-game.fakeAt)*3,0,1)*1.46;
     doorPanel(g,decoy,open);
@@ -1844,7 +1871,7 @@ if(framed){
         'Each run deals you 3 objectives, listed at the top: steal the cookie in the Kitchen, edit the Naughty List in the Study, raid Santa’s sack, and so on. Each pays on its own.',
         `The real front door in the foyer opens after three bells and one objective. Escaping through it adds ${ESCAPE_BONUS} points.`,
         'Doorways lead somewhere different after each bell. The manor rearranges once you step away from the doors.',
-        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it.',
+        'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it. So does a glass ornament underfoot: look for the blue ball with gold spikes.',
         'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
       ],
       phone:'Play in landscape. Left thumb: move, and push past halfway to sprint. Right side: drag to look, flick sideways to turn around.',
