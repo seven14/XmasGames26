@@ -157,7 +157,7 @@ export const STORY = [
       escaped: [
         "Escaped. {@storyteller} wakes up just long enough to mumble \"told you about the hallway\" and goes back to sleep.",
         'You found the real front door. Behind you, in the hall, Santa sighs and crosses something off a list.',
-        'All three bells and out the door. [[Santa respects the grind.|Santa respects the effort.]] Santa is also writing it down.',
+        'Three bells, one small crime for the road, and out the door. [[Santa respects the grind.|Santa respects the effort.]] Santa is also writing it down.',
         "Escaped. Jacob gives you a slow, beautifully animated nod. He is very proud of how it looks. [[He's aura farming.|He's showing off.]]"
       ],
       caught: [
