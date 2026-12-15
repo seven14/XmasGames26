@@ -78,8 +78,13 @@ const rooms = [
   {name:'Towering Gift Room', w:7.4, d:8, h:10, lights:[[-3.3,2,2.3,24],[3.8,4.6,-4.8,35]], bell:[1.3,1,-3.5], solid:[]},
   {name:'Santa’s Study', w:5, d:6, h:4.2, lights:[[-2.6,3.1,-3.6,18],[2.8,1.6,3.2,15]], bell:[3,1,4], solid:[]},
   {name:'The Sack Room', w:6, d:6, h:5, lights:[[0,4.2,0,22],[-4,1.6,-4,14]], bell:[4,1,-4], solid:[]},
-  {name:'The Kitchen', w:6, d:5, h:3.6, lights:[[-.5,3,0,18],[4,1.5,-3,14]], bell:[-4.2,1,2.9], solid:[]}
+  {name:'The Kitchen', w:6, d:5, h:3.6, lights:[[-.5,3,0,18],[4,1.5,-3,14]], bell:[-4.2,1,2.9], solid:[]},
+  // The trap: sprint through the Red Hallway's side door and you land at one end
+  // of this 44 m corridor (twice the hallway). Both ends let you out in a room
+  // Santa is not in, and he never follows. It is not part of any route.
+  {name:'The Longer Hallway', w:2.75, d:22, h:3.8, lights:[[0,2.8,-17,16],[0,2.8,17,16]], bell:[0,1,0], solid:[]}
 ];
+const TRAP=6;
 function door(room, x, z, nx, nz) {
   const n = [nx,0,nz];
   return {room, p:[x,0,z], n, t:cross(up,n), width:2.16, height:2.85};
@@ -131,6 +136,9 @@ function transformVector(v,a,b) {
 function transformPoint(p,a,b) {
   return add(b.p,transformVector(sub(p,a.p),a,b));
 }
+const trapIn = door(TRAP,0,-22,0,1), trapOut = door(TRAP,0,22,0,-1);
+const ROUTED = portals.length;   // the doorways the routes pair up
+portals.push(trapIn, trapOut);
 const roomDoors = rooms.map((_,i)=>portals.filter(p=>p.room===i));
 const pointOn = (p,u,y,depth=0)=>add(add(p.p,scale(p.t,u)),[p.n[0]*depth,y,p.n[2]*depth]);
 
@@ -249,7 +257,7 @@ function walls(mesh,r,idx){
     function span(a,b){
       if(b-a<.03)return;
       const u=(a+b)/2,w=b-a;
-      wallBox(mesh,wall,u,r.h/2,-.14,w,r.h,.28,idx===1?M.wine:M.plaster);
+      wallBox(mesh,wall,u,r.h/2,-.14,w,r.h,.28,idx===1||idx===TRAP?M.wine:M.plaster);
       wallBox(mesh,wall,u,.65,.013,w,1.3,.045,M.oak);
       for(const y of [.08,1.31,r.h-.12]) wallBox(mesh,wall,u,y,.077,w,.12,.11,M.trim);
       for(let i=a+.29;i<b-.16;i+=.64) wallBox(mesh,wall,i,.67,.06,.034,1.02,.032,M.trim);
@@ -297,8 +305,8 @@ function newRoom(r,idx){
     for(const u of [-2.9,2.9]) drape(g,portals[0],u,3.45,3.54,1.35);
     wallBox(g,front,0,3.48,.105,2,.40,.06,M.coal);sign(g,front,'FRONT DOOR',3.48,1.92);
   }
-  if(idx===1){
-    for(let z=-8;z<8;z+=3.75){
+  if(idx===1||idx===TRAP){
+    for(let z=-(r.d-3);z<r.d-3;z+=3.75){
       for(const s of [-1,1]){
         const p=door(1,s*r.w,z,-s,0);
         drape(g,p,0,2.22,1.63,1.22);
@@ -368,7 +376,7 @@ function newRoom(r,idx){
     g.lathe(1.1,.76,1.2,[[0,0],[.09,0],[.1,.3],[0,.3]],M.snow,10);
     block(.5,1,2.6,1.7);
   }
-  g.lathe(r.bell[0],0,r.bell[2],[[0,0],[.49,0],[.49,.10],[.32,.18],[.29,.6],[.42,.69],[.43,.77],[0,.77]],M.trim);
+  if(idx!==TRAP)g.lathe(r.bell[0],0,r.bell[2],[[0,0],[.49,0],[.49,.10],[.32,.18],[.29,.6],[.42,.69],[.43,.77],[0,.77]],M.trim);
   return new Float32Array(g.data);
 }
 const scene = rooms.map(newRoom);
@@ -1077,9 +1085,20 @@ function arenaEnd(){
       bells:game.bells,traps:game.traps,snitched:arena.snitchPays,elapsedMs:Math.round(game.time*1000),bestPossible:1000}
   });
 }
+// Where the trap corridor lets you out: a doorway in a room Santa is not in,
+// kept steady until he moves to another room.
+function safeDoor(){
+  if(game.safeFor!==santa.room||!game.safe){
+    const options=portals.slice(0,ROUTED).filter(p=>p.room!==santa.room);
+    game.safe=options[Math.floor(Math.random()*options.length)];game.safeFor=santa.room;
+  }
+  return game.safe;
+}
 function targetDoor(source,sprinting=false){
   const i=portals.indexOf(source);
-  return portals[i===3&&sprinting?2:routes[game.route % routes.length][i]];
+  if(i===3&&sprinting)return trapIn;
+  if(i>=ROUTED)return safeDoor();
+  return portals[routes[game.route % routes.length][i]];
 }
 function clearControls(){
   controls.keys.clear();controls.move=null;controls.look=null;controls.x=0;controls.y=0;controls.mouseDrag=false;
@@ -1264,7 +1283,7 @@ function moveActor(actor,dt,sprinting){
       actor.yaw=heading(transformVector(forward(actor.yaw),p,dest));
       if(actor===player&&p===portals[3]&&sprinting){
         if(game.time-game.loopHint>1.35){
-          say('Santa: “You really thought that hallway went somewhere?”');
+          say('Santa: “You really thought that hallway went somewhere? Forty-four metres. Walk.”',3.6);
           audio?.stinger();game.loopHint=game.time;game.traps++;emitScore();
         }
       }
@@ -1311,6 +1330,7 @@ function ai(dt,targets){
   }else{
     santa.alert=Math.max(0,santa.alert-dt);
   }
+  if(santa.last&&santa.last.room===TRAP)santa.alert=0;   // he never follows into the trap
   const sees=!!(best&&best.sees),same=!!(santa.last&&santa.last.room===santa.room);
   let goal, chase=santa.alert>0&&santa.last;
   const roomBefore=santa.room;
@@ -1323,7 +1343,7 @@ function ai(dt,targets){
     // Once he has swept the room he usually leaves by the doorway that leads
     // toward a player (a hunch, not a sighting), otherwise he wanders.
     let exit=roomDoors[santa.room][santa.route%2];
-    const prey=targets.find(t=>t.room!==santa.room);
+    const prey=targets.find(t=>t.room!==santa.room&&t.room!==TRAP);
     if(prey&&santa.hunch!==false)exit=portalInPath(santa.room,prey.room);
     goal=santa.route>=points.length
       ?pointOn(exit,0,0,-1)
@@ -1380,7 +1400,7 @@ function santaRelative(){
 }
 function stepOnOrnaments(){
   const room=player.room;
-  if(game.time<game.ornBack[room])return false;
+  if(room===TRAP||game.time<game.ornBack[room])return false;
   const p=ornamentSpot(room);
   if(Math.hypot(...flat(sub(p,player.p)))>=ORNAMENT_R)return false;
   game.ornBack[room]=game.time+ORNAMENT_REGEN;
@@ -1872,7 +1892,7 @@ if(framed){
         `The real front door in the foyer opens after three bells and one objective. Escaping through it adds ${ESCAPE_BONUS} points.`,
         'Doorways lead somewhere different after each bell. The manor rearranges once you step away from the doors.',
         'Looking at Santa or standing near him raises the multiplier (up to 5×) but drains your Composure. Walking is silent; sprinting is fast, and Santa hears it. So does a glass ornament underfoot: look for the blue ball with gold spikes.',
-        'Read the signs. The hallway has a fake exit and a corner you should not sprint through. Each trap costs 100 naughty; getting caught costs 250.'
+        'Read the signs. The hallway has a fake exit and a side door you should not sprint through: it drops you in a much longer hallway, though Santa will not follow. Each trap costs 100 naughty; getting caught costs 250.'
       ],
       phone:'Play in landscape. Left thumb: move, and push past halfway to sprint. Right side: drag to look, flick sideways to turn around.',
       desktop:'W A S D to move, mouse to look, Shift to sprint, Q to turn around. Esc opens the Menu.',
