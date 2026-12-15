@@ -144,7 +144,11 @@ function toss() {
   audio.cue('jingle');
   updateHud();
 }
-$('decoy').onclick = toss;
+// Fire on pointerdown, not click: a click is dropped on many phones while
+// another finger is steering, which is exactly when the decoy is needed.
+// Keyboard activation (detail 0) still arrives as a click.
+$('decoy').addEventListener('pointerdown', e => { if (e.button > 0) return; e.preventDefault(); toss(); });
+$('decoy').addEventListener('click', e => { if (e.detail === 0) toss(); });
 function screenPoint(e) {
   const rect = canvas.getBoundingClientRect();
   return { x: (e.clientX - rect.left) * 360 / rect.width, y: (e.clientY - rect.top) * 510 / rect.height };
