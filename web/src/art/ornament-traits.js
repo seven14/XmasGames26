@@ -19,6 +19,11 @@ export const colorMarks = {
 
 export const DEFAULT_ORNAMENT = { shape: 'Sphere', color: 'Red', pattern: 'Stripes', accent: 'Bow' };
 
+// A fresh random design, so a new player is not always shown the same combo.
+export function randomOrnament(rnd = Math.random) {
+  return Object.fromEntries(Object.keys(traits).map(k => [k, traits[k][Math.floor(rnd() * traits[k].length)]]));
+}
+
 export function validOrnament(d) {
   if (!d || typeof d !== 'object') return false;
   for (const key of Object.keys(traits)) {

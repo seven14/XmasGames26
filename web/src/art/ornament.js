@@ -13,8 +13,8 @@
 //   loadOrnament() / saveOrnament(design)   localStorage 'xg26.ornament'
 
 const TAU = Math.PI * 2;
-import { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, validOrnament } from './ornament-traits.js';
-export { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, validOrnament };
+import { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, randomOrnament, validOrnament } from './ornament-traits.js';
+export { FREE_DRAW, traits, colorMarks, DEFAULT_ORNAMENT, randomOrnament, validOrnament };
 
 export const colors = {
   Red:['#ffaca1','#dd4149','#741b35'], Gold:['#fff2a7','#e9ac47','#8a5123'],
@@ -113,22 +113,26 @@ export function drawOrnament(g,{shape:form,color,pattern,accent,strokes:ink}){
   if(accent==='Glitter'){
     for(let i=0;i<29;i++){
       const x=Math.sin(i*67.1)*.82,y=Math.cos(i*35.7)*.8;
-      dot(g,x,y,.022+i%3*.011,i%2?'#fff7ce':'#ffd171');
+      dot(g,x,y,.045+i%3*.02,i%2?'#fff7ce':'#ffd171');
     }
   }
   g.restore();
   g.strokeStyle='#34283c90';g.lineWidth=.036;g.stroke(path);
   if(form==='Bell') dot(g,0,.72,.12,dark);
   if(accent==='Bow'){
+    g.save();g.translate(0,-.69);g.scale(1.5,1.5);g.translate(0,.69);
     shape(g,new Path2D('M0 -.69 Q-.52 -.99 -.39 -.57 Q-.31 -.49 0 -.66 Q.34 -.49 .40 -.6 Q.51 -.96 0 -.69 Z'),'#f4d084');
     line(g,[[-.11,-.64],[-.26,-.45]],'#f4d084',.075);
     line(g,[[.1,-.64],[.24,-.44]],'#f4d084',.075);
     dot(g,0,-.66,.065,'#fff0af');
+    g.restore();
   }
   if(accent==='Holly'){
+    g.save();g.translate(0,-.75);g.scale(2.1,2.1);g.translate(0,.75);
     shape(g,polygon([[-.29,-.85],[-.15,-.83],[-.14,-.9],[.02,-.72],[-.19,-.69],[-.17,-.74]]),'#76cc75');
     shape(g,polygon([[.28,-.87],[.17,-.81],[.22,-.75],[0,-.71],[.08,-.87],[.13,-.83]]),'#408c5d');
     dot(g,-.056,-.716,.055,'#f36658');dot(g,.051,-.74,.054,'#ff9680');
+    g.restore();
   }
   drawColorTag(g,color);
 }

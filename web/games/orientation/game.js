@@ -6,7 +6,7 @@
 // cookie cutter and the ornament that come back later in the book.
 
 import { CENTER, CookiePad, finishLoop, loadCookie, saveCookie, drawCookie } from '../../src/art/cookie.js';
-import { traits, colorMarks, DEFAULT_ORNAMENT, FREE_DRAW, drawOrnament, loadOrnament, saveOrnament } from '../../src/art/ornament.js';
+import { traits, colorMarks, DEFAULT_ORNAMENT, randomOrnament, FREE_DRAW, drawOrnament, loadOrnament, saveOrnament } from '../../src/art/ornament.js';
 import { drawJacob } from '../../src/art/jacob.js';
 import { XAudio } from '../../src/core/audio.js';
 import { GAME_ENDINGS, endingLine } from '../../src/core/story.js';
@@ -167,7 +167,7 @@ function heart() {
 }
 
 // ---------- ornament ----------
-let design = { ...DEFAULT_ORNAMENT, ...(loadOrnament() || {}) };
+let design = { ...(loadOrnament() || randomOrnament()) };
 function ornamentBuilder() {
   const c = $('bauble'), g = c.getContext('2d');
   const fields = { shape: 'o-shape', color: 'o-color', pattern: 'o-pattern', accent: 'o-accent' };
