@@ -10,13 +10,17 @@
 //     look   where his eyes point, -1..1 on each axis (follow a finger)
 //     flap   0..1, how much the paper flutters (2d only)
 //
-// Only the 2D form exists so far. The 3D form is planned in the project's
-// "uniform feel and beta plan" doc and falls back to 2D until it lands.
+// The 3D form lives in jacob3d.js. Its extra options are the pose fields:
+// action ('idle' | 'goalie' | 'swat' | 'spin' | 'thumbs' | 'wave' | 'walk'),
+// actionT (0..1 progress of a one-shot action), yaw, mask, still.
+
+import { renderJacob } from './jacob3d.js';
 
 const SKIN = '#f3c9a2', SUIT = '#2f6d4f', SUIT_DARK = '#1f4a36', HAT = '#b8323a', TRIM = '#fff6e2', BELT = '#3a2416', BUCKLE = '#ffd76a';
 
 export function drawJacob(ctx, x, y, size, opts = {}) {
-  drawPaper(ctx, x, y, size, opts);
+  if (opts.form === '3d') renderJacob(ctx, x, y, size, opts);
+  else drawPaper(ctx, x, y, size, opts);
 }
 
 // Paper cutout: flat colours, a white paper border, a cast shadow, and a
