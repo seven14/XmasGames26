@@ -267,14 +267,35 @@ export const GAMES = {
   },
   'ornament-pool': {
     id: 'ornament-pool',
-    pointsNice: '10 per ornament sorted, plus 50 to 200 for clearing the pit. Best: about 300, 600, 800 or 1000',
-    pointsNaughty: '15 per wrong pipe',
+    pointsNice: '10 per ornament sorted (20 with Double Stuffing), 5 per fake in the Coal Bin, plus 50 to 200 for clearing the pit. Best: about 300, 600, 800 or 1000',
+    pointsNaughty: '15 per wrong pipe or fake thrown in a pipe',
     title: "Ornament Sorting Arena",
     path: 'games/ornament-pool/',
     maxNice: 1000,
-    maxNaughty: 500,    // 15 per wrong pipe
+    maxNaughty: 500,    // 15 per wrong pipe or fake in a pipe
     scale: 1,
     multiplayer: 'none',   // single player for the beta
+    // Table play: one shared, bigger pit. Ornaments run on the host's phone
+    // and go out through XG26.pit; grabs, throws and sorts are moves.
+    table: {
+      players: [2, 4], modes: ['rivalry', 'effort', 'sabotage'], difficulty: 'double-the-baubles', grinch: true, needs: 'webgpu', pit: true, maxActs: 3000,
+      difficulties: [{ id: 'trees-company', label: 'Tree’s Company · 3:30' }, { id: 'double-the-baubles', label: 'Double the Baubles · 6:30' },
+        { id: 'catch-me-if-yule-can', label: 'Catch Me If Yule Can · 8:40' }, { id: 'merry-little-meltdown', label: 'Merry Little Meltdown · 11:00' }],
+      twist: {
+        rivalry: 'Free-for-All Sort: everyone in one bigger pit at once. Your sorts are yours. Yoink ornaments out of other hands, and do time in the Penalty Box as goalie.',
+        effort: 'Assembly Line: one team. Each player owns at least 2 pipes (yours glow), so pass ornaments to whoever owns the right one. A caught pass that gets sorted pays 5 to both.',
+        sabotage: 'Pit Fight: Free-for-All Sort with tricks. Sort 4 in a row without a wrong pipe, or make a goalie save, to earn one.'
+      },
+      earn: 'Sort 4 in a row without a wrong pipe, or make a save in the Penalty Box. Counter a trick with a Gift Receipt present, or tap “Not today” with empty hands before it lands.',
+      tricks: [
+        { id: 'outoforder', name: 'Out of Order', line: 'One pipe is shut for them for 5 seconds: their throws bounce off it.' },
+        { id: 'mislabel', name: 'Mislabel', line: 'Two of their pipe labels swap for 5 seconds, with a “relabelled” sticker.' },
+        { id: 'glitter', name: 'Glitter Bomb', line: '3 fake ornaments land around them.' },
+        { id: 'butter', name: 'Butterfingers', line: 'They drop what they hold and can’t grab for 2 seconds.' },
+        { id: 'globe', name: 'Snow Globe', line: 'Frost creeps over the edges of their screen for 5 seconds.' },
+        { id: 'shrink', name: 'Shrink Ray', line: 'Every ornament on their screen shrinks for 6 seconds. Harder to grab.' }
+      ]
+    },
     sensors: [],
     nativePolish: 0.85
   },

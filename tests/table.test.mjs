@@ -65,7 +65,7 @@ test('table rules: four seats, each with its own shape; every table game is regi
   assert.equal(MAX_SEATS, 4);
   assert.equal(new Set(SEATS.map(s => s.shape)).size, 4);
   const ids = tableGames(4).map(g => g.id).sort();
-  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments', 'hidden-find', 'santas-coming']);
+  assert.deepEqual(ids, ['carol-skill-issues', 'cookie-cutter', 'gift-receipt-required', 'grandmas-good-ornaments', 'hidden-find', 'ornament-pool', 'santas-coming']);
   for (const id of ids) {
     const t = GAMES[id].table;
     assert.deepEqual(t.players, [2, 4]);
@@ -546,5 +546,24 @@ test('room: Santa Cam relays the hallway to the watchers, charges them 25 ◆ a 
   // The trip ends: back to results.
   a.send({ type: 'santa-done' });
   await b.state(s => s.phase === 'results');
+  a.ws.close(); b.ws.close();
+});
+
+test('room: Ornament Sorting Arena relays the pit snapshot, never stored, and allows more moves', live, async () => {
+  const { phones: [a, b], round, seatOf } = await tableOf(['Pit A', 'Pit B'], 'ornament-pool', 'rivalry');
+  await new Promise(r => setTimeout(r, 3100));
+  const d = { b: Array.from({ length: 40 * 7 }, (_, i) => i - 100) };
+  a.send({ type: 'pit', d });
+  const got = await b.next(m => m.type === 'pit');
+  assert.equal(got.from, seatOf['Pit A']);
+  assert.equal(got.round, round);
+  assert.deepEqual(got.d, d);
+  await new Promise(r => setTimeout(r, 300));
+  assert.ok(!a.inbox.some(m => m.type === 'pit'), 'not echoed to the sender');
+  // A long round of moves goes past the usual 800.
+  assert.ok(GAMES['ornament-pool'].table.maxActs > 800);
+  b.send({ type: 'loaded', round });
+  const replay = await b.next(m => m.type === 'acts' || m.type === 'start', 4000).catch(() => null);
+  assert.ok(!replay || replay.type !== 'acts' || replay.list.every(x => !x.data.b), 'snapshots are not replayed');
   a.ws.close(); b.ws.close();
 });

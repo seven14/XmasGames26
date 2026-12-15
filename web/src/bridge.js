@@ -398,10 +398,13 @@
         return;
       }
       if (m.type === 'pos' && m.round === t.round) { if (started) fire('pos', { from: m.from, data: m.d }); return; }
+      if (m.type === 'pit' && m.round === t.round) { if (started) fire('pit', { from: m.from, data: m.d }); return; }
       if (m.type === 'trick' && m.round === t.round) {
         // Shown now, lands at landsAt on the Room's clock.
         var lands = m.landsAt - offset;
         call('incoming', m, lands);
+        // The game hears it too, so it can offer a counter before it lands.
+        fire('incoming', { id: m.trick.id, name: m.trick.name, from: m.from, at: m.landsAt, lands: lands });
         setTimeout(function () { landTrick(m); }, Math.max(0, lands - Date.now()));
         return;
       }
@@ -412,7 +415,7 @@
     }
     function landTrick(m) {
       if (pending) return;   // finished already
-      var info = { id: m.trick.id, name: m.trick.name, from: m.from, bounced: !!m.bounced };
+      var info = { id: m.trick.id, name: m.trick.name, from: m.from, bounced: !!m.bounced, at: m.landsAt };
       // Fogged Glasses works on any game: everything but the frame blurs.
       if (info.id === 'fog') {
         var nodes = Array.prototype.filter.call(document.body.children, function (n) { return n.getAttribute('data-ui') !== 'frame'; });
@@ -458,6 +461,7 @@
       accuse: function (seat) { send({ type: 'accuse', seat: seat }); },
       act: function (data) { send({ type: 'act', data: data }); },
       pos: function (data) { if (started && !pending) send({ type: 'pos', d: data }); },
+      pit: function (data) { if (started && !pending) send({ type: 'pit', d: data }); },
       // The player tapped I'm ready on this page (which also unlocks sound).
       loaded: function () { here = true; send({ type: 'loaded', round: t.round }); },
       isHost: function () {
@@ -577,6 +581,10 @@
     // Not stored or numbered; only the latest matters. Listen with
     // on('pos', { from, data }). Sent at most about 12 times a second.
     pos: function (data) { if (tableLink) tableLink.pos(data); },
+    // At a table: the shared world's moving parts, from the phone running it
+    // (Ornament Sorting Arena's ornaments). Like pos, not stored; up to
+    // 2,000 characters, about 8 a second. Listen with on('pit', { from, data }).
+    pit: function (data) { if (tableLink) tableLink.pit(data); },
     // Santa After Hours at a table: the player's spot and Santa's, for the
     // watchers' Santa Cam (about 5 a second). Does nothing anywhere else.
     cam: function (data) { if (camLink) camLink.send(data); },
