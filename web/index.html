@@ -48,6 +48,7 @@
       <h1 id="chapter-title"></h1>
       <div id="chapter-text"></div>
       <p class="segue" id="chapter-segue" hidden></p>
+      <div class="xg-orient-row" id="orient-slot" data-ui="orient-slot"></div>
       <div id="no-storage" class="notice" hidden role="note">⚠ This browser isn't keeping your progress: it will be gone when the page closes. Copy a save code from Settings first, or play in a regular browser tab.</div>
       <div id="chapter-result" class="notice" hidden></div>
       <div class="actions">
@@ -170,6 +171,23 @@
       </details>
     </section>
 
+    <!-- DEVICE SETUP: the pun on "orientation" -->
+    <section class="view panel" id="view-setup" hidden data-ui="setup">
+      <p class="phase">Pre-Orientation Orientation</p>
+      <h2>First, get your orientation</h2>
+      <p>Next comes Welcome Orientation. Before that, two quick things about your phone: full screen, and which way up it is allowed to turn. Both take under a minute.</p>
+      <h3>1. Play full screen</h3>
+      <p id="setup-fs-status" data-ui="setup-fs-status"></p>
+      <ol id="setup-fs-steps" data-ui="setup-fs-steps"></ol>
+      <h3>2. Turn on auto-rotate</h3>
+      <p>Some parts of the book play best sideways. If rotation is locked, your phone cannot follow.</p>
+      <ol id="setup-rotate-steps" data-ui="setup-rotate-steps"></ol>
+      <div id="setup-rotate-test" class="xg-orient-row" data-ui="setup-rotate-test"></div>
+      <p class="small" id="setup-rotate-note"></p>
+      <div class="actions"><button type="button" class="button" id="setup-done" data-action="setup-done">Continue to the book ▶</button></div>
+      <p class="small">You can open this page again any time from Settings.</p>
+    </section>
+
     <!-- SETTINGS -->
     <section class="view panel" id="view-settings" hidden>
       <p class="phase">Preferences</p>
@@ -181,6 +199,7 @@
       <label class="row"><input type="checkbox" id="set-online"> Send my scores to the online lists</label>
       <label class="row"><input type="checkbox" id="set-unc"> Unc mode: plain words instead of slang</label>
       <div id="fs-actions" data-ui="fullscreen"></div>
+      <div class="actions"><button type="button" class="button secondary" id="open-setup" data-action="open-setup">Full screen and rotation setup</button></div>
       <div id="fs-steps" class="notice" hidden data-ui="homescreen">
         <p id="fs-why"></p>
         <ol id="fs-list"></ol>
@@ -282,6 +301,7 @@
 </dialog>
 <dialog class="ruling" id="toast-dialog"><p id="toast-text"></p><div class="actions"><button class="button xg-glow" data-glow="next" type="button" id="toast-ok">OK</button></div></dialog>
 <script src="src/fullscreen.js"></script>
+<script src="src/orient.js"></script>
 <script src="src/wear.js"></script>
 <script type="module" src="src/core/shell.js"></script>
 </body>

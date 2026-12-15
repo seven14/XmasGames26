@@ -226,6 +226,12 @@ function renderStory() {
     saveProgress(p);
   }
   $('#page-number').textContent = `— ${state.page + 1} of ${totalPages} —`;
+  // Which way up this page plays best: the book is upright; the last page
+  // switches to the way the coming game wants to be held.
+  const slot = $('#orient-slot');
+  slot.replaceChildren();
+  const ob = unlocked && window.XG26Orient?.badge(window.XG26Orient.best(onLast && (g || nm) ? (nm || g).id : 'book'));
+  if (ob) slot.append(ob);
   // The title page offers to continue a book from another device.
   $('#have-book-row').hidden = !(state.chapter === 0 && state.page === 0);
   drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol', state.chapter);
@@ -1188,8 +1194,36 @@ function renderFullscreen() {
   }
 }
 
+// ---------- device setup ("Pre-Orientation Orientation") ----------
+// Shown once, before the book, on touch devices; always reachable from Settings.
+const SETUP_KEY = 'xg26.setup';
+function needsSetup() {
+  const O = window.XG26Orient;
+  try { return !!O?.wanted() && localStorage.getItem(SETUP_KEY) !== '1'; } catch { return false; }
+}
+function renderSetup() {
+  const FS = window.XG26FS, O = window.XG26Orient;
+  const fill = (ol, lines) => ol.replaceChildren(...lines.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  const status = $('#setup-fs-status'), steps = $('#setup-fs-steps');
+  if (!FS) { status.textContent = 'Use your browser\'s full screen or install option.'; steps.replaceChildren(); }
+  else if (FS.mode() === 'standalone') { status.textContent = 'Done. You opened XG26 from your Home Screen, so it is already full screen.'; steps.replaceChildren(); }
+  else if (FS.ios || FS.android) {
+    status.textContent = FS.ios
+      ? 'Safari on iPhone cannot make a web page full screen. Added to your Home Screen, XG26 opens like an app with no browser bars.'
+      : 'Full screen ends each time the page changes. Added to your Home Screen, XG26 stays full screen.';
+    fill(steps, FS.steps());
+  } else { status.textContent = 'On a computer you can use the Full screen switch in Settings.'; steps.replaceChildren(); }
+  fill($('#setup-rotate-steps'), O ? O.autoRotate() : []);
+  const test = $('#setup-rotate-test');
+  test.replaceChildren();
+  const b = O?.badge('landscape');
+  if (b) test.append(b);
+  $('#setup-rotate-note').textContent = b ? 'Test it: tip your phone sideways. The badge above changes to Landscape ✓ when rotation works. Then turn it back.' : '';
+  glow($('#setup-done'), 'next');
+}
+
 // ---------- navigation ----------
-const renderers = { story: renderStory, contents: renderContents, leaderboard: renderLeaderboard, room: renderRoom, settings: renderSettings };
+const renderers = { story: renderStory, setup: renderSetup, contents: renderContents, leaderboard: renderLeaderboard, room: renderRoom, settings: renderSettings };
 function show(view) {
   state.view = view;
   for (const v of Object.keys(renderers)) $('#view-' + v).hidden = v !== view;
@@ -1251,6 +1285,12 @@ function wire() {
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
   $('#set-unc').onchange = e => saveSettings({ unc: e.target.checked });
   $('#open-slang').onclick = openSlang;
+  $('#open-setup').onclick = () => { audio.unlock(); show('setup'); };
+  $('#setup-done').onclick = () => {
+    audio.unlock(); audio.cue('page');
+    try { localStorage.setItem(SETUP_KEY, '1'); } catch { /* the page just shows once more */ }
+    show('story');
+  };
   document.querySelectorAll('[data-action="how-points"]').forEach(b => { b.onclick = openPoints; });
   $('#points-ok').onclick = () => $('#points-dialog').close();
   document.querySelectorAll('[data-action="full-list"]').forEach(b => { b.onclick = () => { audio.cue('click'); openFullList(b.dataset.list); }; });
@@ -1368,6 +1408,8 @@ function init() {
   } else if (storyFinished) {
     // Everything is read and played: open on the Contents page, not the last chapter.
     show('contents');
+  } else if (needsSetup()) {
+    show('setup');
   } else {
     show('story');
   }

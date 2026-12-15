@@ -108,3 +108,36 @@ html[data-reduce-motion] .xg-glow[data-glow]::after, html[data-reduce-motion] .x
 
 /* Room for the halo between neighbouring buttons */
 .actions:has(> .xg-glow) { gap: 14px }
+
+/* ---------- Orientation badge (src/orient.js) ----------
+ * Shows which way up the phone plays best for this part of the book.
+ * Settled (data-need="0"): still, solid edge, tick in the words.
+ * Wrong way round (data-need="1"): dashed edge, ✦ marks that twinkle, a
+ * shimmer across the badge and the little phone tipping over. The words say
+ * what to do, so nothing depends on colour or motion. */
+.xg-orient { display: inline-flex; align-items: center; gap: 8px; position: relative; overflow: hidden; isolation: isolate;
+  padding: 5px 12px 5px 9px; border-radius: 999px; background: #fff4d6; color: #3a2400; border: 2px solid #5b3a00;
+  font: 700 13px/1.2 system-ui, sans-serif; max-width: 100%; vertical-align: middle }
+.xg-orient-icon { flex: none; transition: transform .3s }
+.xg-orient[data-pref="landscape"] .xg-orient-icon { transform: rotate(90deg) }
+.xg-orient-marks { display: none }
+.xg-orient[data-need="1"] { border-style: dashed; border-color: #9a5600; box-shadow: 0 0 8px 2px #ffb02e }
+.xg-orient[data-need="1"] .xg-orient-marks { display: inline-flex; gap: 2px; color: #9a5600; font-style: normal }
+.xg-orient-marks i { font-style: normal; animation: xg-orient-twinkle 1.4s ease-in-out infinite }
+.xg-orient-marks i:nth-child(2) { animation-delay: .35s }
+.xg-orient-marks i:nth-child(3) { animation-delay: .7s }
+.xg-orient[data-need="1"]::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, #ffe14d99 50%, transparent 65%); transform: translateX(-100%);
+  animation: xg-orient-shimmer 2.2s ease-in-out infinite }
+.xg-orient[data-need="1"] .xg-orient-icon { animation: xg-orient-tip 1.8s ease-in-out infinite }
+.xg-orient[data-need="1"][data-pref="portrait"] .xg-orient-icon { animation-name: xg-orient-tip-back }
+@keyframes xg-orient-twinkle { 0%, 100% { opacity: .25; transform: scale(.7) } 50% { opacity: 1; transform: scale(1.25) } }
+@keyframes xg-orient-shimmer { 0% { transform: translateX(-100%) } 60%, 100% { transform: translateX(100%) } }
+@keyframes xg-orient-tip { 0%, 25% { transform: rotate(0) } 55%, 100% { transform: rotate(90deg) } }
+@keyframes xg-orient-tip-back { 0%, 25% { transform: rotate(90deg) } 55%, 100% { transform: rotate(0) } }
+html[data-reduce-motion] .xg-orient *, html[data-reduce-motion] .xg-orient::before { animation: none !important }
+:host([data-motion="reduce"]) .xg-orient *, :host([data-motion="reduce"]) .xg-orient::before { animation: none !important }
+@media (prefers-reduced-motion: reduce) {
+  .xg-orient *, .xg-orient::before { animation: none !important }
+}
+.xg-orient-row { margin: 8px 0; display: flex; justify-content: center }

@@ -1,6 +1,6 @@
 // Offline support: the whole storybook and every game work with no network.
 // Bump VERSION when files change so phones pick up the new build.
-const VERSION = 'xg26-v12';
+const VERSION = 'xg26-v13';
 const FILES = [
   './', 'index.html', 'css/theme.css', 'css/book.css', 'css/glow.css',
   'src/bridge.js', 'src/core/shell.js', 'src/core/story.js', 'src/core/games.js', 'src/core/decay.js',
