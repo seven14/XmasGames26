@@ -9,7 +9,7 @@ import { KEYS, read, write, remove, profile, displayName, chapterName, storageWo
 import { XAudio } from './audio.js';
 import { Pen, Snow, PRESENT_STYLES, patternQuad, rng } from '../art/kit.js';
 import { SantaPuppet } from '../art/santa.js';
-import { renderJacob } from '../art/jacob3d.js';
+import { renderJacob, jacobActing } from '../art/jacob3d.js';
 import { qrEncode, drawQr } from './qr.js';
 import * as net from './net.js';
 import { mountTable, goToSanta, renderTableGuide } from './table.js';
@@ -335,6 +335,8 @@ function endingFor(result, chapter) {
 // has its own plate; the decay look makes the lines wobble, drops the
 // shading and swaps to the crayon palette, like the rest of the book.
 const JACOB_3D_FROM = chapterIndex('stave-4', BOOK);
+let jacobDetail = 1, jacobCost = 8, jacobPointer = null, jacobLast = 0;
+addEventListener('pointermove', e => { jacobPointer = [e.clientX, e.clientY]; }, { passive: true });
 const snow = new Snow(70);
 const farSnow = new Snow(90, 31);
 let illoLook = null, illoMood = 'patrol', illoSeed = 0;
@@ -342,6 +344,9 @@ function drawIllustration(look, mood, seed = 0) { illoLook = look; illoMood = mo
 function illustrationFrame(t) {
   const c = $('#illustration');
   if (!c.offsetParent || !illoLook) return;
+  // Jacob's routine does not need 60 fps; redrawing the plate at about 30 keeps phones cool.
+  if (illoSeed >= JACOB_3D_FROM && illoSeed < STORY.length && t - jacobLast < 0.032) return;
+  jacobLast = t;
   const r = c.getBoundingClientRect();
   const ratio = Math.min(2, devicePixelRatio || 1);
   if (c.width !== Math.round(r.width * ratio) || c.height !== Math.round(r.height * ratio)) {
@@ -428,12 +433,20 @@ function illustrationFrame(t) {
     sg.addColorStop(0, '#eef3f4'); sg.addColorStop(1, '#bccbd3');
     ctx.fillStyle = sg; ctx.fill();
   } else pen.paint('#f2f4f4', { outline: crayon, width: 1.4 });
-  // From Stave Four, Jacob has depth. He stands on the drift, lit, ignoring the decay.
+  // From Stave Four, Jacob has depth. He stands on the drift, lit, ignoring the decay, and
+  // acts out a different routine in every chapter (see jacobActing). His own cost is
+  // watched: if a frame takes too long he drops to a lighter model.
   if (illoSeed >= JACOB_3D_FROM && illoSeed < STORY.length && h > 90) {
-    const jh = Math.min(h * 0.62, 150), jx = w - Math.max(120, h * 0.95), jy = ground(jx) + 4;
+    const jh = Math.min(h * 0.66, 160), jx = w - Math.max(125, h * 0.95), jy = ground(jx) + 4;
     const rm = document.documentElement.dataset.reduceMotion === 'on';
-    const spin = rm ? 0 : (t % 9) / 1.6;
-    renderJacob(ctx, jx, jy, jh, { t, still: rm, action: spin < 1 ? 'spin' : 'idle', actionT: spin, look: [-0.4, -0.15], detail: 1 });
+    const act = rm ? { action: 'stance', actionT: 0.5, yaw: 0 } : jacobActing(t, illoSeed);
+    let look = [-0.45, -0.1];
+    if (jacobPointer) { const r = c.getBoundingClientRect(), dx = jacobPointer[0] - (r.left + jx), dy = jacobPointer[1] - (r.top + jy - jh * 0.8), d = Math.hypot(dx, dy) || 1; look = [dx / d, dy / d]; }
+    const t0 = performance.now();
+    renderJacob(ctx, jx, jy, jh, { t, still: rm, ...act, look, detail: jacobDetail, supersample: 1.4 });
+    const cost = performance.now() - t0;
+    jacobCost = jacobCost * 0.9 + cost * 0.1;
+    if (jacobCost > 14) jacobDetail = 0; else if (jacobCost < 5 && jacobDetail < 1) jacobDetail = 1;
   }
   // presents resting on the snow, told apart by pattern as well as colour
   const size = Math.max(22, Math.min(40, h * 0.2));
