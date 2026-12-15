@@ -38,9 +38,11 @@ keeps the best nice and best naughty per game, then sums across games:
 - **Naughty List**: top total naughty points.
 - A player's badge reads Nice while nice ≥ naughty, otherwise Naughty.
 
-Best-per-game (not sum of all runs) means grinding one game does not win.
+*Superseded:* lists now rank running totals (every accepted run adds up; score = nice − naughty). See [API.md](API.md#deprecated-and-removed).
 
 ## API
+
+The full, current API specification is [API.md](API.md); update it with every API change. The table below is a quick summary.
 
 | Method | Path | |
 | --- | --- | --- |
