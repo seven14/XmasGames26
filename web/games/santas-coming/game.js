@@ -635,7 +635,7 @@ function reset(){
   // Deal 3 objectives.
   const pool=OBJECTIVES.slice();
   game.objectives=Array.from({length:3},()=>({...pool.splice(Math.floor(Math.random()*pool.length),1)[0],done:false}));
-  game.bellRoom=-1;game.bellRoom=pickRoom();
+  game.bellN=0;game.bellRoom=-1;game.bellRoom=pickRoom();
   Object.assign(game,{listTimer:0,lastRoom:0,sprintedHere:false,shaveArmed:false});
   emitScore();
   found.fill(false);
@@ -667,8 +667,15 @@ function complete(id){
 // Solo: only two bells are on offer at once, the hallway's (always bait) and
 // one in another room that moves on whenever it is taken, so bells must be hunted.
 const HALLWAY=1;
-const pickRoom=()=>{const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==game.bellRoom);return o[Math.floor(Math.random()*o.length)];};
-const bellUp=i=>!found[i]&&(AT_TABLE||i===HALLWAY||i===game.bellRoom);
+// At a table every phone must agree, so the pick is a fixed sequence there
+// (each phone sees the same bell takes in the same order).
+const pickRoom=()=>{
+  const o=rooms.map((_,i)=>i).filter(i=>i!==HALLWAY&&i!==game.bellRoom);
+  game.bellN=(game.bellN||0)+1;
+  const r=AT_TABLE?((Math.imul(game.bellN,2654435761)>>>0)%4096)/4096:Math.random();
+  return o[Math.floor(r*o.length)];
+};
+const bellUp=i=>!found[i]&&(i===HALLWAY||i===game.bellRoom);
 const near=(spot)=>player.room===spot.room&&Math.hypot(...flat(sub(spot.p,player.p)))<spot.r;
 // Objective checks, once a frame. distance/clear: Santa, as the player sees him.
 function objectives(dt,distance,clear,running){
@@ -871,8 +878,8 @@ function arenaAct({from,data}){
   if(k==='bell'){
     const room=data.room|0;
     if(arena.pendingBell===room&&from===arena.me)arena.pendingBell=-1;
-    if(!rooms[room]||found[room]||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
-    found[room]=true;arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
+    if(!rooms[room]||!bellUp(room)||data.c!==arena.cycle[room]||arena.status[from]!=='in')return;   // someone beat them to it
+    found[room]=true;if(room===game.bellRoom)game.bellRoom=pickRoom();arena.cycle[room]++;game.regen[room]=game.time+BELL_REGEN;
     arena.teamBells++;
     if(HEIST&&arena.teamBells===arena.quota)say(arenaElapsed()<ARENA.doorAt?'Team quota reached. The front door opens at one minute.':'Team quota reached. The front door is open: everyone out!',3.2);
     if(from===arena.me){
@@ -1424,7 +1431,7 @@ function simulation(dt){
     if(found[i]&&game.time>=game.regen[i]){found[i]=false;if(player.room===i&&bellUp(i))say('A Golden Bell rings back into place.',2.2);}
   }
   if(AT_TABLE){
-    if(!ghost&&!found[player.room]&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
+    if(!ghost&&bellUp(player.room)&&Math.hypot(...flat(sub(r.bell,player.p)))<.88)arenaTakeBell(player.room);
   }else if(bellUp(player.room)&&Math.hypot(...flat(sub(r.bell,player.p)))<.88){
     found[player.room]=true;if(player.room===game.bellRoom)game.bellRoom=pickRoom();game.bells++;game.regen[player.room]=game.time+BELL_REGEN;
     const earned=Math.round(BELL*game.mult);
