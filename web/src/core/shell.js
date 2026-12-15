@@ -485,6 +485,8 @@ function renderContents() {
   list.replaceChildren();
   const scenes = $('#extras');
   scenes.replaceChildren();
+  // Once the whole story is done, every chapter with a game gets a Play shortcut.
+  const storyDone = unlockAll || !!p.completed[STORY.at(-1).id] || (Array.isArray(p.endings) && p.endings.length > 0);
   let lit = false; // the first open, unfinished story chapter's Read glows
   BOOK.forEach((chapter, i) => {
     const li = document.createElement('li');
@@ -513,7 +515,19 @@ function renderContents() {
     go.disabled = !unlocked;
     go.onclick = () => { state.chapter = i; state.page = 0; show('story'); };
     if (!lit && unlocked && !done && !isExtra(i)) { lit = true; glow(go, 'next'); }
-    li.append(left, status, go);
+    const buttons = document.createElement('div');
+    buttons.className = 'row-buttons';
+    buttons.append(go);
+    if (storyDone && unlocked && g && !g.hub) {
+      const jump = document.createElement('button');
+      jump.type = 'button';
+      jump.className = 'button secondary';
+      jump.textContent = 'Play';
+      jump.setAttribute('aria-label', `Play ${g.title} without re-reading the chapter`);
+      jump.onclick = () => { state.chapter = i; state.page = 0; lastResultInfo = null; launch(g.id); };
+      buttons.append(jump);
+    }
+    li.append(left, status, buttons);
     (isExtra(i) ? scenes : list).append(li);
   });
 }
