@@ -47,6 +47,10 @@ export function applyToDocument(profile, root = document.documentElement) {
   root.dataset.decayName = profile.tierName;
   root.style.setProperty('--decay', profile.decay.toFixed(3));
   root.style.setProperty('--wobble', profile.wobble.toFixed(2) + 'px');
+  // First stretch of cardboard (Stave Six): the gift edition is still half
+  // there, so the book keeps its serif, fleuron and gold-ish rule on card.
+  if (profile.tier === 3 && profile.decay < 0.7) root.dataset.decayBlend = 'on';
+  else delete root.dataset.decayBlend;
   if (profile.lift > 0.1) root.dataset.lift = 'on';
   else delete root.dataset.lift;
 }

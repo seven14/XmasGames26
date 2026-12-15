@@ -174,7 +174,7 @@ function renderStory() {
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
-    para.textContent = fillName(pageText(chapter.pages[state.page]));
+    setParagraph(para, fillName(pageText(chapter.pages[state.page])));
     text.append(para);
   }
   fitDropCap();
@@ -238,6 +238,18 @@ function glow(button, kind) {
   else delete button.dataset.glow;
 }
 
+// Opening quotes and brackets hang in the margin (their own out-of-flow span),
+// so the drop cap is the first real letter, never a "(" or a quote mark.
+function setParagraph(para, text) {
+  const m = /^([("“‘'\[]+)([\s\S]+)$/.exec(text);
+  if (m) {
+    const lead = document.createElement('span');
+    lead.className = 'lead-punct';
+    lead.textContent = m[1];
+    para.append(lead, m[2]);
+  } else para.textContent = text;
+}
+
 // Drop cap: the first letter sinks as many lines as the paragraph can carry,
 // so it always sits on a baseline of the text beside it. 3+ lines: a three
 // line cap; 2 lines: a two line cap; 1 line: a raised cap on the first
@@ -251,7 +263,8 @@ function fitDropCap() {
   const lines = Math.round(para.getBoundingClientRect().height / lh);
   para.dataset.cap = lines >= 3 ? '3' : lines === 2 ? '2' : '1';
   // Chrome does not restyle ::first-letter on an attribute change alone.
-  para.firstChild?.replaceWith(para.textContent);
+  const last = para.lastChild;
+  if (last) last.replaceWith(last.textContent);
 }
 let capWidth = 0;
 new ResizeObserver(([entry]) => {
