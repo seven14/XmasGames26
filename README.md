@@ -113,7 +113,7 @@ The deploy uploads it as a Worker secret, `/api/cast` serves it, and the
 storybook keeps it on the device. Without it, the book uses the stand-ins.
 
 Manual deploy: `npx wrangler deploy`, then `npx wrangler secret put ADMIN_TOKEN`
-and `npx wrangler secret put IP_SALT`. See [docs/ONLINE.md](docs/ONLINE.md).
+and `npx wrangler secret put IP_SALT`. See [docs/ONLINE.md](docs/ONLINE.md). API spec: [docs/API.md](docs/API.md) (keep it updated with every API change).
 
 Phone sensors (tilt, iOS motion permission) need HTTPS, so test on a phone
 with the deployed Worker or a tunnel, not plain `http://` on your LAN.
