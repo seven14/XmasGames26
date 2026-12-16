@@ -45,7 +45,17 @@ const HARDER = {
   patrol: 1 + 0.15 * L,                  // patrol speed multiplier
   cut: L >= 4 ? 0.5 : L >= 2 ? 0.34 : 0.25, // share of the stake per catch
   suspicious: Math.max(2.5, 6 - 0.7 * L),   // seconds hidden before he checks
-  blackouts: L >= 2                      // the lamps start failing
+  blackouts: L >= 2,                     // the lamps start failing
+  // Present patterns slide, in cells per second [x, y]. Nightmare #1 is still;
+  // each repeat sets another pattern moving (the dots first).
+  motion: [
+    {},
+    { dots: [0.6, 0] },
+    { dots: [0.6, 0], stripes: [-0.5, 0] },
+    { dots: [0.6, 0], stripes: [-0.5, 0], stars: [0, 0.5] },
+    { dots: [0.9, 0.3], stripes: [-0.8, 0], stars: [0.3, 0.7] },
+    { dots: [1.3, 0.5], stripes: [-1.2, 0], stars: [0.5, 1] }
+  ][L]
 };
 GOAL.dawn = HARDER.dawn;
 GOAL.cut = HARDER.cut;
@@ -83,6 +93,7 @@ let width = 0, height = 0;
 let running = false, started = false, finished = false;
 let time = 0, previous, runTime = 0;
 let effectsOn = false;
+let styleRun = [];
 const S = {};
 function reset() {
   Object.assign(S, {
@@ -94,6 +105,7 @@ function reset() {
   });
   runTime = 0;
   finished = false;
+  styleRun = [];
   XG?.newRun();
 }
 reset();
@@ -160,6 +172,18 @@ function hallway() {
   }
 }
 
+// Which present style sits at each slot is shuffled per run (never the same
+// style twice in a row, so a neighbour is always a different pattern too).
+function styleAt(i) {
+  while (styleRun.length <= i) {
+    const prev = styleRun[styleRun.length - 1];
+    let k;
+    do k = Math.floor(Math.random() * PRESENT_STYLES.length); while (k === prev && PRESENT_STYLES.length > 1);
+    styleRun.push(k);
+  }
+  return PRESENT_STYLES[styleRun[i]];
+}
+
 function cover() {
   const first = Math.max(0, Math.ceil((-2.7 - S.santa.z - 15) / N.coverSpacing));
   const last = Math.floor((-2.7 - S.player.z + 0.96) / N.coverSpacing);
@@ -167,7 +191,7 @@ function cover() {
   for (let i = first; i <= last; i++) {
     const x = i % 2 === 0 ? -1.45 : 1.45;
     const z = -2.7 - i * N.coverSpacing;
-    boxes.push({ left: x - 0.92, right: x + 0.92, near: z - 0.56, far: z + 0.56, style: PRESENT_STYLES[i % PRESENT_STYLES.length] });
+    boxes.push({ left: x - 0.92, right: x + 0.92, near: z - 0.56, far: z + 0.56, style: styleAt(i) });
   }
   return boxes;
 }
@@ -200,7 +224,10 @@ function drawPresent(box) {
   }
   const front = quad([[left, 0, near], [right, 0, near], [right, h, near], [left, h, near]]);
   fillQuad(front, style.body);
-  if (look.detail > 0.3) patternQuad(ctx, front, style.pattern, '#ffffff40');
+  if (look.detail > 0.3) {
+    const m = !reducedMotion.matches && HARDER.motion[style.pattern];
+    patternQuad(ctx, front, style.pattern, '#ffffff40', 1, m ? { x: m[0] * time, y: m[1] * time } : null);
+  }
   fillQuad(quad([[c - 0.15, 0, near], [c + 0.15, 0, near], [c + 0.15, h, near], [c - 0.15, h, near]]), style.ribbon);
   fillQuad(quad([[left, h * 0.62, near], [right, h * 0.62, near], [right, h * 0.75, near], [left, h * 0.75, near]]), style.ribbon);
 }

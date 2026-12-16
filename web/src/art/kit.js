@@ -150,7 +150,8 @@ export const PRESENT_STYLES = [
 ];
 
 // Pattern overlay for a quad in screen space (used by 3D-ish scenes).
-export function patternQuad(ctx, quad, pattern, color, density = 1) {
+// `shift` ({x, y}, in pattern cells) slides the pattern; omit for a still one.
+export function patternQuad(ctx, quad, pattern, color, density = 1, shift = null) {
   if (pattern === 'plain') return;
   ctx.save();
   ctx.beginPath();
@@ -164,17 +165,19 @@ export function patternQuad(ctx, quad, pattern, color, density = 1) {
   const step = Math.max(6, w / (6 * density));
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
+  const wrap = v => ((v % 1) + 1) % 1;
+  const sx = shift ? wrap(shift.x || 0) * step : 0, sy = shift ? wrap(shift.y || 0) * step : 0;
   if (pattern === 'stripes') {
     ctx.lineWidth = step * 0.35;
-    for (let x = x0 - h; x < x1; x += step) { ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + h, y0); ctx.stroke(); }
+    for (let x = x0 - h - step + sx; x < x1; x += step) { ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + h, y0); ctx.stroke(); }
   } else if (pattern === 'dots') {
-    for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2 + ((y / step) % 2) * step / 2; x < x1; x += step) {
+    for (let y = y0 + step / 2 - step + sy; y < y1 + step; y += step) for (let x = x0 + step / 2 - step + sx + ((y / step) % 2) * step / 2; x < x1 + step; x += step) {
       ctx.beginPath(); ctx.arc(x, y, step * 0.18, 0, Math.PI * 2); ctx.fill();
     }
   } else if (pattern === 'stars') {
     ctx.font = `${Math.round(step * 0.7)}px serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2; x < x1; x += step) ctx.fillText('★', x, y);
+    for (let y = y0 + step / 2 - step + sy; y < y1 + step; y += step) for (let x = x0 + step / 2 - step + sx; x < x1 + step; x += step) ctx.fillText('★', x, y);
   }
   ctx.restore();
 }
