@@ -47,14 +47,15 @@ const HARDER = {
   suspicious: Math.max(2.5, 6 - 0.7 * L),   // seconds hidden before he checks
   blackouts: L >= 2,                     // the lamps start failing
   // Present patterns slide, in cells per second [x, y]. Nightmare #1 is still;
-  // each repeat sets another pattern moving (the dots first).
+  // each repeat sets another pattern moving (the dots first). `plain` is the
+  // yellow box: its ribbon's two bands wander independently [x, y] rad/s.
   motion: [
     {},
-    { dots: [0.6, 0] },
-    { dots: [0.6, 0], stripes: [-0.5, 0] },
-    { dots: [0.6, 0], stripes: [-0.5, 0], stars: [0, 0.5] },
-    { dots: [0.9, 0.3], stripes: [-0.8, 0], stars: [0.3, 0.7] },
-    { dots: [1.3, 0.5], stripes: [-1.2, 0], stars: [0.5, 1] }
+    { dots: [0.6, 0], plain: [0.9, 0.6] },
+    { dots: [0.6, 0], stripes: [-0.5, 0], plain: [0.9, 0.6] },
+    { dots: [0.6, 0], stripes: [-0.5, 0], stars: [0, 0.5], plain: [1.1, 0.75] },
+    { dots: [0.9, 0.3], stripes: [-0.8, 0], stars: [0.3, 0.7], plain: [1.5, 1.0] },
+    { dots: [1.3, 0.5], stripes: [-1.2, 0], stars: [0.5, 1], plain: [2.0, 1.4] }
   ][L]
 };
 GOAL.dawn = HARDER.dawn;
@@ -215,7 +216,12 @@ function drawPresent(box) {
   const { left, right, far, style } = box;
   const near = Math.max(box.near, S.player.z + N.near);
   if (far <= near) return;
-  const h = N.coverHeight, c = (left + right) / 2;
+  const h = N.coverHeight, mid = (left + right) / 2;
+  // Plain boxes: the vertical band and the horizontal band slide on their own,
+  // so the bow's crossing wanders over the face.
+  const slide = !reducedMotion.matches && style.pattern === 'plain' && HARDER.motion.plain;
+  const c = slide ? mid + Math.sin(time * slide[0] + box.left * 3) * (right - left) * 0.36 : mid;
+  const hy = slide ? Math.sin(time * slide[1] + 1.3 + box.left * 5) * h * 0.22 : 0;
   fillQuad(quad([[left, h, near], [right, h, near], [right, h, far], [left, h, far]]), style.top);
   fillQuad(quad([[c - 0.15, h, near], [c + 0.15, h, near], [c + 0.15, h, far], [c - 0.15, h, far]]), style.ribbon);
   if (S.player.x < left || S.player.x > right) {
@@ -229,7 +235,7 @@ function drawPresent(box) {
     patternQuad(ctx, front, style.pattern, '#ffffff40', 1, m ? { x: m[0] * time, y: m[1] * time } : null);
   }
   fillQuad(quad([[c - 0.15, 0, near], [c + 0.15, 0, near], [c + 0.15, h, near], [c - 0.15, h, near]]), style.ribbon);
-  fillQuad(quad([[left, h * 0.62, near], [right, h * 0.62, near], [right, h * 0.75, near], [left, h * 0.75, near]]), style.ribbon);
+  fillQuad(quad([[left, h * 0.685 + hy - h * 0.065, near], [right, h * 0.685 + hy - h * 0.065, near], [right, h * 0.685 + hy + h * 0.065, near], [left, h * 0.685 + hy + h * 0.065, near]]), style.ribbon);
 }
 
 function expression() {
