@@ -497,6 +497,24 @@ function loop(now) {
 }
 
 // ---------- contents ----------
+// Contents-row button icons: an open book (Read) and a play disc (Play).
+// Inline SVG so they survive every decay tier, which strips button styling.
+function btnIcon(kind) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '18'); svg.setAttribute('height', '18');
+  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'btn-ic');
+  const add = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); svg.append(n); };
+  if (kind === 'read') {
+    add('path', { d: 'M2 5c3-1.2 6-1.2 10 1 4-2.2 7-2.2 10-1v14c-3-1.2-6-1.2-10 1-4-2.2-7-2.2-10-1z', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linejoin': 'round' });
+    add('path', { d: 'M12 6v14', stroke: 'currentColor', 'stroke-width': '2' });
+  } else {
+    add('circle', { cx: '12', cy: '12', r: '10', fill: 'currentColor' });
+    add('path', { d: 'M9.5 7.5v9l7-4.5z', class: 'btn-ic-cut' });
+  }
+  return svg;
+}
+
 function renderContents() {
   applyDecay();
   const p = progress();
@@ -529,8 +547,8 @@ function renderContents() {
     if (isExtra(i) && !unlocked) meta.textContent += ` · opens after ${BOOK[homeIndex(i)].title}`;
     const go = document.createElement('button');
     go.type = 'button';
-    go.className = 'button secondary';
-    go.textContent = 'Read';
+    go.className = 'button secondary read-btn';
+    go.append(btnIcon('read'), document.createTextNode('Read'));
     go.disabled = !unlocked;
     go.onclick = () => { state.chapter = i; state.page = 0; show('story'); };
     if (!lit && unlocked && !done && !isExtra(i)) { lit = true; glow(go, 'next'); }
@@ -540,8 +558,8 @@ function renderContents() {
     if (storyDone && unlocked && g && !g.hub) {
       const jump = document.createElement('button');
       jump.type = 'button';
-      jump.className = 'button secondary';
-      jump.textContent = 'Play';
+      jump.className = 'button secondary play-btn';
+      jump.append(btnIcon('play'), document.createTextNode('Play'));
       jump.setAttribute('aria-label', `Play ${g.title} without re-reading the chapter`);
       jump.onclick = () => { state.chapter = i; state.page = 0; lastResultInfo = null; launch(g.id); };
       buttons.append(jump);
