@@ -3,7 +3,7 @@
 A collection of ragebait Christmas mini-games for a family White Elephant,
 wrapped in a Dickens-style bedtime storybook ("A Christmas Carol", give or
 take). Mobile browser first (iPhone, iPad and Android), desktop for
-development. Every game plays offline, single player; the online side adds a
+development. Every game is single player for the beta; the online side adds a
 Naughty/Nice leaderboard and an admin console, with multiplayer rooms to come.
 
 The joke that runs through the whole thing: the book is a noble idea built
@@ -147,7 +147,6 @@ with the deployed Worker or a tunnel, not plain `http://` on your LAN.
   Santa After Hours atlas, laugh and music recordings are not in this repo;
   Santa is redrawn procedurally in `web/src/art/santa.js`.
 - **Public repo.** Nothing private, no secrets, nothing unlicensed.
-- **Offline first.** A game must never need the network to play or score.
 - **Ragebait budget.** The trolling lives in gameplay, story text, ads and
   the room QR. The frame never trolls: Menu, Settings, Exit, How to play,
   permission prompts and the points on the results card are plain, honest and
