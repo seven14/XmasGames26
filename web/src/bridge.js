@@ -931,6 +931,12 @@
     var choice = { difficulty: opts.difficulty || (opts.difficulties && opts.difficulties[0] && opts.difficulties[0].id) || null, options: {}, perks: {} };
     (opts.options || []).forEach(function (o) { choice.options[o.id] = !!o.checked; });
 
+    // Optional frame({ onPreview({ difficulty, options }) }): the start card is open or its choices changed.
+    // Games use it to get slow work (such as rendering a song) done before the player presses Start.
+    function preview() {
+      if (typeof opts.onPreview === 'function') { try { opts.onPreview({ difficulty: choice.difficulty, options: assign({}, choice.options) }); } catch (e) { console.error(e); } }
+    }
+
     function introCard() {
       var card = el('section', { class: 'card', 'data-ui': 'intro' });
       var kicker = context.nightmare ? (context.reason === 'practice' ? 'Practice nightmare' : 'That night…') : context.standalone ? 'XG26 · Practice' : 'XG26 · Storybook';
@@ -952,7 +958,7 @@
         opts.difficulties.forEach(function (d) {
           var input = el('input', { type: 'radio', name: 'xg26-difficulty', value: d.id, 'data-action': 'difficulty' });
           input.checked = d.id === choice.difficulty;
-          input.addEventListener('change', function () { choice.difficulty = d.id; });
+          input.addEventListener('change', function () { choice.difficulty = d.id; preview(); });
           seg.append(el('label', {}, [input, document.createTextNode(d.label)]));
         });
         card.append(seg);
@@ -960,7 +966,7 @@
       (opts.options || []).forEach(function (o) {
         var box = el('input', { type: 'checkbox', id: 'xg26-opt-' + o.id, 'data-action': 'option-' + o.id });
         box.checked = !!choice.options[o.id];
-        box.addEventListener('change', function () { choice.options[o.id] = box.checked; });
+        box.addEventListener('change', function () { choice.options[o.id] = box.checked; preview(); });
         card.append(el('div', { class: 'row' }, [box, el('label', { for: 'xg26-opt-' + o.id, text: o.label })]));
       });
       var perks = availablePerks(opts.perks);
@@ -984,11 +990,13 @@
       ]));
       phase = 'intro';
       show(card);
+      preview();
     }
 
     // ---- How to play ----
     function howToCard(firstTime, back) {
       var h = opts.howTo || {};
+      if (firstTime) preview(); // the card that comes next is the start card: get going early
       var card = el('section', { class: 'card', 'data-ui': 'how-to' });
       card.append(el('p', { class: 'kicker', text: title }), el('h2', { text: 'How to play' }));
       if (typeof h.example === 'function') {
