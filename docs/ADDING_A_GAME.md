@@ -122,6 +122,7 @@ Modes are `rivalry`, `effort`, `sabotage`, and `sweep` (a second team mode that 
 - `frame({ tableNote(table) {...} })`: one line on the waiting card about
   this mode. `frame({ onPrime() {...} })`: runs inside the player's *I'm
   ready* tap, the only moment a phone allows sound to start; unlock audio there.
+- `frame({ onPreview({ difficulty, options }) {...} })` (optional, solo): called when the start card opens and whenever the player changes difficulty or an option. Use it to do slow work early (Carol renders its song here). It runs without a tap, so it can't start sound. Treat it as a hint: the final choice still arrives in `onStart`.
 - `onStart({ difficulty, options, perks, table })` is called by the Room's
   clock, not by a tap. Difficulty comes from the vote; no options, no perks.
 - Tricks (White Elephant Rules and the Secret Grinch): list them in
