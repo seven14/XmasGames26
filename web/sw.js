@@ -1,4 +1,4 @@
-// Offline support: the whole storybook and every game work with no network.
+// Caches the storybook files so repeat visits load fast, with the network as the first choice.
 // Bump VERSION when files change so phones pick up the new build.
 const VERSION = 'xg26-v13';
 const FILES = [
