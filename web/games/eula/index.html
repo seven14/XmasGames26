@@ -102,41 +102,7 @@ progress { display: block; width: 100%; accent-color: #285844; margin: 8px 0 }
 .runway { position: relative; height: 123px; border: 1px dashed #584333; overflow: hidden }
 .runner { position: absolute; top: 4px; left: 7px; width: min(225px, 95%); font-size: .86rem;
   transition: transform .22s ease-out; transform: translate(var(--run-x, 0px), var(--run-y, 0px)) }
-[data-stage="2"] .mast { font-family: Arial, sans-serif; padding-left: 5px; animation: fluorescent 5s infinite }
-[data-stage="2"] .panel { margin-left: 5px; margin-right: 1px }
-@keyframes fluorescent { 0%, 87%, 93%, 100% { opacity: 1 } 88%, 94% { opacity: .74 } }
-[data-stage="3"] .panel, [data-stage="4"] .panel, [data-stage="5"] .panel { box-shadow: none }
-[data-stage="3"] .button { all: revert; min-height: 44px; touch-action: manipulation; cursor: pointer }
-[data-stage="3"] .notice { position: relative; width: fit-content; margin-top: 12px; transform: rotate(-1.5deg) }
-[data-stage="3"] .notice::before, .taped::after, [data-stage="4"] .panel::before {
-  content: ""; position: absolute; width: 66px; height: 17px; top: -9px; left: 26px;
-  background: #e7d5a5b8; transform: rotate(-7deg); pointer-events: none
-}
-#suite[data-stage="4"], #suite[data-stage="5"] {
-  --ink: #261910; --paper: #d5ae79; --edge: #684a2c; color: #261910;
-  background-color: #b68c5e;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.2' filter='url(%23n)'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(90deg,#c6a274 0px,#c6a274 5px,#b38a5c 7px,#c6a274 11px)
-}
-[data-stage="4"] .overline, [data-stage="5"] .overline, [data-stage="4"] .seal, [data-stage="5"] .seal { color: #392715 }
-[data-stage="4"] .seal, [data-stage="5"] .seal { border-color: #392715 }
-[data-stage="4"] .panel {
-  background-image: linear-gradient(90deg,#837e75,#f5f3e9,#787670),linear-gradient(90deg,#837e75,#f5f3e9,#787670),
-    linear-gradient(90deg,#837e75,#f5f3e9,#787670),linear-gradient(90deg,#837e75,#f5f3e9,#787670);
-  background-size: 16px 4px; background-repeat: no-repeat;
-  background-position: top 6px left 6px, top 6px right 6px, bottom 6px left 6px, bottom 6px right 6px
-}
-.taped { position: relative }
-.taped::after, [data-stage="4"] .panel::before {
-  background: repeating-linear-gradient(0deg,#7d8284,#adb0b0 3px,#929799 4px);
-  clip-path: polygon(0 0,98% 4%,95% 20%,100% 33%,95% 53%,100% 73%,95% 83%,100% 100%,1% 98%,5% 80%,0 60%,5% 40%,0 20%);
-}
-[data-stage="5"] { font-family: "Comic Sans MS", "Chalkboard SE", "Chalkboard", "Comic Neue", casual, system-ui, sans-serif }
-[data-stage="5"] .panel { background: #d9b98a; border: 0;
-  clip-path: polygon(0 2%,12% 0,22% 2%,35% 0,52% 2%,66% 0,79% 2%,90% 0,100% 2%,100% 98%,83% 100%,72% 98%,61% 100%,42% 98%,25% 100%,16% 98%,0 100%) }
-[data-stage="5"] .row { width: fit-content; padding-inline: 6px; background: #a4a19a; transform: rotate(-2deg) }
-[data-stage="5"] .row input { transform: rotate(9deg) }
-.sticky { display: block; width: fit-content; background: #ffeb79; padding: 8px 13px; margin: 8px 0 14px; transform: rotate(2deg) }
+.sticky { display: block; width: fit-content; padding: 8px 0; margin: 8px 0 14px; font-weight: 700 }
 dialog { width: min(440px, calc(100% - 32px)); color: #2a2119; background: #fff0cd; border: 4px double #8f543c; padding: 22px }
 dialog::backdrop { background: #1c1513c9 }
 .jolt { animation: jolt .27s both }
@@ -463,13 +429,14 @@ class SensorBridge extends EventTarget {
   }
 }
 
-class CardboardDegradation {
+class PolishedTheme {
   constructor(container) { this.container = container; }
 
   apply(stage) {
-    const normalized = clamp(stage, 1, 5);
-    this.container.dataset.stage = normalized;
-    this.container.style.setProperty('--theme-stage', normalized);
+    // The EULA stays at chapter-1 polish for every step (the book's decay joke
+    // starts after it); the step number no longer changes the look.
+    this.container.dataset.stage = 1;
+    this.container.style.setProperty('--theme-stage', 1);
     this.container.style.removeProperty('--brightness');
   }
 }
@@ -906,7 +873,7 @@ class ComplianceAudit {
     this.dialog = document.querySelector('#ruling');
     this.audio = new ProceduralAudio();
     this.sensors = new SensorBridge();
-    this.theme = new CardboardDegradation(this.suite);
+    this.theme = new PolishedTheme(this.suite);
     this.failures = [0, 0, 0, 0, 0, 0];
     this.totalFailures = 0;
     this.bypassed = new Set();
