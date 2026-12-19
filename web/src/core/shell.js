@@ -16,6 +16,7 @@ import { mountTable, goToSanta, renderTableGuide } from './table.js';
 import { fillCast, loadCast } from './cast.js';
 import { standing, recordEnding, recordScenes, ACHIEVEMENTS, achievement, NICE_LINE } from './endings.js';
 import { prestigeBadge, achievementBadge, ticketBadge, listIcon, PRESTIGE } from '../art/badges.js';
+import * as narrate from './narrate.js';
 import '../slang.js';   // sets window.XG26_SLANG
 
 const $ = s => document.querySelector(s);
@@ -177,6 +178,7 @@ function renderStory() {
     setParagraph(para, fillName(pageText(chapter.pages[state.page])));
     text.append(para);
   }
+  narrate.stop();
   fitDropCap();
   turnPage();
   const g = game(chapter.game);
@@ -211,6 +213,9 @@ function renderStory() {
   $('#play-row').hidden = play.hidden;
   play.textContent = nm ? `Dream: ${nm.title}` : g ? (p.completed[chapter.id] ? `Play again: ${g.title}` : `Play: ${g.title}`) : '';
   play.dataset.game = nm ? nm.id : g ? g.id : '';
+  // Read to me (beta): only when switched on in Settings and the story page has text.
+  $('#read-row').hidden = !(settings().narrate && narrate.supported() && unlocked);
+  setReadLabel(false);
   $('#prev').disabled = (state.chapter === 0 || extra) && state.page === 0;
   // A deleted scene ends back at Contents rather than running on into the next one.
   const canAdvance = !onLast || (!nightmareOffer && (extra || (state.chapter < STORY.length - 1 && (unlockAll || !chapter.game || p.completed[chapter.id]))));
@@ -235,6 +240,18 @@ function renderStory() {
   // The title page offers to continue a book from another device.
   $('#have-book-row').hidden = !(state.chapter === 0 && state.page === 0);
   drawIllustration(look, nightmareOffer ? 'chase' : g?.nightmare ? 'alert' : 'patrol', state.chapter);
+}
+
+function setReadLabel(on) {
+  const b = $('#read-aloud');
+  b.textContent = on ? '⏹ Stop reading' : '🔊 Read to me';
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+function readAloud() {
+  if (narrate.isSpeaking()) { narrate.stop(); return; }
+  const s = settings();
+  const text = [$('#chapter-title').textContent, $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].join('. ');
+  narrate.speak(text, { accent: s.narrateAccent, pitch: s.narratePitch });
 }
 
 // Mark (or unmark) a button with one of the shared glows in css/glow.css.
@@ -1155,6 +1172,11 @@ function renderSettings() {
   $('#set-tilt').checked = s.tilt !== false;
   $('#set-motion').checked = !!s.reduceMotion;
   $('#set-unc').checked = !!s.unc;
+  $('#set-narrate').checked = !!s.narrate;
+  $('#set-narrate').disabled = !narrate.supported();
+  $('#narrate-options').hidden = $('#narrate-note').hidden = !s.narrate;
+  $('#set-narrate-accent').value = s.narrateAccent || 'auto';
+  $('#set-narrate-pitch').value = s.narratePitch || 'low';
   $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
   renderFullscreen();
@@ -1302,6 +1324,12 @@ function wire() {
   $('#set-tilt').onchange = e => saveSettings({ tilt: e.target.checked });
   $('#set-motion').onchange = e => { saveSettings({ reduceMotion: e.target.checked }); applyMotion(); };
   $('#set-unc').onchange = e => saveSettings({ unc: e.target.checked });
+  $('#set-narrate').onchange = e => { saveSettings({ narrate: e.target.checked }); if (!e.target.checked) narrate.stop(); renderSettings(); };
+  $('#set-narrate-accent').onchange = e => saveSettings({ narrateAccent: e.target.value });
+  $('#set-narrate-pitch').onchange = e => saveSettings({ narratePitch: e.target.value });
+  $('#read-aloud').onclick = readAloud;
+  narrate.onState(setReadLabel);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) narrate.stop(); });
   $('#open-slang').onclick = openSlang;
   $('#open-setup').onclick = () => { audio.unlock(); show('setup'); };
   $('#setup-done').onclick = () => {
