@@ -247,11 +247,20 @@ function setReadLabel(on) {
   b.textContent = on ? '⏹ Stop reading' : '🔊 Read to me';
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
+// Fill the voice picker with every voice this device has; voices can arrive late.
+function fillVoices() {
+  const sel = $('#set-narrate-voice');
+  if (!sel) return;
+  const chosen = settings().narrateVoice || '';
+  sel.replaceChildren(new Option('Automatic (by accent)', ''));
+  for (const v of narrate.listVoices()) sel.append(new Option(`${v.name} (${v.lang})`, v.voiceURI));
+  sel.value = [...sel.options].some(o => o.value === chosen) ? chosen : '';
+}
 function readAloud() {
   if (narrate.isSpeaking()) { narrate.stop(); return; }
   const s = settings();
   const text = [state.page === 0 ? $('#chapter-title').textContent : '', $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].filter(Boolean).join('. ');
-  narrate.speak(text, { accent: s.narrateAccent, pitch: s.narratePitch });
+  narrate.speak(text, { accent: s.narrateAccent, pitch: s.narratePitch, voiceURI: s.narrateVoice });
 }
 
 // Mark (or unmark) a button with one of the shared glows in css/glow.css.
@@ -1177,6 +1186,7 @@ function renderSettings() {
   $('#narrate-options').hidden = $('#narrate-note').hidden = !s.narrate;
   $('#set-narrate-accent').value = s.narrateAccent || 'auto';
   $('#set-narrate-pitch').value = s.narratePitch || 'low';
+  fillVoices();
   $('#set-music').value = String(Math.round((s.musicVolume ?? 0.3) * 100));
   $('#set-online').checked = s.online !== false;
   renderFullscreen();
@@ -1327,6 +1337,12 @@ function wire() {
   $('#set-narrate').onchange = e => { saveSettings({ narrate: e.target.checked }); if (!e.target.checked) narrate.stop(); renderSettings(); };
   $('#set-narrate-accent').onchange = e => saveSettings({ narrateAccent: e.target.value });
   $('#set-narrate-pitch').onchange = e => saveSettings({ narratePitch: e.target.value });
+  $('#set-narrate-voice').onchange = e => saveSettings({ narrateVoice: e.target.value });
+  $('#narrate-test').onclick = () => {
+    const s = settings();
+    narrate.speak('Snow was falling, to begin with. There is no doubt whatever about that.', { accent: s.narrateAccent, pitch: s.narratePitch, voiceURI: s.narrateVoice });
+  };
+  narrate.onVoices(fillVoices);
   $('#read-aloud').onclick = readAloud;
   narrate.onState(setReadLabel);
   document.addEventListener('visibilitychange', () => { if (document.hidden) narrate.stop(); });
