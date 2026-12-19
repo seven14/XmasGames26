@@ -15,7 +15,6 @@ const FEMALE_HINTS = /\b(female|milena|katya|irina|svetlana|alina|ekaterina|taty
 // Words the system voices stumble on, spelled the way they should sound.
 const SOUNDS = [[/\bUnc\b/g, 'Unk'], [/\brizz\b/gi, 'rits'], [/\bgyatt\b/gi, 'gee yat'], [/\bsigma\b/gi, 'sigma'], [/\bskibidi\b/gi, 'skibbidy'], [/\bJacob Shelfley\b/g, 'Jacob Shelf-lee'], [/★/g, 'stars'], [/◆/g, 'naughty points'], [/—/g, ', ']];
 
-export const ACCENTS = { auto: 'Russian or Chinese, whichever the phone has', ru: 'Russian', zh: 'Chinese' };
 export const PITCHES = { low: 'Deeper', high: 'Higher' };
 const PITCH = { low: 0.6, high: 1.6 };
 
@@ -25,10 +24,10 @@ export function supported() { return !!synth; }
 
 function lang(v) { return (v.lang || '').toLowerCase().replace('_', '-'); }
 
-// Best voice for the chosen accent: male Russian, then male Chinese, then any
+// Best automatic voice: male Russian, then male Chinese, then any
 // Russian or Chinese, then the device default.
-export function pickVoice(accent = 'auto', voices = synth ? synth.getVoices() : []) {
-  const want = accent === 'ru' ? ['ru'] : accent === 'zh' ? ['zh'] : ['ru', 'zh'];
+export function pickVoice(voices = synth ? synth.getVoices() : []) {
+  const want = ['ru', 'zh'];
   const score = v => (MALE_HINTS.test(v.name) ? 2 : 0) - (FEMALE_HINTS.test(v.name) ? 2 : 0) + (v.localService ? 1 : 0);
   for (const code of want) {
     const found = voices.filter(v => lang(v).startsWith(code)).sort((a, b) => score(b) - score(a));
@@ -67,15 +66,15 @@ export function stop() {
   set(false);
 }
 
-// Speak text with { accent, pitch } from Settings. Starts at once, so call it
+// Speak text with { pitch, voiceURI } from Settings. Starts at once, so call it
 // straight from a tap.
-export function speak(text, { accent = 'auto', pitch = 'low', voiceURI = '' } = {}) {
+export function speak(text, { pitch = 'low', voiceURI = '' } = {}) {
   if (!synth) return false;
   stop();
   const list = chunks(text);
   if (!list.length) return false;
   const mine = token;
-  const voice = (voiceURI && synth.getVoices().find(v => v.voiceURI === voiceURI)) || pickVoice(accent);
+  const voice = (voiceURI && synth.getVoices().find(v => v.voiceURI === voiceURI)) || pickVoice();
   set(true);
   let i = 0;
   const next = () => {
