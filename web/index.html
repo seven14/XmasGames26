@@ -212,6 +212,8 @@
       <label class="row"><input type="checkbox" id="set-narrate"> Read to me: the story read aloud by your phone's own voice <strong class="beta-tag" data-ui="beta-tag">Beta</strong></label>
       <div id="narrate-options" class="row" hidden>
         <label>Accent <select id="set-narrate-accent"><option value="auto">Russian or Chinese, whichever your phone has</option><option value="ru">Russian</option><option value="zh">Chinese</option></select></label>
+        <label>Voice <select id="set-narrate-voice"><option value="">Automatic (by accent)</option></select></label>
+        <button type="button" class="button secondary" id="narrate-test" data-action="narrate-test">Hear it</button>
         <label>Pitch <select id="set-narrate-pitch"><option value="low">Deeper</option><option value="high">Higher</option></select></label>
       </div>
       <p class="small" id="narrate-note" hidden>Beta: uses a male voice already installed on your device. Voices differ by phone, and some devices only have one.</p>

@@ -69,13 +69,13 @@ export function stop() {
 
 // Speak text with { accent, pitch } from Settings. Starts at once, so call it
 // straight from a tap.
-export function speak(text, { accent = 'auto', pitch = 'low' } = {}) {
+export function speak(text, { accent = 'auto', pitch = 'low', voiceURI = '' } = {}) {
   if (!synth) return false;
   stop();
   const list = chunks(text);
   if (!list.length) return false;
   const mine = token;
-  const voice = pickVoice(accent);
+  const voice = (voiceURI && synth.getVoices().find(v => v.voiceURI === voiceURI)) || pickVoice(accent);
   set(true);
   let i = 0;
   const next = () => {
@@ -92,6 +92,14 @@ export function speak(text, { accent = 'auto', pitch = 'low' } = {}) {
   next();
   return true;
 }
+
+// Every voice on the device, for the picker: Russian and Chinese first, then by language.
+export function listVoices() {
+  if (!synth) return [];
+  const rank = v => (/^(ru|zh)/.test(lang(v)) ? 0 : 1);
+  return synth.getVoices().slice().sort((a, b) => rank(a) - rank(b) || a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
+}
+export function onVoices(fn) { if (synth) synth.addEventListener?.('voiceschanged', fn); }
 
 // Voices load late on Chrome; nudge the list once so the first tap finds them.
 if (synth) { synth.getVoices(); synth.addEventListener?.('voiceschanged', () => {}); }
