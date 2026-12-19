@@ -143,7 +143,7 @@ async function doSync() {
   const others = st.others || zero();
   const own = addCounters(countersOf(sent.progress), others, -1);
   const stamps = Object.fromEntries(Object.entries(st.stamps).filter(([k]) => sent[k] !== undefined));
-  const data = await call('book', { method: 'POST', body: { device: deviceId(), seen: resetSeen(), book: { keys: sent, stamps, own } } });
+  const data = await call('book', { method: 'POST', body: { device: deviceId(), seen: resetSeen(), book: { keys: sent, stamps, own }, env: await deviceEnv() } });
   if (!data?.book?.keys) return false;
   return applyServerBook(data.book, data.others || zero(), sentFp);
 }
