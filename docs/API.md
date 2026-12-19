@@ -76,8 +76,8 @@ Request:
            "mobile": true, "gpu": false, "standalone": false } }
 ```
 
-- `env` is optional: what the device is, sent once per page load with the scores call (no
-  extra route). The Worker keeps only the fields above, caps their sizes
+- `env` is optional: what the device is, sent with the scores call and with `POST /api/book` (no
+  extra route; the book sync means a device reports even before it files a run). The Worker keeps only the fields above, caps their sizes
   (`cleanDeviceInfo` in `web/src/core/device-info.js`) and stores it on the device row, at
   most once an hour. Chromium on Android reports `model` and `osVersion`; Safari and Firefox
   (every iPhone and iPad) do not, so those show only "iPhone" or "iPad", an OS version and
@@ -363,6 +363,7 @@ replaces it and when it can be removed.
 
 ## Changelog
 
+- **v5 (December 2026):** `env` is also accepted on `POST /api/book`, so devices report without needing a run to file.
 - **v4 (December 2026):** added optional `env` on `POST /api/scores` and `info` on admin `players` and `players/<id>/devices`, so the admin view shows each device's browser, OS and phone model.
 - **v3 (December 2026):** added `wipe/enabled`, `wipe/backups`, a snapshot before each wipe, and more than one `WIPE_AT` time. Added `POST /api/admin/wipe`, the scheduled beta wipe (`WIPE_AT`, Cron Trigger) and `wipe` in the admin overview.
 - **v2 (December 2026):** Santa After Hours naughty cap per run lowered from 500 to 100 (25 per catch in the game).

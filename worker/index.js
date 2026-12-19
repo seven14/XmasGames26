@@ -565,13 +565,14 @@ export class Registry {
   // A device sends its copy of the book; it gets back the merged book and
   // the other devices' share of the running totals.
   //   { device, seen, book: { keys, stamps, own } } -> { book: { keys, stamps }, others, reset }
-  syncBook({ device, seen, book, ip }) {
+  syncBook({ device, seen, book, ip, env }) {
     if (typeof device !== 'string' || !/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
     const gone = this.deletedAt(device);
     if (gone) return json({ deleted: gone });
     if (this.limited('book-dev:' + device, 20, 60_000) || this.limited('book-ip:' + ip, 120, 60_000)) return json({ error: 'slow down' }, 429);
     if (!book || typeof book !== 'object' || !book.keys || typeof book.keys !== 'object') return json({ error: 'no book' }, 400);
     const player = this.seenDevice(device);
+    this.noteDeviceInfo(device, env);
     const keys = travelling(book.keys);
     // The player shows in the admin console (for a recovery code) even
     // before their first scored run.
