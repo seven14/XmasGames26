@@ -9,6 +9,7 @@
 
 import { GAMES } from '../web/src/core/games.js';
 import { cleanCastData } from '../web/src/core/cast.js';
+import { cleanDeviceInfo } from '../web/src/core/device-info.js';
 import * as TR from '../web/src/core/table-rules.js';
 import { mergeBook, bookSummary, travelling, addCounters, sumCounters, COUNTERS, MAX_BOOK_BYTES } from '../web/src/core/sync.js';
 
@@ -176,6 +177,8 @@ function hashCode(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(
 // ======================================================================
 // Registry: the single source of truth for scores, players and moderation
 // ======================================================================
+function parseInfo(text) { try { return text ? JSON.parse(text) : null; } catch (_) { return null; } }
+
 export class Registry {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -222,6 +225,11 @@ export class Registry {
       CREATE TABLE IF NOT EXISTS link_codes (code TEXT PRIMARY KEY, player TEXT, kind TEXT, created INTEGER, expires INTEGER,
         used_at INTEGER, used_by TEXT);
       CREATE TABLE IF NOT EXISTS books (player TEXT PRIMARY KEY, data TEXT, updated INTEGER)`);
+    // Migration: what each device is (browser, OS, phone model), reported with scores (December 2026).
+    if (!this.sql.exec('PRAGMA table_info(devices)').toArray().some(c => c.name === 'info')) {
+      this.sql.exec('ALTER TABLE devices ADD COLUMN info TEXT');
+      this.sql.exec('ALTER TABLE devices ADD COLUMN info_at INTEGER');
+    }
     if (fresh) {
       // Older runs become plays, so the stats start with the history we have.
       // Kiosk rows in runs are point awards, not tickets.
@@ -294,7 +302,7 @@ export class Registry {
     return this.sql.exec('SELECT * FROM players WHERE id = ?', device).one();
   }
 
-  scores({ device, name, results, ip, seen }) {
+  scores({ device, name, results, ip, seen, env }) {
     if (!this.setting('scoresOpen', true)) return json({ error: 'scores paused' }, 503);
     if (typeof device !== 'string' || !/^[a-f0-9]{32}$/.test(device)) return json({ error: 'bad device' }, 400);
     if (this.limited('score-ip:' + ip, 60, 60_000) || this.limited('score-dev:' + device, 30, 60_000)) return json({ error: 'slow down' }, 429);
@@ -308,7 +316,9 @@ export class Registry {
       return json({ accepted: [], rejected: ids, deleted: gone });
     }
     // The device plays for its player (itself, unless it was linked to a book).
+    const rawDevice = device;
     device = this.seenDevice(device);
+    this.noteDeviceInfo(rawDevice, env);
     const p = this.player(device, cleanName(name) || 'Unregistered Elf', ip);
     const reset = p.reset_at || 0;
     // Scores were reset by an admin and this book has not caught up yet: its
@@ -515,8 +525,19 @@ export class Registry {
       ON CONFLICT (id) DO UPDATE SET seen = excluded.seen`, device, device, Date.now(), Date.now());
     return this.playerOf(device);
   }
+  // Remember what a device is. Written at most once an hour per device, and
+  // only when it changed or is a day old, so a chatty client costs nothing.
+  noteDeviceInfo(device, env) {
+    const info = cleanDeviceInfo(env);
+    if (!info) return;
+    const json = JSON.stringify(info), now = Date.now();
+    const row = this.sql.exec('SELECT info, info_at FROM devices WHERE id = ?', device).toArray()[0];
+    if (row && row.info === json && now - (row.info_at || 0) < 24 * 3600_000) return;
+    if (row && row.info_at && now - row.info_at < 3600_000) return;
+    this.sql.exec('UPDATE devices SET info = ?, info_at = ? WHERE id = ?', json, now, device);
+  }
   devicesOf(player) {
-    return this.sql.exec('SELECT id, via, linked, seen FROM devices WHERE player = ? ORDER BY linked', player).toArray();
+    return this.sql.exec('SELECT id, via, linked, seen, info FROM devices WHERE player = ? ORDER BY linked', player).toArray();
   }
 
   // ---------- the book on the server ----------
@@ -859,8 +880,9 @@ export class Registry {
       const q = '%' + String(body.query?.q || '') + '%';
       return json({ players: this.sql.exec(`SELECT p.*, COALESCE(SUM(b.nice),0) AS nice, COALESCE(SUM(b.naughty),0) AS naughty,
         (SELECT COUNT(*) FROM runs r WHERE r.player = p.id) AS runs,
-        MAX(1, (SELECT COUNT(*) FROM devices d WHERE d.player = p.id)) AS devices FROM players p LEFT JOIN bests b ON b.player = p.id
-        WHERE p.name LIKE ? OR p.id LIKE ? GROUP BY p.id ORDER BY p.seen DESC LIMIT 100`, q, q).toArray() });
+        MAX(1, (SELECT COUNT(*) FROM devices d WHERE d.player = p.id)) AS devices,
+        (SELECT d.info FROM devices d WHERE d.player = p.id AND d.info IS NOT NULL ORDER BY d.info_at DESC LIMIT 1) AS info FROM players p LEFT JOIN bests b ON b.player = p.id
+        WHERE p.name LIKE ? OR p.id LIKE ? GROUP BY p.id ORDER BY p.seen DESC LIMIT 100`, q, q).toArray().map(r => ({ ...r, info: parseInfo(r.info) })) });
     }
     if (route === 'players/delete') {
       const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter(id => /^[a-f0-9]{32}$/.test(id)))].slice(0, 200);
@@ -885,7 +907,7 @@ export class Registry {
       const list = this.devicesOf(id);
       if (!list.some(d => d.id === id) && this.livePlayer(id)) list.unshift({ id, via: 'first', linked: null, seen: null });
       const codes = this.sql.exec('SELECT kind, created, expires, used_at FROM link_codes WHERE player = ? ORDER BY created DESC LIMIT 10', id).toArray();
-      return json({ devices: list.map(d => ({ id: d.id, short: d.id.slice(0, 8), via: d.via, linked: d.linked, seen: d.seen, first: d.id === id })), codes });
+      return json({ devices: list.map(d => ({ id: d.id, short: d.id.slice(0, 8), via: d.via, linked: d.linked, seen: d.seen, first: d.id === id, info: parseInfo(d.info) })), codes });
     }
     // Unlink a device that got a book by mistake: it starts over as someone new.
     // A player's first device cannot be unlinked (delete the player instead).

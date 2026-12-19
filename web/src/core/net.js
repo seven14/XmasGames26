@@ -1,6 +1,7 @@
 // Online client: leaderboard and multiplayer rooms (Cloudflare Worker, see
 // worker/). Every call fails soft: offline single player never depends on it.
 
+import { collectDeviceInfo } from './device-info.js';
 import { KEYS, read, write, remove, deviceId, displayName, settings, applyReset, resetSeen, startOver } from './store.js';
 import { GAMES } from './games.js';
 import { BOOK_KEYS, NEWEST_KEYS, DEVICE_SETTINGS, fingerprint, countersOf, addCounters, withCounters, mergeBook, travelling, hasBook } from './sync.js';
@@ -39,6 +40,14 @@ export function onlineAllowed() {
   return settings().online !== false && navigator.onLine !== false;
 }
 
+// What this device is (browser, OS, phone model), collected once per page load
+// and sent with scores so the admin view can show it. No new route, no extra calls.
+let envPromise = null;
+function deviceEnv() {
+  envPromise = envPromise || collectDeviceInfo().catch(() => null);
+  return envPromise;
+}
+
 // Send queued results. Returns how many were accepted.
 export async function flushOutbox() {
   if (!onlineAllowed()) return 0;
@@ -46,7 +55,7 @@ export async function flushOutbox() {
   if (!Array.isArray(outbox) || !outbox.length) return 0;
   const data = await call('scores', {
     method: 'POST',
-    body: { device: deviceId(), name: displayName(), seen: resetSeen(), results: outbox.slice(0, 20) }
+    body: { device: deviceId(), name: displayName(), seen: resetSeen(), results: outbox.slice(0, 20), env: await deviceEnv() }
   });
   const done = new Set(data.accepted || []);
   for (const id of data.rejected || []) done.add(id); // rejected for good: drop it

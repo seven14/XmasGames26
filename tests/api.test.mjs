@@ -299,3 +299,11 @@ test('admin wipe: scheduled wipes can be switched off, a backup is kept', opts, 
   const b = await admin('wipe/backups');
   assert.ok(b.backups.length >= 1 && Array.isArray(b.backups[0].data.players));
 });
+
+test('scores: device env is stored and shown in the admin devices view', opts, async () => {
+  const device = dev();
+  await post('scores', { device, name: 'EnvElf ' + device.slice(0, 4), results: [], env: { ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)', model: 'Pixel 8', evil: 'x' } });
+  const r = await admin(`players/${device}/devices`);
+  assert.equal(r.devices[0].info.model, 'Pixel 8');
+  assert.equal(r.devices[0].info.evil, undefined);
+});
