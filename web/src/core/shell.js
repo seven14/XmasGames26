@@ -250,7 +250,7 @@ function setReadLabel(on) {
 function readAloud() {
   if (narrate.isSpeaking()) { narrate.stop(); return; }
   const s = settings();
-  const text = [$('#chapter-title').textContent, $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].join('. ');
+  const text = [state.page === 0 ? $('#chapter-title').textContent : '', $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].filter(Boolean).join('. ');
   narrate.speak(text, { accent: s.narrateAccent, pitch: s.narratePitch });
 }
 
