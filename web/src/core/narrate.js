@@ -37,19 +37,53 @@ export function pickVoice(voices = synth ? synth.getVoices() : []) {
   return voices.filter(v => !FEMALE_HINTS.test(v.name)).sort((a, b) => score(b) - score(a))[0] || voices[0] || null;
 }
 
-// Split into short chunks at sentence ends; iPhone drops long utterances.
+// Pauses (milliseconds) after each kind of break, and how the voice bends for it.
+// Easy to tune: the built-in voices rush through punctuation, so the gaps are ours.
+export const PAUSE = { clause: 200, sentence: 480, question: 540, exclaim: 520, ellipsis: 750, paragraph: 900 };
+
+// Split text into spoken pieces: one per clause, each with the pause after it and
+// a small pitch and rate change (questions lift, exclamations push, sentence ends
+// slow down). Lines (\n) are paragraphs and get the longest pause. Pieces stay
+// short because iPhone drops long utterances.
 export function chunks(text, max = 160) {
-  let t = String(text || '');
-  for (const [from, to] of SOUNDS) t = t.replace(from, to);
-  const sentences = t.replace(/\s+/g, ' ').trim().match(/[^.!?…]+[.!?…]*["”’')\]]*\s*/g) || [];
   const out = [];
-  let cur = '';
-  for (const s of sentences) {
-    if (cur && (cur + s).length > max) { out.push(cur.trim()); cur = ''; }
-    cur += s;
+  for (const para of String(text || '').split(/\n+/)) {
+    let t = para;
+    for (const [from, to] of SOUNDS) t = t.replace(from, to);
+    const sentences = t.replace(/\s+/g, ' ').trim().match(/[^.!?…]+(?:[.!?…]+|$)["”’')\]]*\s*/g) || [];
+    const first = out.length;
+    for (const sentence of sentences) {
+      const end = /(\.\.\.|…)["”’')\]\s]*$/.test(sentence) ? 'ellipsis' : /\?["”’')\]\s]*$/.test(sentence) ? 'question' : /!["”’')\]\s]*$/.test(sentence) ? 'exclaim' : 'sentence';
+      const quoted = /^\s*["“‘]/.test(sentence);
+      // Clauses end at a comma, semicolon or colon; tiny ones join the next.
+      const parts = sentence.match(/[^,;:]+(?:[,;:]+|$)\s*/g) || [sentence];
+      const clauses = [];
+      for (const part of parts) {
+        const last = clauses[clauses.length - 1];
+        if (last && (last.length < 14 || (last + part).length <= 28)) clauses[clauses.length - 1] = last + part;
+        else clauses.push(part);
+      }
+      clauses.forEach((c, i) => {
+        const final = i === clauses.length - 1;
+        let pieces = [c];
+        while (pieces[pieces.length - 1].length > max) {   // very long clause: cut at a space
+          const long = pieces.pop();
+          const cut = long.lastIndexOf(' ', max);
+          pieces.push(long.slice(0, cut > 0 ? cut : max), long.slice(cut > 0 ? cut : max));
+        }
+        pieces.forEach((piece, k) => {
+          const last = final && k === pieces.length - 1;
+          const bend = !last ? { pitch: 1, rate: 0.97 }
+            : end === 'question' ? { pitch: 1.14, rate: 1.03 }
+            : end === 'exclaim' ? { pitch: 1.18, rate: 1.06 }
+            : { pitch: 1, rate: 0.92 };
+          out.push({ text: piece.trim(), pause: last ? PAUSE[end] : k < pieces.length - 1 ? 0 : PAUSE.clause, pitch: bend.pitch * (quoted ? 1.06 : 1), rate: bend.rate });
+        });
+      });
+    }
+    if (out.length > first) out[out.length - 1].pause = PAUSE.paragraph;
   }
-  if (cur.trim()) out.push(cur.trim());
-  return out.filter(c => /[\p{L}\p{N}]/u.test(c));
+  return out.filter(c => /[\p{L}\p{N}]/u.test(c.text));
 }
 
 let token = 0;
@@ -80,11 +114,12 @@ export function speak(text, { pitch = 'low', voiceURI = '' } = {}) {
   const next = () => {
     if (mine !== token) return;
     if (i >= list.length) { set(false); return; }
-    const u = new SpeechSynthesisUtterance(list[i++]);
+    const piece = list[i++];
+    const u = new SpeechSynthesisUtterance(piece.text);
     if (voice) { u.voice = voice; u.lang = voice.lang; }
-    u.pitch = PITCH[pitch] ?? PITCH.low;
-    u.rate = 0.95;
-    u.onend = next;
+    u.pitch = Math.min(2, (PITCH[pitch] ?? PITCH.low) * piece.pitch);
+    u.rate = 0.95 * piece.rate;
+    u.onend = () => { if (piece.pause > 0) setTimeout(next, piece.pause); else next(); };
     u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; set(false); };
     synth.speak(u);
   };
