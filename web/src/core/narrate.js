@@ -16,6 +16,8 @@ const FEMALE_HINTS = /\b(female|milena|katya|irina|svetlana|alina|ekaterina|taty
 const SOUNDS = [[/\bUnc\b/g, 'Unk'], [/\brizz\b/gi, 'rits'], [/\bgyatt\b/gi, 'gee yat'], [/\bsigma\b/gi, 'sigma'], [/\bskibidi\b/gi, 'skibbidy'], [/\bJacob Shelfley\b/g, 'Jacob Shelf-lee'], [/★/g, 'stars'], [/◆/g, 'naughty points'], [/—/g, ', ']];
 
 export const PITCHES = { low: 'Deeper', high: 'Higher' };
+const FX = /\{fx:[a-z0-9]+\}/;
+const FX_G = /\{fx:([a-z0-9]+)\}/g;
 const PITCH = { low: 0.6, high: 1.6 };
 
 const synth = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? window.speechSynthesis : null;
@@ -56,11 +58,12 @@ export function chunks(text, max = 160) {
       const end = /(\.\.\.|…)["”’')\]\s]*$/.test(sentence) ? 'ellipsis' : /\?["”’')\]\s]*$/.test(sentence) ? 'question' : /!["”’')\]\s]*$/.test(sentence) ? 'exclaim' : 'sentence';
       const quoted = /^\s*["“‘]/.test(sentence);
       // Clauses end at a comma, semicolon or colon; tiny ones join the next.
-      const parts = sentence.match(/[^,;:]+(?:[,;:]+|$)\s*/g) || [sentence];
+      // A {fx:name} marker also ends a clause, so the effect lands right after its words.
+      const parts = sentence.match(/[^,;:{]+(?:[,;:]+|\{fx:[a-z0-9]+\}[,;:.!?]*|$)\s*/g) || [sentence];
       const clauses = [];
       for (const part of parts) {
         const last = clauses[clauses.length - 1];
-        if (last && (last.length < 14 || (last + part).length <= 28)) clauses[clauses.length - 1] = last + part;
+        if (last && !FX.test(last) && (last.length < 14 || (last + part).length <= 28)) clauses[clauses.length - 1] = last + part;
         else clauses.push(part);
       }
       clauses.forEach((c, i) => {
@@ -77,7 +80,8 @@ export function chunks(text, max = 160) {
             : end === 'question' ? { pitch: 1.14, rate: 1.03 }
             : end === 'exclaim' ? { pitch: 1.18, rate: 1.06 }
             : { pitch: 1, rate: 0.92 };
-          out.push({ text: piece.trim(), pause: last ? PAUSE[end] : k < pieces.length - 1 ? 0 : PAUSE.clause, pitch: bend.pitch * (quoted ? 1.06 : 1), rate: bend.rate });
+          const fx = [...piece.matchAll(FX_G)].map(m => m[1]);
+          out.push({ text: piece.replace(FX_G, '').trim(), fx, pause: last ? PAUSE[end] : k < pieces.length - 1 ? 0 : PAUSE.clause, pitch: bend.pitch * (quoted ? 1.06 : 1), rate: bend.rate });
         });
       });
     }
@@ -102,7 +106,7 @@ export function stop() {
 
 // Speak text with { pitch, voiceURI } from Settings. Starts at once, so call it
 // straight from a tap.
-export function speak(text, { pitch = 'low', voiceURI = '' } = {}) {
+export function speak(text, { pitch = 'low', voiceURI = '', onFx = null } = {}) {
   if (!synth) return false;
   stop();
   const list = chunks(text);
@@ -119,7 +123,12 @@ export function speak(text, { pitch = 'low', voiceURI = '' } = {}) {
     if (voice) { u.voice = voice; u.lang = voice.lang; }
     u.pitch = Math.min(2, (PITCH[pitch] ?? PITCH.low) * piece.pitch);
     u.rate = 0.95 * piece.rate;
-    u.onend = () => { if (piece.pause > 0) setTimeout(next, piece.pause); else next(); };
+    u.onend = () => {
+      if (mine !== token) return;
+      for (const name of piece.fx || []) onFx?.(name);   // effects fire as the narration reaches them
+      const gap = piece.fx?.length ? Math.max(piece.pause, 500) : piece.pause;   // let the effect finish
+      if (gap > 0) setTimeout(next, gap); else next();
+    };
     u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; set(false); };
     synth.speak(u);
   };

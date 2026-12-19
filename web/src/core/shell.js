@@ -167,6 +167,7 @@ function renderStory() {
   $('#chapter-title').textContent = chapter.title;
   const text = $('#chapter-text');
   text.replaceChildren();
+  state.pageRaw = '';
   if (!unlocked) {
     const para = document.createElement('p');
     para.textContent = extra
@@ -175,7 +176,8 @@ function renderStory() {
     text.append(para);
   } else if (!onLast) {
     const para = document.createElement('p');
-    setParagraph(para, fillName(pageText(chapter.pages[state.page])));
+    state.pageRaw = fillName(pageText(chapter.pages[state.page]));
+    setParagraph(para, state.pageRaw.replace(FX_MARK, ''));
     text.append(para);
   }
   narrate.stop();
@@ -259,8 +261,16 @@ function fillVoices() {
 function readAloud() {
   if (narrate.isSpeaking()) { narrate.stop(); return; }
   const s = settings();
-  const text = [state.page === 0 ? $('#chapter-title').textContent : '', $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].filter(Boolean).join('\n');
-  narrate.speak(text, { pitch: s.narratePitch, voiceURI: s.narrateVoice });
+  const text = [state.page === 0 ? $('#chapter-title').textContent : '', state.pageRaw || $('#chapter-text').textContent, $('#chapter-segue').hidden ? '' : $('#chapter-segue').textContent].filter(Boolean).join('\n');
+  audio.unlock();
+  narrate.speak(text, { pitch: s.narratePitch, voiceURI: s.narrateVoice, onFx: playFx });
+}
+
+// Sound effects named in story text as {fx:parp0}; only Read to me plays them.
+const FX_MARK = /\{fx:[a-z0-9]+\}/g;
+function playFx(name) {
+  const m = /^parp([0-3])$/.exec(name);
+  if (m) audio.cue('parp', Number(m[1]));
 }
 
 // Mark (or unmark) a button with one of the shared glows in css/glow.css.

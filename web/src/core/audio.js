@@ -164,7 +164,45 @@ export class XAudio {
       case 'laugh':
         this.laugh(arg);
         break;
+      case 'parp':
+        // `arg` defaults to 1 above, which would pin the variant: only pass one that was given.
+        this.parp(arguments.length > 1 ? arg : undefined);
+        break;
     }
+  }
+
+  // A small, deniable "brrrp": a low sawtooth with a rubbery flutter and a
+  // sagging pitch, through a soft low-pass. `variant` 0..3 picks length and
+  // pitch; anything else is random.
+  parp(variant) {
+    if (!this.ready) return;
+    const ctx = this.ctx;
+    const v = Number.isInteger(variant) && variant >= 0 && variant < 4 ? variant : Math.floor(Math.random() * 4);
+    const dur = [0.32, 0.45, 0.58, 0.4][v];
+    const base = [104, 88, 76, 120][v];
+    const start = ctx.currentTime + 0.02;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(this.detuned(base * 1.1), start);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.72, start + dur);
+    const flutter = ctx.createOscillator();
+    const flutterDepth = ctx.createGain();
+    flutter.frequency.value = 26 + v * 4;
+    flutterDepth.gain.value = 0.45;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.exponentialRampToValueAtTime(0.5, start + 0.03);
+    env.gain.setValueAtTime(0.5, start + dur * 0.7);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    const flutterGain = ctx.createGain();
+    flutterGain.gain.value = 0.55;
+    flutter.connect(flutterDepth).connect(flutterGain.gain);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 2;
+    osc.connect(lp).connect(flutterGain).connect(env).connect(this.fx);
+    this.noise(0.02, dur * 0.8, 0.05, { cutoff: 1200, highpass: 200 });
+    osc.start(start); flutter.start(start);
+    osc.stop(start + dur + 0.05); flutter.stop(start + dur + 0.05);
   }
 
   // A synthesized "ho ho ho": a falling sawtooth through vowel formants.
