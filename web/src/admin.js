@@ -1,6 +1,8 @@
 // Admin console: monitor use and stop abuse. Talks to /api/admin/* with a
 // bearer token. Everything user-supplied is rendered as text, never HTML.
 
+import { describeDevice } from './core/device-info.js';
+
 const $ = s => document.querySelector(s);
 const API = new URL('api/admin/', location.href.replace(/admin\.html.*$/, '')).href;
 let token = sessionStorage.getItem('xg26.admin') || '';
@@ -139,13 +141,14 @@ async function players() {
   const q = encodeURIComponent($('#search').value.trim());
   const { players } = await call('players?q=' + q);
   selected.clear(); updateDelete();
-  table($('#players'), ['', 'Name', 'Id', '★', '◆', 'Runs', 'Devices', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
+  table($('#players'), ['', 'Name', 'Id', '★', '◆', 'Runs', 'Devices', 'Phone / browser', 'Last seen', 'State', 'Actions'], players, (tr, p) => {
     const box = document.createElement('input');
     box.type = 'checkbox'; box.className = 'pick'; box.setAttribute('aria-label', 'Select ' + p.name);
     box.onchange = () => { if (box.checked) selected.set(p.id, p.name); else selected.delete(p.id); updateDelete(); };
     cell(tr, box);
     cell(tr, p.name); cell(tr, p.id.slice(0, 8)); cell(tr, p.nice); cell(tr, p.naughty); cell(tr, p.runs);
     cell(tr, devicesCell(p));
+    cell(tr, deviceLabel(p.info));
     cell(tr, short(p.seen)).title = when(p.seen);
     cell(tr, stateBadge(p));
     const actions = document.createElement('div');
@@ -162,6 +165,17 @@ async function players() {
     );
     cell(tr, actions);
   });
+}
+
+// Phone model, OS and browser for a device, with the honest note when the
+// browser hides the model (every iPhone and iPad).
+function deviceLabel(info, long) {
+  const d = describeDevice(info);
+  const box = document.createElement('small');
+  box.textContent = [d.phone, d.os, d.browser, d.screen].filter(Boolean).join(' · ');
+  if (long && info?.ua) box.title = info.ua;
+  if (d.note) { const n = document.createElement('em'); n.textContent = ' (' + d.note + ')'; box.append(n); }
+  return box;
 }
 
 // Devices: how many devices play this book. Open it to see them and unlink
@@ -183,6 +197,7 @@ function devicesCell(p) {
         await call(`devices/${dev.id}/unlink`, {});
       }, 'danger'));
       d.append(line);
+      d.append(deviceLabel(dev.info, true));
     }
     for (const c of codes) {
       const line = document.createElement('small');

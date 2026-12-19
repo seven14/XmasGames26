@@ -70,8 +70,18 @@ Request:
   "results": [ { "runId": "<16 hex>", "gameId": "cookie-cutter", "nice": 800, "naughty": 120,
                  "at": 1765000000000, "toll": 0, "kind": "practice|quit|bounce|ticket",
                  "difficulty": "normal", "ms": 61000, "failed": false,
-                 "detail": { }, "skip": { "reason": "", "model": "", "platform": "", "ua": "" } } ] }
+                 "detail": { }, "skip": { "reason": "", "model": "", "platform": "", "ua": "" } } ],
+  "env": { "ua": "", "brands": "", "platform": "", "model": "", "osVersion": "", "lang": "",
+           "screen": [390, 844], "dpr": 3, "touch": 5, "mem": 0, "cores": 0,
+           "mobile": true, "gpu": false, "standalone": false } }
 ```
+
+- `env` is optional: what the device is, sent once per page load with the scores call (no
+  extra route). The Worker keeps only the fields above, caps their sizes
+  (`cleanDeviceInfo` in `web/src/core/device-info.js`) and stores it on the device row, at
+  most once an hour. Chromium on Android reports `model` and `osVersion`; Safari and Firefox
+  (every iPhone and iPad) do not, so those show only "iPhone" or "iPad", an OS version and
+  the screen size.
 
 - `seen` is the last `reset` the book has applied.
 - At most **20** results per call; extras are ignored. Entries with a bad
@@ -272,11 +282,11 @@ The console is `/admin.html`.
 | --- | --- | --- | --- |
 | GET | `overview` | | `{ settings, counts, rooms, runs, events, skips, games }` |
 | GET | `games` | | `{ games: [per-game usage report] }` |
-| GET | `players?q=` | | `{ players: [...] }`, up to 100, with devices count |
+| GET | `players?q=` | | `{ players: [...] }`, up to 100, with devices count and `info` (the newest device's `env`, or `null`) |
 | POST | `players/<id>` | any of `banned`, `hidden`, `name`, `resetScores` | Updates the player. `banned` also closes rooms they host. `name` marks the name as admin-set. `resetScores` stamps `reset_at`, voids their runs and clears bests and the server book's counters |
 | POST | `players/delete` | `{ ids: [...] }` (max 200) | Removes players for good and their devices start over. `{ ok, removed }` |
 | POST | `players/<id>/recovery` | | `{ ok, code, expires, name }` 8-character code, 24 hours, once, logged |
-| GET | `players/<id>/devices` | | `{ devices, codes }` |
+| GET | `players/<id>/devices` | | `{ devices, codes }`; each device has `info` (its `env`, or `null` until it reports) |
 | POST | `devices/<id>/unlink` | | Unlinks a linked device (not a first device) |
 | POST | `runs/<runId>/void` | | Voids a run and rebuilds that game's best |
 | POST | `rooms/<CODE>/close` | | Closes the room and disconnects sockets |
@@ -353,6 +363,7 @@ replaces it and when it can be removed.
 
 ## Changelog
 
+- **v4 (December 2026):** added optional `env` on `POST /api/scores` and `info` on admin `players` and `players/<id>/devices`, so the admin view shows each device's browser, OS and phone model.
 - **v3 (December 2026):** added `wipe/enabled`, `wipe/backups`, a snapshot before each wipe, and more than one `WIPE_AT` time. Added `POST /api/admin/wipe`, the scheduled beta wipe (`WIPE_AT`, Cron Trigger) and `wipe` in the admin overview.
 - **v2 (December 2026):** Santa After Hours naughty cap per run lowered from 500 to 100 (25 per catch in the game).
 - **v1 (December 2026):** first spec, written against `main` at `73c21e6`.
