@@ -179,6 +179,7 @@ function renderStory() {
     text.append(para);
   }
   narrate.stop();
+  if (unlocked && !onLast && chapter.parp?.includes(state.page)) setTimeout(() => audio.cue('parp'), 700);
   fitDropCap();
   turnPage();
   const g = game(chapter.game);

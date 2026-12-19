@@ -20,6 +20,7 @@
 //   game       game id from games.js, or null for a story-only chapter
 //   nightmare  optional game id played straight after `game`
 //   decay      optional override 0..1; otherwise derived from position
+//   parp       optional page indexes that play a quiet gag sound as the page opens
 //   penalty    false: this chapter's game never sends you to the nightmare
 //   endings    { key: [lines] } ending lines after the game (see endingKey)
 
@@ -52,6 +53,7 @@ export const STORY = [
   },
   {
     id: 'stave-1',
+    parp: [1],
     title: 'Stave One: The Glass Ornament',
     pages: [
       "It was Christmas Eve, and the whole family had gathered at Grandma's house, which smelled of cinnamon, wet coats, and a candle called Fireside Memories that Uncle {@candle} had lit at noon and nobody could put out. There were sixteen cousins, which is too many cousins for one living room and exactly the right number for Christmas.",
@@ -82,6 +84,7 @@ export const STORY = [
   },
   {
     id: 'stave-2',
+    parp: [2, 3],
     title: 'Stave Two: The Pickle',
     pages: [
       "Now, in Grandma's family there was a tradition even older than the ornament. A glass pickle was hidden on the tree, and whoever found it on Christmas morning got one extra present and the right to be insufferable until New Year. Cousin {@champ} had found it three years running, and accepted the title each year with the calm of a true champion. [[A certified W.|A proper win.]]",
@@ -173,6 +176,7 @@ export const STORY = [
   },
   {
     id: 'stave-5',
+    parp: [4],
     title: 'Stave Five: The First of the Three Spirits',
     pages: [
       "{name} burst through the front door and was, quite unaccountably, back in bed. The clock said one. Beside the bed stood a small, strange figure, like a child and also like a very old man, holding a sprig of holly and a slightly bent pitch pipe.",
@@ -228,6 +232,7 @@ export const STORY = [
   },
   {
     id: 'stave-7',
+    parp: [0, 2],
     title: 'Stave Seven: The Second of the Three Spirits',
     pages: [
       'The clock struck two, and something in the house let out a long, thoughtful note, like a tuba being let down gently. The bedroom was gone. In its place was a hall heaped to the ceiling with turkeys, puddings, wreaths, gingerbread, candy canes, tinsel and ornaments, and upon the heap sat a jolly giant in a green robe, holding a torch shaped like a horn of plenty.',
