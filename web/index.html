@@ -55,6 +55,9 @@
         <button type="button" class="button secondary" id="prev">◀ Back</button>
         <button type="button" class="button" id="next">Turn the page ▶</button>
       </div>
+      <div class="actions read-row" id="read-row" hidden>
+        <button type="button" class="button secondary" id="read-aloud" data-action="read-aloud">🔊 Read to me</button>
+      </div>
       <div class="actions play-row" id="play-row" hidden>
         <button type="button" class="button" id="play" hidden>Play</button>
       </div>
@@ -206,6 +209,12 @@
       <label class="row"><input type="checkbox" id="set-tilt"> Use phone tilt where a game supports it</label>
       <label class="row"><input type="checkbox" id="set-online"> Send my scores to the online lists</label>
       <label class="row"><input type="checkbox" id="set-unc"> Unc mode: plain words instead of slang</label>
+      <label class="row"><input type="checkbox" id="set-narrate"> Read to me: the story read aloud by your phone's own voice <strong class="beta-tag" data-ui="beta-tag">Beta</strong></label>
+      <div id="narrate-options" class="row" hidden>
+        <label>Accent <select id="set-narrate-accent"><option value="auto">Russian or Chinese, whichever your phone has</option><option value="ru">Russian</option><option value="zh">Chinese</option></select></label>
+        <label>Pitch <select id="set-narrate-pitch"><option value="low">Deeper</option><option value="high">Higher</option></select></label>
+      </div>
+      <p class="small" id="narrate-note" hidden>Beta: uses a male voice already installed on your device. Voices differ by phone, and some devices only have one.</p>
       <div id="fs-actions" data-ui="fullscreen"></div>
       <div class="actions"><button type="button" class="button secondary" id="open-setup" data-action="open-setup">Full screen and rotation setup</button></div>
       <div id="fs-steps" class="notice" hidden data-ui="homescreen">
