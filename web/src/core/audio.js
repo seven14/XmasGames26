@@ -165,7 +165,8 @@ export class XAudio {
         this.laugh(arg);
         break;
       case 'parp':
-        this.parp(arg);
+        // `arg` defaults to 1 above, which would pin the variant: only pass one that was given.
+        this.parp(arguments.length > 1 ? arg : undefined);
         break;
     }
   }
